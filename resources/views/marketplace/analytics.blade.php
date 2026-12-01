@@ -2519,8 +2519,8 @@
             if (loadToken !== analyticsLoadToken || isAbortError(e)) return;
             console.error('Analytics summary load failed', e);
             summary = null;
-            $('storeBody').innerHTML = `<tr><td colspan="16">${stateMarkup('error', 'Tidak dapat memuat ringkasan analytics')}</td></tr>`;
-            $('overviewStoreLedgerBody').innerHTML = `<tr><td colspan="11">${stateMarkup('error', 'Tidak dapat memuat performa toko')}</td></tr>`;
+            $('storeBody').innerHTML = `<tr><td colspan="15">${stateMarkup('error', 'Tidak dapat memuat ringkasan analytics')}</td></tr>`;
+            $('overviewStoreLedgerBody').innerHTML = `<tr><td colspan="10">${stateMarkup('error', 'Tidak dapat memuat performa toko')}</td></tr>`;
             $('bestProductBody').innerHTML = `<tr><td colspan="9">${stateMarkup('error', 'Tidak dapat memuat data analytics')}</td></tr>`;
         } finally {
             if (loadToken !== analyticsLoadToken) return;
