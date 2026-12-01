@@ -2082,19 +2082,22 @@ class MarketplaceAnalyticsSummaryService
             ->get()
             ->keyBy(fn ($row) => (string) $row->store_id);
 
+        $cogs = $this->storeCogsSummary($filters)->keyBy(fn ($row) => (string) $row->store_id);
         $operational = $this->operationalStoreSummary($filters)->keyBy(fn ($row) => (string) $row->store_id);
         $ads = $this->adsStoreSummary($filters)->keyBy(fn ($row) => (string) $row->store_id);
         $returnRefunds = $this->returnRefundStoreSummary($filters);
         $unsettled = $this->unsettledStoreSummary($filters);
         $ids = $financial->keys()
             ->merge($operational->keys())
+            ->merge($cogs->keys())
             ->merge($ads->keys())
             ->merge($returnRefunds->keys())
             ->merge($unsettled->keys())
             ->unique();
 
-        return $ids->map(function (string $id) use ($financial, $operational, $ads, $returnRefunds, $unsettled) {
+        return $ids->map(function (string $id) use ($financial, $cogs, $operational, $ads, $returnRefunds, $unsettled) {
             $finance = $financial->get($id);
+            $cogsRow = $cogs->get($id);
             $ops = $operational->get($id);
             $ad = $ads->get($id);
             $pending = $unsettled->get($id, ['order_count' => 0, 'gmv' => 0.0]);
@@ -2119,6 +2122,7 @@ class MarketplaceAnalyticsSummaryService
                 'gmv' => round((float) ($ops->gmv ?? 0), 2),
                 'unsettled_order_count' => (int) ($pending['order_count'] ?? 0),
                 'unsettled_gmv' => round((float) ($pending['gmv'] ?? 0), 2),
+                'cogs' => round((float) ($cogsRow->cogs ?? 0), 2),
             ], $aggregate), [
                 'ad_cost_before_tax' => (float) ($ad->ad_cost_before_tax ?? 0),
                 'ad_cost_vat' => (float) ($ad->ad_cost_vat ?? 0),
@@ -2126,6 +2130,34 @@ class MarketplaceAnalyticsSummaryService
                 'ad_cost_source' => (string) ($ad->ad_cost_source ?? 'none'),
             ]));
         })->sortByDesc('gross_sales')->values()->all();
+    }
+
+    /**
+     * Store-level COGS follows financially ready orders, regardless of
+     * whether their marketplace settlement has already completed.
+     */
+    private function storeCogsSummary(array $filters): Collection
+    {
+        $cogsExpression = 'CASE'
+            .' WHEN COALESCE(oi.hpp_total_snapshot, 0) > 0 THEN oi.hpp_total_snapshot'
+            .' WHEN COALESCE(oi.hpp_snapshot, 0) > 0 THEN oi.hpp_snapshot * CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END'
+            .' ELSE 0 END';
+
+        return DB::table('marketplace_order_items as oi')
+            ->join('marketplace_orders as mo', 'mo.id', '=', 'oi.marketplace_order_id')
+            ->where('oi.data_status', 'valid')
+            ->where('mo.financial_data_status', MarketplaceFinancialDataQualityService::ORDER_READY)
+            ->whereNotNull('mo.ordered_at')
+            ->whereRaw($this->isRevenueStatus())
+            ->whereBetween('mo.ordered_at', [
+                $filters['date_from'].' 00:00:00',
+                $filters['date_to'].' 23:59:59',
+            ])
+            ->whereIn('mo.store_id', $filters['store_ids'])
+            ->select('mo.store_id')
+            ->selectRaw("SUM({$cogsExpression}) AS cogs")
+            ->groupBy('mo.store_id')
+            ->get();
     }
 
     private function operationalAggregate(array $filters): array

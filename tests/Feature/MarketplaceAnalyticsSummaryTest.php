@@ -228,8 +228,46 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame(1, $storeRow['order_total']);
         $this->assertSame(100000.0, (float) $storeRow['gross_sales']);
         $this->assertSame(40000.0, (float) $storeRow['hpp']);
+        $this->assertSame(40000.0, (float) $storeRow['cogs']);
         $this->assertSame(7500.0, (float) $storeRow['admin_fee_actual']);
         $this->assertSame(7.5, (float) $summary['current']['marketplace_fee_rate_on_gmv']);
+    }
+
+    public function test_store_cogs_includes_financially_ready_orders_before_settlement(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create([
+            'channel_id' => $channel->id,
+            'code' => 'ANALYTICS-COGS-READY',
+            'name' => 'Analytics COGS Ready',
+            'status' => 'active',
+            'is_active' => true,
+        ]);
+        $order = $this->order($store, 'READY_TO_SHIP', 100000);
+        $order->update(['financial_data_status' => MarketplaceFinancialDataQualityService::ORDER_READY]);
+
+        MarketplaceOrderItem::create([
+            'marketplace_order_id' => $order->id,
+            'order_id' => $order->id,
+            'item_name' => 'Produk ready',
+            'item_sku' => 'COGS-READY-001',
+            'qty' => 2,
+            'price' => 50000,
+            'data_status' => 'valid',
+            'hpp_snapshot' => 30000,
+        ]);
+
+        $summary = app(MarketplaceAnalyticsSummaryService::class)->summary([
+            'store_id' => $store->id,
+            'date_from' => '2026-09-17',
+            'date_to' => '2026-09-17',
+            'compare_mode' => 'prev_period',
+        ]);
+
+        $storeRow = $summary['stores'][0];
+
+        $this->assertSame(60000.0, (float) $storeRow['cogs']);
+        $this->assertSame(0.0, (float) $storeRow['hpp']);
     }
 
     public function test_store_ledger_uses_platform_ad_mutation_when_ads_daily_is_empty(): void
