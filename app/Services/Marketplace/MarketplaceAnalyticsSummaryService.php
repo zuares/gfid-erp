@@ -2133,7 +2133,7 @@ class MarketplaceAnalyticsSummaryService
     }
 
     /**
-     * Store-level COGS follows financially ready orders, regardless of
+     * Store-level COGS follows revenue-eligible orders, regardless of
      * whether their marketplace settlement has already completed.
      */
     private function storeCogsSummary(array $filters): Collection
@@ -2146,7 +2146,6 @@ class MarketplaceAnalyticsSummaryService
         return DB::table('marketplace_order_items as oi')
             ->join('marketplace_orders as mo', 'mo.id', '=', 'oi.marketplace_order_id')
             ->where('oi.data_status', 'valid')
-            ->where('mo.financial_data_status', MarketplaceFinancialDataQualityService::ORDER_READY)
             ->whereNotNull('mo.ordered_at')
             ->whereRaw($this->isRevenueStatus())
             ->whereBetween('mo.ordered_at', [

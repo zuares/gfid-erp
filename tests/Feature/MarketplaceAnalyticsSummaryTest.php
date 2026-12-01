@@ -233,7 +233,7 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame(7.5, (float) $summary['current']['marketplace_fee_rate_on_gmv']);
     }
 
-    public function test_store_cogs_includes_financially_ready_orders_before_settlement(): void
+    public function test_store_cogs_includes_revenue_orders_before_settlement(): void
     {
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
         $store = Store::create([
@@ -244,7 +244,6 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
             'is_active' => true,
         ]);
         $order = $this->order($store, 'READY_TO_SHIP', 100000);
-        $order->update(['financial_data_status' => MarketplaceFinancialDataQualityService::ORDER_READY]);
 
         MarketplaceOrderItem::create([
             'marketplace_order_id' => $order->id,
