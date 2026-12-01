@@ -38,6 +38,7 @@ class MarketplaceAnalyticsEndpointTest extends TestCase
             ->assertSee('Fee Marketplace')
             ->assertSee('data-an-tab="fees"', false)
             ->assertSee('feeOrdersBody', false)
+            ->assertSee('<th>COGS</th>', false)
             ->assertSee('Adm fee')
             ->assertSee('<th>Biaya iklan</th>', false);
 
