@@ -3,8 +3,8 @@
 namespace App\Services\Marketplace\Ads;
 
 use App\Models\Store;
+use App\Services\Channels\Shopee\ShopeeRateLimiter;
 use App\Services\Marketplace\MarketplaceApiGateway;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Log;
 
 class ShopeeAdsApiService
@@ -25,38 +25,25 @@ class ShopeeAdsApiService
     protected function execute(Store $store, string $endpoint, callable $callable)
     {
         try {
-            // Rate limit berbasis cache Laravel (database di Web Hosting), bukan Redis.
-            // Maksimal 100 request / 60 detik per toko.
-            $response = RateLimiter::attempt(
-                'shopee_api_store_' . $store->id,
-                100,
-                $callable,
-                60
-            );
+            // ShopeeChannel adalah satu-satunya gate rate-limit untuk Shopee.
+            // Ia memakai shop_id dan shared cooldown sehingga Ads, order, chat,
+            // dan token refresh tidak lagi memiliki counter yang saling terpisah.
+            $response = $callable();
 
-            if ($response === false) {
-                throw new \App\Exceptions\ShopeeAdsRateLimitException(
-                    60,
-                    'Proactive rate limiting reached. Menunda API call untuk menghindari blokir Shopee.'
-                );
-            }
-
-            // Tangkap 429 Rate Limit
-            if (isset($response['_meta']['http_status']) && $response['_meta']['http_status'] == 429) {
+            // Shopee Ads sering mengembalikan error rate-limit di body dengan
+            // HTTP 200 (mis. ads_rate_limit_shop_api), bukan status 429.
+            if ($this->isRateLimited($response)) {
                 $retryAfter = (int) ($response['_meta']['retry_after'] ?? 0);
                 if ($retryAfter <= 0) {
-                    $retryAfter = 300; // fallback aman 5 menit
+                    $retryAfter = max(
+                        1,
+                        ShopeeRateLimiter::remaining($store),
+                        (int) config('shopee.ads_rate_limit_cooldown', 300),
+                    );
                 }
                 $retryAfter += random_int(15, 60); // jitter
 
-                // Cooldown global per toko: SEMUA proses sync ads (queue, cron,
-                // manual) menunda diri sampai jendela rate limit berlalu,
-                // supaya tidak membuang percobaan selagi Shopee masih menolak.
-                \Illuminate\Support\Facades\Cache::put(
-                    'shopee-ads-cooldown:' . $store->id,
-                    now()->addSeconds($retryAfter)->timestamp,
-                    $retryAfter
-                );
+                ShopeeRateLimiter::setCooldown($store, $retryAfter);
 
                 Log::warning("[ShopeeAdsApiService] Rate limit (429) {$endpoint} untuk toko {$store->id}. Delay: {$retryAfter}s.");
                 throw new \App\Exceptions\ShopeeAdsRateLimitException($retryAfter, "Shopee Ads API rate limit reached pada endpoint {$endpoint}");
@@ -74,6 +61,19 @@ class ShopeeAdsApiService
             Log::error("[ShopeeAdsApiService] Exception {$endpoint} untuk toko {$store->id}: " . $e->getMessage());
             throw $e;
         }
+    }
+
+    protected function isRateLimited(array $response): bool
+    {
+        $status = (int) data_get($response, '_meta.http_status', 0);
+        $error = strtolower((string) ($response['error'] ?? ''));
+        $message = strtolower((string) ($response['message'] ?? ''));
+
+        return $status === 429
+            || str_contains($error, 'rate_limit')
+            || str_contains($error, 'too_many')
+            || str_contains($message, 'rate limit')
+            || str_contains($message, 'too many');
     }
 
     public function getAdsTotalBalance(Store $store): array

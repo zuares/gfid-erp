@@ -27,9 +27,14 @@ return [
     |                       ke UI agar request web tidak menggantung.
     */
     'min_gap_ms'          => (int) env('SHOPEE_MIN_GAP_MS', 150),
+    // Ads Shop API mempunyai kuota endpoint yang lebih ketat daripada API
+    // toko umum. Semua request Ads tetap melewati gate yang sama berdasarkan
+    // shop_id agar worker/queue berbeda tidak membuat burst.
+    'ads_min_gap_ms'      => (int) env('SHOPEE_ADS_MIN_GAP_MS', 1000),
     'retry_max_attempts'  => env('SHOPEE_RETRY_MAX_ATTEMPTS'),
     'retry_max_sleep'     => (int) env('SHOPEE_RETRY_MAX_SLEEP', 15),
     'rate_limit_cooldown' => (int) env('SHOPEE_RATE_LIMIT_COOLDOWN', 30),
+    'ads_rate_limit_cooldown' => (int) env('SHOPEE_ADS_RATE_LIMIT_COOLDOWN', 300),
     'web_rate_limit_max_wait' => (int) env('SHOPEE_WEB_RATE_LIMIT_MAX_WAIT', 10),
 
     // Rentang default enrichment escrow_release_time. Dibuat terbatas agar

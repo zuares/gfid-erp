@@ -460,7 +460,6 @@ class AdsDashboardController extends Controller
         // 3. Bersihkan progress cache & overlap lock untuk store terkait
         foreach ($storeIds as $sid) {
             \Illuminate\Support\Facades\Cache::forget('marketplace:ads_sync_progress:' . $sid);
-            \Illuminate\Support\Facades\Cache::forget('shopee-ads-cooldown:' . $sid);
             \Illuminate\Support\Facades\Cache::forget('laravel-queue-overlap:App\Jobs\ShopeeAdsSyncJob:shopee-ads-store:' . $sid);
         }
         \Illuminate\Support\Facades\Cache::forget('marketplace:ads_sync_progress:all');

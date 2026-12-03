@@ -94,7 +94,13 @@ class MarketplaceApiGateway
             throw new \BadMethodCallException("Method {$method} tidak ditemukan pada driver channel {$store->channel?->code}.");
         }
 
-        $this->throttle($store);
+        // ShopeeChannel memiliki satu gate shared berbasis shop_id yang juga
+        // mencakup Ads, order, chat, dan refresh token. Menjalankan limiter
+        // gateway kedua berbasis store_id justru membuat dua kuota terpisah.
+        $store->loadMissing('channel');
+        if (! in_array(strtolower(trim((string) $store->channel?->code)), ['shopee', 'shp'], true)) {
+            $this->throttle($store);
+        }
 
         $startTime = microtime(true);
         try {

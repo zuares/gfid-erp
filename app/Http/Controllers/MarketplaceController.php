@@ -6312,9 +6312,9 @@ class MarketplaceController extends Controller
 
                 // Shopee masih dalam jendela rate limit? Beri tahu user dengan
                 // estimasi tunggu, jangan buang 1 call untuk gagal.
-                $cooldownUntil = (int) \Illuminate\Support\Facades\Cache::get('shopee-ads-cooldown:'.$store->id, 0);
-                if ($cooldownUntil > time()) {
-                    $waitMin = (int) ceil(($cooldownUntil - time()) / 60);
+                $cooldownRemaining = \App\Services\Channels\Shopee\ShopeeRateLimiter::remaining($store);
+                if ($cooldownRemaining > 0) {
+                    $waitMin = (int) ceil($cooldownRemaining / 60);
                     $errors[] = "[{$store->name}] Shopee masih membatasi permintaan (rate limit). Coba lagi dalam ±{$waitMin} menit.";
                     $sendEvent('log', "[{$store->name}] Dilewati: menunggu cooldown rate limit (±{$waitMin} menit).", $baseProgress + 5);
                     $lock->release();

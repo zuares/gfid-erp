@@ -153,6 +153,35 @@ class ShopeeChannelMetaTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_body_level_ads_rate_limit_sets_shared_cooldown_without_retry(): void
+    {
+        config([
+            'shopee.min_gap_ms' => 0,
+            'shopee.ads_min_gap_ms' => 0,
+            'shopee.ads_rate_limit_cooldown' => 300,
+        ]);
+
+        $store = $this->createStore();
+
+        Http::fake([
+            '*/api/v2/ads/get_gms_item_performance*' => Http::response([
+                'error' => 'ads_rate_limit_shop_api',
+                'message' => 'ads_rate_limit_shop_api',
+            ], 200),
+        ]);
+
+        $result = app(ShopeeChannel::class)->getGmsItemPerformance(
+            $store,
+            null,
+            '03-12-2026',
+            '03-12-2026',
+        );
+
+        $this->assertSame('ads_rate_limit_shop_api', $result['error']);
+        $this->assertGreaterThan(time(), (int) Cache::get('shopee:cooldown:12345'));
+        Http::assertSentCount(1);
+    }
+
     public function test_gms_campaign_performance_uses_valid_payload()
     {
         $store = $this->createStore();

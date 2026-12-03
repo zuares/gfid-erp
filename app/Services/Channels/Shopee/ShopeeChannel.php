@@ -79,8 +79,9 @@ class ShopeeChannel implements MarketplaceChannel
 
     protected function get(Store $store, string $path, array $params = []): array
     {
-        // GET aman di-retry penuh (idempotent): 429, 5xx, maupun gangguan koneksi.
-        return $this->resilientRequest($store, fn () => $this->doGet($store, $path, $params), true);
+        // GET aman di-retry untuk gangguan koneksi/5xx. Rate-limit dikembalikan
+        // ke caller setelah cooldown global diset agar tidak membuat burst retry.
+        return $this->resilientRequest($store, fn () => $this->doGet($store, $path, $params), true, $path);
     }
 
     protected function post(Store $store, string $path, array $body = []): array
@@ -96,7 +97,7 @@ class ShopeeChannel implements MarketplaceChannel
         // POST TIDAK di-retry untuk 5xx/timeout — request bisa saja sudah diproses
         // server (mis. kirim chat, atur pengiriman) dan retry akan menduplikasi aksi.
         // Hanya 429 yang aman di-retry (request pasti ditolak sebelum diproses).
-        return $this->resilientRequest($store, fn () => $this->doPost($store, $path, $body), false);
+        return $this->resilientRequest($store, fn () => $this->doPost($store, $path, $body), false, $path);
     }
 
     /**
@@ -105,7 +106,7 @@ class ShopeeChannel implements MarketplaceChannel
      */
     protected function postPrincipal(Store $store, string $path, array $body = []): array
     {
-        return $this->resilientRequest($store, fn () => $this->doPrincipalPost($store, $path, $body), false);
+        return $this->resilientRequest($store, fn () => $this->doPrincipalPost($store, $path, $body), false, $path);
     }
 
     /**
@@ -126,8 +127,7 @@ class ShopeeChannel implements MarketplaceChannel
      */
     protected function cooldownRemaining(Store $store): int
     {
-        $shopId = $this->shopId($store) ?: $store->id;
-        return max(0, (int) Cache::get("shopee:cooldown:{$shopId}", 0) - time());
+        return ShopeeRateLimiter::remaining($store);
     }
 
     /**
@@ -135,28 +135,41 @@ class ShopeeChannel implements MarketplaceChannel
      * (default 150 ms ≈ 6-7 req/detik, aman di bawah batas ±10 QPS Shopee).
      * Best-effort — kegagalan lock tidak pernah menggagalkan request.
      */
-    protected function pace(Store $store): void
+    protected function pace(Store $store, ?string $path = null): void
     {
-        $minGapMs = max(0, (int) config('shopee.min_gap_ms', 150));
+        $isAds = is_string($path) && str_contains($path, '/api/v2/ads/');
+        $minGapMs = $isAds
+            ? max(
+                (int) config('shopee.min_gap_ms', 150),
+                (int) config('shopee.ads_min_gap_ms', 1000),
+            )
+            : max(0, (int) config('shopee.min_gap_ms', 150));
         if ($minGapMs === 0) {
             return;
         }
 
         $shopId = $this->shopId($store) ?: $store->id;
         $key    = "shopee:last_call:{$shopId}";
-        $lock   = Cache::lock("shopee:pace:{$shopId}", 5);
+        $lock   = Cache::lock("shopee:pace:{$shopId}", max(5, (int) ceil($minGapMs / 1000) + 3));
         $locked = false;
 
         try {
-            $locked = $lock->block(5);
+            $locked = $lock->block(max(5, (int) ceil($minGapMs / 1000) + 3));
             $last = (float) Cache::get($key, 0);
             $wait = ($last + $minGapMs / 1000) - microtime(true);
             if ($wait > 0) {
                 usleep((int) round(min($wait, 2.0) * 1_000_000));
             }
-            Cache::put($key, microtime(true), 30);
+            Cache::put($key, microtime(true), max(30, (int) ceil($minGapMs / 1000) + 5));
         } catch (\Throwable $e) {
-            // pacing best-effort
+            // Tetap beri jeda lokal bila shared lock/cache sedang bermasalah;
+            // request tidak boleh berubah menjadi burst tanpa jeda sama sekali.
+            usleep($minGapMs * 1000);
+            Log::warning('[shopee] Shared pacing lock unavailable; using local delay.', [
+                'store_id' => $store->id,
+                'path' => $path,
+                'error' => $e->getMessage(),
+            ]);
         } finally {
             if ($locked) {
                 optional($lock)->release();
@@ -172,7 +185,7 @@ class ShopeeChannel implements MarketplaceChannel
      * @param bool $retryTransient true (GET): retry juga untuk 5xx/koneksi putus.
      *                             false (POST): hanya retry untuk 429.
      */
-    protected function resilientRequest(Store $store, callable $call, bool $retryTransient = true): array
+    protected function resilientRequest(Store $store, callable $call, bool $retryTransient = true, ?string $path = null): array
     {
         $this->ensureFreshToken($store); // proaktif: refresh sebelum kedaluwarsa
 
@@ -215,7 +228,7 @@ class ShopeeChannel implements MarketplaceChannel
             }
 
             // 2) Jaga jarak antar panggilan
-            $this->pace($store);
+            $this->pace($store, $path);
 
             try {
                 $result = $call();
@@ -234,6 +247,10 @@ class ShopeeChannel implements MarketplaceChannel
                 $refreshed = $this->refreshToken($store, true);
                 if (empty($refreshed['error'])) {
                     $store->refresh(); // reload credentials dari DB
+                    // Refresh token adalah request Shopee juga; request ulang
+                    // harus melewati gate yang sama agar tidak burst setelah
+                    // refresh berhasil.
+                    $this->pace($store, $path);
                     try {
                         $result = $call();
                     } catch (\Illuminate\Http\Client\ConnectionException $e) {
@@ -260,15 +277,18 @@ class ShopeeChannel implements MarketplaceChannel
                 // Set cooldown global per toko supaya proses lain ikut menahan diri.
                 $retryAfter = (int) ($result['_meta']['retry_after'] ?? 0);
                 if ($retryAfter <= 0) {
-                    $retryAfter = (int) config('shopee.rate_limit_cooldown', 30);
+                    $retryAfter = is_string($path) && str_contains($path, '/api/v2/ads/')
+                        ? (int) config('shopee.ads_rate_limit_cooldown', 300)
+                        : (int) config('shopee.rate_limit_cooldown', 30);
                 }
                 $retryAfter += random_int(1, 5); // jitter antar proses
-                $shopId = $this->shopId($store) ?: $store->id;
-                Cache::put("shopee:cooldown:{$shopId}", time() + $retryAfter, $retryAfter + 5);
+                ShopeeRateLimiter::setCooldown($store, $retryAfter);
                 Log::warning("[shopee] Rate limit (429) toko #{$store->id}; cooldown {$retryAfter}s (attempt {$attempt}/{$maxAttempts}).");
             }
 
-            $shouldRetry = $isRateLimited || ($retryTransient && $isTransient);
+            // Jangan retry rate-limit di dalam request yang sama. Cooldown
+            // global sudah diset; queue/caller akan mencoba ulang setelahnya.
+            $shouldRetry = ! $isRateLimited && ($retryTransient && $isTransient);
             if (! $shouldRetry || $attempt >= $maxAttempts) {
                 break;
             }
@@ -1069,6 +1089,8 @@ class ShopeeChannel implements MarketplaceChannel
             $path      = '/api/v2/auth/access_token/get';
             $timestamp = time();
 
+            $this->pace($store, $path);
+
             $url = $this->baseUrl($store) . $path . '?' . http_build_query([
                 'partner_id' => (int) $this->partnerId($store),
                 'timestamp'  => $timestamp,
@@ -1582,7 +1604,8 @@ class ShopeeChannel implements MarketplaceChannel
                 $filename,
                 $mimeType,
             ),
-            false
+            false,
+            '/api/v2/media_space/upload_image'
         );
     }
 

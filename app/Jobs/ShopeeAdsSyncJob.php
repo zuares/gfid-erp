@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\MarketplaceAdsSyncRun;
 use App\Models\Store;
 use App\Services\Marketplace\Ads\ShopeeAdsSyncService;
+use App\Services\Channels\Shopee\ShopeeRateLimiter;
 use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -138,11 +139,11 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
             // Hormati cooldown rate-limit toko: jangan buang percobaan selagi
             // Shopee masih menolak. Exception yang sama ditangani blok
             // release/retry di bawah (job menunda diri sesuai sisa cooldown).
-            $cooldownUntil = (int) \Illuminate\Support\Facades\Cache::get('shopee-ads-cooldown:' . $this->store->id, 0);
-            if ($cooldownUntil > time()) {
+            $cooldownRemaining = ShopeeRateLimiter::remaining($this->store);
+            if ($cooldownRemaining > 0) {
                 throw new \App\Exceptions\ShopeeAdsRateLimitException(
-                    $cooldownUntil - time(),
-                    'Menunggu cooldown rate limit Shopee (' . ($cooldownUntil - time()) . ' detik tersisa)'
+                    $cooldownRemaining,
+                    'Menunggu cooldown rate limit Shopee (' . $cooldownRemaining . ' detik tersisa)'
                 );
             }
 

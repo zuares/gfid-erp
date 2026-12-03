@@ -604,12 +604,18 @@ class AdsModuleTest extends TestCase
         Bus::fake(); // Fake the bus so chain isn't executed
 
         $store = $this->createStore('CHAIN');
+        // Cache limiter tidak selalu di-reset oleh RefreshDatabase; pastikan
+        // test tidak mewarisi marker backfill dari run sebelumnya.
+        \Illuminate\Support\Facades\Cache::forget('shopee-ads-backfill-queued:' . $store->id);
+
+        $from = now()->subDays(90)->toDateString();
+        $to = now()->toDateString();
 
         $this->artisan('marketplace:sync-ads', [
             '--store' => $store->id,
             '--backfill' => true,
-            '--from' => '2026-01-01',
-            '--to' => '2026-03-31', // 90 days
+            '--from' => $from,
+            '--to' => $to,
         ])->expectsOutput("Dispatched backfill chain for Store Store CHAIN")
           ->assertSuccessful();
     }
@@ -827,6 +833,33 @@ class AdsModuleTest extends TestCase
             $job->handle(app(\App\Services\Marketplace\Ads\ShopeeAdsSyncService::class));
         } catch (\Exception $e) {
             // caught just in case release() throws when running locally without a queue worker
+        }
+
+        $run = MarketplaceAdsSyncRun::latest()->first();
+        $this->assertEquals('rate_limited', $run->status);
+    }
+
+    public function test_job_status_on_body_level_ads_rate_limit()
+    {
+        config([
+            'shopee.min_gap_ms' => 0,
+            'shopee.ads_min_gap_ms' => 0,
+        ]);
+
+        $store = $this->createStore();
+
+        Http::fake([
+            '*api/v2/ads/get_total_balance*' => Http::response([
+                'error' => 'ads_rate_limit_shop_api',
+                'message' => 'ads_rate_limit_shop_api',
+            ], 200),
+        ]);
+
+        $job = new ShopeeAdsSyncJob($store, now(), now());
+        try {
+            $job->handle(app(\App\Services\Marketplace\Ads\ShopeeAdsSyncService::class));
+        } catch (\Exception $e) {
+            // release() can throw when the job is run synchronously in tests.
         }
 
         $run = MarketplaceAdsSyncRun::latest()->first();

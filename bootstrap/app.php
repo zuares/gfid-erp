@@ -91,11 +91,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ->everyFiveMinutes()
         ->when(function () {
             $key = 'sync_ads_hourly_' . now()->format('Y-m-d-H');
-            if (\Illuminate\Support\Facades\Cache::has($key)) {
-                return false;
-            }
-            \Illuminate\Support\Facades\Cache::put($key, true, 3600);
-            return true;
+            return \Illuminate\Support\Facades\Cache::add($key, true, 3600);
         })
         ->name('sync-ads-hourly-latest')
         ->withoutOverlapping(30);
@@ -105,11 +101,7 @@ return Application::configure(basePath: dirname(__DIR__))
             ->everyFiveMinutes()
             ->when(function () {
                 $key = 'sync_ads_daily_' . now()->format('Y-m-d');
-                if (\Illuminate\Support\Facades\Cache::has($key)) {
-                    return false;
-                }
-                \Illuminate\Support\Facades\Cache::put($key, true, 86400);
-                return true;
+                return \Illuminate\Support\Facades\Cache::add($key, true, 86400);
             })
             ->name('sync-ads-midnight-verify')
             ->withoutOverlapping(60)
