@@ -24,9 +24,11 @@ use App\Services\Sales\ShipmentMarketplaceLinker;
 use App\Services\Sales\ShipmentDeletionApprovalService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class ShipmentController extends Controller
 {
@@ -247,10 +249,11 @@ class ShipmentController extends Controller
 
         $shipment->load('lines.item');
         $stockErrors = $this->checkStockSufficiency($shipment, $warehouse);
-        if (! empty($stockErrors)) {
+        $blockingStockErrors = $this->blockingStockErrors($stockErrors);
+        if (! empty($blockingStockErrors)) {
             return redirect()->route('sales.shipments.manual')
                 ->with('status', 'error')
-                ->with('message', 'Stok WH-RTS tidak cukup.')
+                ->with('message', $this->stockBlockMessage($blockingStockErrors))
                 ->with('stock_insufficient', $stockErrors);
         }
 
@@ -273,6 +276,10 @@ class ShipmentController extends Controller
 
     public function manualShipmentDestroy(Shipment $shipment)
     {
+        if (! in_array(strtolower((string) auth()->user()?->role), ['owner', 'admin'], true)) {
+            abort(403);
+        }
+
         if ($shipment->shipment_type !== 'manual') {
             return redirect()->route('sales.shipments.manual')
                 ->with('status', 'error')->with('message', 'Bukan shipment manual.');
@@ -467,7 +474,7 @@ class ShipmentController extends Controller
 
     protected function waveStockErrors(ShipmentWave $wave, Warehouse $warehouse): array
     {
-        $lines = $wave->lines()->with('item:id,code,name')->get();
+        $lines = $wave->lines()->with('item:id,code,name,allow_negative,base_unit_cost,hpp')->get();
         if ($lines->isEmpty()) {
             return [];
         }
@@ -498,6 +505,10 @@ class ShipmentController extends Controller
             }
 
             $itemId = $requirement['item_id'];
+            $allowNegative = (bool) ($requirement['item']?->allow_negative ?? false);
+            $costBasis = $allowNegative
+                ? $this->inventory->getItemIncomingUnitCost($warehouse->id, $itemId)
+                : null;
             $physical = (float) ($stockPosition['physical']->get($itemId, 0));
             $allocated = (float) ($stockPosition['allocated']->get($itemId, 0));
             $ownAllocation = $requirement['own_allocation'];
@@ -510,6 +521,10 @@ class ShipmentController extends Controller
                     'stock' => (int) $available,
                     'needed' => (int) $needed,
                     'short' => (int) ($needed - $available),
+                    'allow_negative' => $allowNegative,
+                    'cost_basis' => $costBasis,
+                    'blocking' => ! $allowNegative || (float) $costBasis <= 0,
+                    'blocking_reason' => ! $allowNegative ? 'stock' : ((float) $costBasis <= 0 ? 'hpp' : null),
                 ];
             }
         }
@@ -1982,7 +1997,7 @@ class ShipmentController extends Controller
      */
     protected function checkStockSufficiency(Shipment $shipment, Warehouse $warehouse): array
     {
-        $linesQuery = $shipment->lines()->with('item:id,code,name');
+        $linesQuery = $shipment->lines()->with('item:id,code,name,allow_negative,base_unit_cost,hpp');
         if ($this->usesDailyWaves($shipment)) {
             // Baris yang sudah diposting pada gelombang sebelumnya tidak lagi
             // menjadi kebutuhan/reservasi gelombang aktif.
@@ -2016,6 +2031,10 @@ class ShipmentController extends Controller
             }
 
             $itemId = $requirement['item_id'];
+            $allowNegative = (bool) ($requirement['item']?->allow_negative ?? false);
+            $costBasis = $allowNegative
+                ? $this->inventory->getItemIncomingUnitCost($warehouse->id, $itemId)
+                : null;
             $physQty = (float) ($stockPosition['physical']->get($itemId, 0));
             $totalAlloc = (float) ($stockPosition['allocated']->get($itemId, 0));
             $myAlloc = $requirement['own_allocation'];
@@ -2031,11 +2050,51 @@ class ShipmentController extends Controller
                     'stock' => (int) $trueAvailable,
                     'needed' => (int) $qty,
                     'short' => (int) ($qty - $trueAvailable),
+                    'allow_negative' => $allowNegative,
+                    'cost_basis' => $costBasis,
+                    'blocking' => ! $allowNegative || (float) $costBasis <= 0,
+                    'blocking_reason' => ! $allowNegative ? 'stock' : ((float) $costBasis <= 0 ? 'hpp' : null),
                 ];
             }
         }
 
         return $errors;
+    }
+
+    /**
+     * Filter shortage rows that are still hard blockers for posting.
+     * Item-level allow_negative rows remain visible as warnings on the UI.
+     */
+    protected function blockingStockErrors(array $stockErrors): array
+    {
+        return array_values(array_filter(
+            $stockErrors,
+            fn (array $row): bool => (bool) ($row['blocking'] ?? true),
+        ));
+    }
+
+    protected function stockBlockMessage(array $stockErrors): string
+    {
+        $hppCodes = collect($stockErrors)
+            ->where('blocking_reason', 'hpp')
+            ->pluck('code')
+            ->filter()
+            ->implode(', ');
+        $stockCodes = collect($stockErrors)
+            ->where('blocking_reason', 'stock')
+            ->pluck('code')
+            ->filter()
+            ->implode(', ');
+
+        $messages = [];
+        if ($hppCodes !== '') {
+            $messages[] = 'HPP belum tersedia untuk: '.$hppCodes.'. Isi HPP sebelum mengirim stok minus.';
+        }
+        if ($stockCodes !== '') {
+            $messages[] = 'Stok WH-RTS belum cukup untuk: '.$stockCodes.'.';
+        }
+
+        return implode(' ', $messages) ?: 'Shipment belum bisa diposting karena validasi stok.';
     }
 
     /**
@@ -2864,10 +2923,11 @@ class ShipmentController extends Controller
         // ✅ Tolak jika ada item yang stok WH-RTS tidak cukup
         $shipment->load('lines.item');
         $stockErrors = $this->checkStockSufficiency($shipment, $warehouse);
-        if (! empty($stockErrors)) {
+        $blockingStockErrors = $this->blockingStockErrors($stockErrors);
+        if (! empty($blockingStockErrors)) {
             return redirect()->route('sales.shipments.edit', $shipment)
                 ->with('status', 'error')
-                ->with('message', 'Stok WH-RTS belum cukup, jadi barang belum bisa dikirim.')
+                ->with('message', $this->stockBlockMessage($blockingStockErrors))
                 ->with('stock_insufficient', $stockErrors);
         }
 
@@ -2937,11 +2997,9 @@ class ShipmentController extends Controller
                 }
 
                 $stockErrors = $this->waveStockErrors($wave, $warehouse);
-                if (! empty($stockErrors)) {
-                    $summary = collect($stockErrors)
-                        ->map(fn ($row) => ($row['code'] ?? '-').' kurang '.($row['short'] ?? 0))
-                        ->implode(', ');
-                    throw new \RuntimeException('Stok WH-RTS belum cukup: '.$summary.'.');
+                $blockingStockErrors = $this->blockingStockErrors($stockErrors);
+                if (! empty($blockingStockErrors)) {
+                    throw new \RuntimeException($this->stockBlockMessage($blockingStockErrors));
                 }
 
                 $totalQty = 0;
@@ -3109,8 +3167,11 @@ class ShipmentController extends Controller
         // ✅ Tolak jika ada item yang stok WH-RTS tidak cukup
         $shipment->load('lines.item');
         $stockErrors = $this->checkStockSufficiency($shipment, $warehouse);
-        if (! empty($stockErrors)) {
+        $blockingStockErrors = $this->blockingStockErrors($stockErrors);
+        if (! empty($blockingStockErrors)) {
             return redirect()->route('sales.shipments.show', $shipment)
+                ->with('status', 'error')
+                ->with('message', $this->stockBlockMessage($blockingStockErrors))
                 ->with('stock_insufficient', $stockErrors);
         }
 
@@ -3186,6 +3247,10 @@ class ShipmentController extends Controller
 
     public function clearLines(Request $request, Shipment $shipment)
     {
+        if (! in_array(strtolower((string) $request->user()?->role), ['owner', 'admin'], true)) {
+            abort(403);
+        }
+
         if ($shipment->status !== 'draft') {
             $message = 'Shipment sudah tidak draft, baris tidak bisa dibersihkan.';
 
@@ -3403,9 +3468,242 @@ class ShipmentController extends Controller
         return max(0, (int) round((float) $value));
     }
 
-    // importLines & importPreview: kamu bisa keep seperti versi kamu (panjang),
-    // karena optimasi besar sudah di N+1 index + unify post/submit.
-    // Kalau kamu mau, aku bisa rapihin bagian importPreview supaya lebih singkat dan lebih cepat juga.
+    public function importPreview(Request $request, Shipment $shipment)
+    {
+        if ($shipment->status !== 'draft') {
+            return redirect()->route('sales.shipments.show', $shipment)
+                ->with('status', 'error')
+                ->with('message', 'Hanya shipment draft yang bisa diimport.');
+        }
+
+        $data = $request->validate([
+            'file' => ['required', 'file', 'mimes:csv,txt,xlsx,xls', 'max:10240'],
+        ]);
+
+        try {
+            $sourceRows = $this->readShipmentImportRows($data['file']);
+            $previewRows = [];
+
+            foreach ($sourceRows as $sourceRow) {
+                $rawProduct = trim((string) ($sourceRow['product'] ?? ''));
+                $rawQty = trim((string) ($sourceRow['qty'] ?? ''));
+
+                if ($rawProduct === '' && $rawQty === '') {
+                    continue;
+                }
+
+                $row = [
+                    'raw_product' => $rawProduct,
+                    'raw_qty' => $rawQty,
+                    'item_code' => $rawProduct,
+                    'parsed_qty' => 0,
+                    'status' => 'error',
+                    'error' => null,
+                ];
+
+                if ($rawProduct === '') {
+                    $row['error'] = 'Kode item kosong.';
+                    $previewRows[] = $row;
+
+                    continue;
+                }
+
+                $normalizedQty = trim(str_replace(["\xc2\xa0", ' ', '.'], ['', '', ''], $rawQty));
+                $normalizedQty = str_replace(',', '.', $normalizedQty);
+                if ($normalizedQty === '' || ! is_numeric($normalizedQty)) {
+                    $row['error'] = 'Qty tidak valid.';
+                    $previewRows[] = $row;
+
+                    continue;
+                }
+
+                $parsedQty = (int) round((float) $normalizedQty);
+                if ($parsedQty <= 0) {
+                    $row['error'] = 'Qty harus lebih besar dari 0; qty minus tidak diperbolehkan.';
+                    $previewRows[] = $row;
+
+                    continue;
+                }
+
+                $item = $this->finishedGoodItemQuery($rawProduct)->first(['id', 'code', 'name']);
+                if (! $item) {
+                    $row['error'] = 'Item tidak ditemukan atau bukan finished_good.';
+                    $previewRows[] = $row;
+
+                    continue;
+                }
+
+                $row['item_code'] = $item->code;
+                $row['parsed_qty'] = $parsedQty;
+                $row['status'] = 'ok';
+                $previewRows[] = $row;
+            }
+
+            if (count($previewRows) > 2000) {
+                throw new \RuntimeException('File import maksimal 2.000 baris.');
+            }
+
+            $okRows = collect($previewRows)->where('status', 'ok');
+            session()->put('shipment_import_preview.'.$shipment->id, [
+                'rows' => $previewRows,
+                'summary' => [
+                    'ok_count' => $okRows->count(),
+                    'skip_count' => count($previewRows) - $okRows->count(),
+                    'total_qty_ok' => (int) $okRows->sum('parsed_qty'),
+                ],
+            ]);
+
+            return redirect()
+                ->to(route('sales.shipments.edit', $shipment).'?show_preview=1')
+                ->with('status', 'success')
+                ->with('message', 'Preview import siap diperiksa.');
+        } catch (\Throwable $e) {
+            return redirect()->route('sales.shipments.edit', $shipment)
+                ->with('status', 'error')
+                ->with('message', 'File import tidak bisa dibaca: '.$e->getMessage());
+        }
+    }
+
+    public function importLines(Request $request, Shipment $shipment)
+    {
+        if ($shipment->status !== 'draft') {
+            return redirect()->route('sales.shipments.show', $shipment)
+                ->with('status', 'error')
+                ->with('message', 'Hanya shipment draft yang bisa diimport.');
+        }
+
+        $data = $request->validate([
+            'rows' => ['required', 'array', 'min:1', 'max:2000'],
+            'rows.*.product_code' => ['required', 'string', 'max:255'],
+            'rows.*.qty' => ['required', 'integer', 'min:1'],
+        ]);
+
+        try {
+            DB::transaction(function () use ($shipment, $data) {
+                $wave = $this->usesDailyWaves($shipment)
+                    ? $this->currentShipmentWave($shipment)
+                    : null;
+                $warehouse = $this->whRts();
+                if (! $warehouse) {
+                    throw new \RuntimeException('Warehouse WH-RTS belum dikonfigurasi.');
+                }
+
+                foreach ($data['rows'] as $row) {
+                    $item = $this->finishedGoodItemQuery((string) $row['product_code'])
+                        ->first();
+                    if (! $item) {
+                        throw new \RuntimeException('Item '.((string) $row['product_code']).' tidak ditemukan atau bukan finished_good.');
+                    }
+
+                    $qty = (int) $row['qty'];
+                    $this->inventory->reserveStock(
+                        warehouseId: $warehouse->id,
+                        itemId: (int) $item->id,
+                        qty: $qty,
+                        allowNegative: true,
+                    );
+
+                    $line = ShipmentLine::query()
+                        ->where('shipment_id', $shipment->id)
+                        ->where('item_id', $item->id)
+                        ->whereNull('shipment_order_scan_id')
+                        ->when($wave, fn ($query) => $query->where('shipment_wave_id', $wave->id))
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($line) {
+                        $line->qty_scanned = (int) $line->qty_scanned + $qty;
+                        $line->allocated_qty = (int) $line->allocated_qty + $qty;
+                        $line->save();
+                    } else {
+                        ShipmentLine::create([
+                            'shipment_id' => $shipment->id,
+                            'shipment_wave_id' => $wave?->id,
+                            'item_id' => $item->id,
+                            'qty_expected' => 0,
+                            'qty_scanned' => $qty,
+                            'allocated_qty' => $qty,
+                            'uom' => $item->uom ?? 'pcs',
+                        ]);
+                    }
+                }
+            });
+
+            session()->forget('shipment_import_preview.'.$shipment->id);
+
+            return redirect()->route('sales.shipments.edit', $shipment)
+                ->with('status', 'success')
+                ->with('message', 'Barang berhasil diimport ke shipment.');
+        } catch (\Throwable $e) {
+            return redirect()->route('sales.shipments.edit', $shipment)
+                ->with('status', 'error')
+                ->with('message', 'Import shipment gagal: '.$e->getMessage());
+        }
+    }
+
+    /** @return array<int, array{product:string,qty:string}> */
+    protected function readShipmentImportRows(UploadedFile $file): array
+    {
+        $extension = strtolower((string) $file->getClientOriginalExtension());
+        $rows = [];
+
+        if (in_array($extension, ['xlsx', 'xls'], true)) {
+            $reader = IOFactory::createReaderForFile($file->getRealPath());
+            $reader->setReadDataOnly(true);
+            $sheetRows = $reader->load($file->getRealPath())->getActiveSheet()->toArray(null, true, true, false);
+            foreach ($sheetRows as $row) {
+                $rows[] = array_values($row);
+            }
+        } else {
+            $handle = fopen($file->getRealPath(), 'rb');
+            if ($handle === false) {
+                throw new \RuntimeException('File tidak dapat dibuka.');
+            }
+
+            $firstLine = fgets($handle);
+            if ($firstLine === false) {
+                fclose($handle);
+
+                return [];
+            }
+            rewind($handle);
+
+            $delimiter = ';';
+            $counts = [
+                ';' => substr_count($firstLine, ';'),
+                ',' => substr_count($firstLine, ','),
+                "\t" => substr_count($firstLine, "\t"),
+            ];
+            arsort($counts);
+            $delimiter = (string) array_key_first($counts);
+
+            while (($row = fgetcsv($handle, 0, $delimiter)) !== false) {
+                $rows[] = array_values($row);
+            }
+            fclose($handle);
+        }
+
+        if ($rows === []) {
+            return [];
+        }
+
+        $header = array_map(function ($value): string {
+            return preg_replace('/[^a-z0-9]+/', '', strtolower(trim((string) $value))) ?: '';
+        }, $rows[0]);
+        $productHeaders = ['product', 'productcode', 'item', 'itemcode', 'code', 'sku', 'barcode', 'kode', 'kodeitem'];
+        $qtyHeaders = ['quantity', 'qty', 'jumlah', 'kuantitas'];
+        $productIndex = collect($header)->search(fn ($value) => in_array($value, $productHeaders, true));
+        $qtyIndex = collect($header)->search(fn ($value) => in_array($value, $qtyHeaders, true));
+        $hasHeader = $productIndex !== false || $qtyIndex !== false;
+        $productIndex = $productIndex === false ? 0 : (int) $productIndex;
+        $qtyIndex = $qtyIndex === false ? 1 : (int) $qtyIndex;
+        $dataRows = $hasHeader ? array_slice($rows, 1) : $rows;
+
+        return array_map(fn (array $row): array => [
+            'product' => (string) ($row[$productIndex] ?? ''),
+            'qty' => (string) ($row[$qtyIndex] ?? ''),
+        ], $dataRows);
+    }
 
     public function cancelPosted(Request $request, Shipment $shipment): RedirectResponse
     {

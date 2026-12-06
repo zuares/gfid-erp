@@ -1,5 +1,5 @@
 <section class="an-enterprise-card an-tab-pane is-hidden" data-an-pane="stores">
-    <div class="an-enterprise-head"><div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Account performance</div><div class="an-enterprise-title">Executive pulse</div><div class="an-enterprise-sub">Efisiensi toko berbasis omzet dan profit yang sudah siap secara finansial.</div></div></div>
+    <div class="an-enterprise-head"><div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Account performance</div><div class="an-enterprise-title">Executive pulse</div><div class="an-enterprise-sub">Kontribusi marketplace sebelum overhead dan dampak neto retur.</div></div></div>
     <div class="an-enterprise-body"><div class="an-pulse-grid an-pulse-grid-finance" id="anFinancePulse"><x-gf.state type="loading" title="Memuat…" /></div></div>
 </section>
 
@@ -16,8 +16,8 @@
         <x-gf.comparison-kpi label="Omzet Cair / Net Revenue" value-id="kpiPayout" note-id="kpiPayoutNote" icon="bi-cash-coin"><span title="Order settlement complete"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> —</span> · <span title="Payout rate"><i class="bi bi-percent" aria-hidden="true"></i> —</span></x-gf.comparison-kpi>
         <x-gf.comparison-kpi class="kpi-refund" label="Refund / Return" value-id="kpiRefund" note-id="kpiRefundNote" icon="bi-arrow-counterclockwise" info-id="kpiRefundInfo" info-label="Penjelasan refund atau return" tooltip="Nilai refund dipisahkan dan tidak masuk omzet maupun estimasi profit"><span title="Jumlah order refund"><i class="bi bi-bag" aria-hidden="true"></i> —</span> · rate —</x-gf.comparison-kpi>
         <x-gf.comparison-kpi label="Laba Kotor / Gross Profit" value-id="kpiGrossProfit" note-id="kpiHppNote" icon="bi-bar-chart-line" info-id="kpiGrossProfitInfo" info-label="Penjelasan Laba Kotor atau Gross Profit" tooltip="Net revenue − total HPP"><span title="Net revenue"><i class="bi bi-cash-stack" aria-hidden="true"></i> —</span> · <span title="Total HPP"><i class="bi bi-box-seam" aria-hidden="true"></i> —</span></x-gf.comparison-kpi>
-        <x-gf.comparison-kpi label="Est. Laba Bersih / Est. Net Profit" value-id="kpiEstimatedProfit" note-id="kpiEstimatedProfitNote" icon="bi-graph-up-arrow"><span title="Margin estimasi"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> —</span> · <span title="Net revenue − HPP − iklan"><i class="bi bi-calculator" aria-hidden="true"></i> estimasi</span></x-gf.comparison-kpi>
-        <x-gf.comparison-kpi label="Laba Operasional / Net Operasional" value-id="kpiOperatingProfit" note-id="kpiOperatingProfitNote" icon="bi-activity"><span title="Omzet cair"><i class="bi bi-cash-coin" aria-hidden="true"></i> —</span> · <span title="Total HPP + iklan"><i class="bi bi-dash-circle" aria-hidden="true"></i> —</span></x-gf.comparison-kpi>
+        <x-gf.comparison-kpi label="Estimasi Profit Marketplace" value-id="kpiEstimatedProfit" note-id="kpiEstimatedProfitNote" icon="bi-graph-up-arrow"><span title="Margin estimasi"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> —</span> · <span title="Net revenue − HPP − iklan"><i class="bi bi-calculator" aria-hidden="true"></i> estimasi</span></x-gf.comparison-kpi>
+        <x-gf.comparison-kpi label="Profit Cair Setelah Iklan" value-id="kpiOperatingProfit" note-id="kpiOperatingProfitNote" icon="bi-activity"><span title="Omzet cair"><i class="bi bi-cash-coin" aria-hidden="true"></i> —</span> · <span title="HPP cair + seluruh iklan periode"><i class="bi bi-dash-circle" aria-hidden="true"></i> —</span></x-gf.comparison-kpi>
     </div>
 </div>
 
@@ -63,7 +63,7 @@
                         <div class="an-card-sub">Pengakuan order dan GMV pada periode berjalan; payout dan profit ditampilkan sebagai pencatatan biaya/pencairan.</div>
                     </div>
                 </div>
-                <div class="an-table-wrap"><table class="an-table an-store-accrual-table"><thead><tr><th>Toko</th><th>Order</th><th>Dikirim</th><th>Konfirmasi</th><th>Selesai</th><th>Batal</th><th>Refund order</th><th>GMV</th><th>Adm fee dari cair</th><th>Belum cair</th><th>Refund</th><th>Payout</th><th>COGS</th><th>Iklan</th><th>Profit operasional</th></tr></thead><tbody id="storeBody"><tr><td colspan="15"><x-gf.state type="loading" title="Memuat…" /></td></tr></tbody></table></div>
+                <div class="an-table-wrap"><table class="an-table an-store-accrual-table"><thead><tr><th>Toko</th><th>Order</th><th>Dikirim</th><th>Konfirmasi</th><th>Selesai</th><th>Batal</th><th>Refund order</th><th>GMV</th><th>Adm fee dari cair</th><th>Belum cair</th><th>Refund</th><th>Payout</th><th>COGS</th><th>Iklan</th><th>Profit cair setelah iklan</th></tr></thead><tbody id="storeBody"><tr><td colspan="15"><x-gf.state type="loading" title="Memuat…" /></td></tr></tbody></table></div>
             </section>
             <section class="an-portfolio-subsection">
                 <div class="an-portfolio-subsection-head">
@@ -92,7 +92,7 @@
         <div class="an-pulse-grid an-product-snapshot-pulse" id="anProductSnapshotPulse"><x-gf.state title="Menunggu data produk" message="Data produk akan dimuat saat portfolio dibuka." /></div>
         <div class="an-product-snapshot-content">
             <div class="an-product-snapshot-list" id="anProductSnapshotList"><x-gf.state title="Menunggu data produk" message="Belum ada ringkasan produk untuk ditampilkan." /></div>
-            <div class="an-product-reading" id="anProductSnapshotReading"><i class="bi bi-info-circle" aria-hidden="true"></i><span>Profit operasional memperhitungkan HPP dan alokasi iklan.</span></div>
+            <div class="an-product-reading" id="anProductSnapshotReading"><i class="bi bi-info-circle" aria-hidden="true"></i><span>Profit cair setelah iklan memperhitungkan HPP dan alokasi iklan.</span></div>
         </div>
     </div>
 </section>

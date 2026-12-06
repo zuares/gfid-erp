@@ -278,6 +278,16 @@
                 </div>
                 <input id="item-unit" type="hidden" name="unit" value="{{ old('unit', $item?->stock_unit ?? $item?->unit ?? 'pcs') }}">
             </div>
+            <div class="form-check mt-3">
+                <input class="form-check-input" type="checkbox" id="item-allow-negative" name="allow_negative" value="1"
+                       @checked(old('allow_negative', $item?->allow_negative ?? false))>
+                <label class="form-check-label" for="item-allow-negative">
+                    Izinkan stok minus saat shipment
+                </label>
+                <div class="form-text">
+                    Gunakan hanya untuk item yang memang boleh dikirim sebelum stok fisiknya tercatat. HPP tetap wajib tersedia.
+                </div>
+            </div>
         </div>
 
         <div class="item-form-section">

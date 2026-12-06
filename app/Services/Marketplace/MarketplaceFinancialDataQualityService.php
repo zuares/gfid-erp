@@ -3,10 +3,11 @@
 namespace App\Services\Marketplace;
 
 use App\Models\MarketplaceOrder;
-use App\Models\MarketplaceOrderSettlement;
 use App\Models\MarketplaceOrderItem;
+use App\Models\MarketplaceOrderSettlement;
 use App\Services\MarketplaceIssueService;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class MarketplaceFinancialDataQualityService
 {
@@ -15,12 +16,17 @@ class MarketplaceFinancialDataQualityService
     ) {}
 
     public const SETTLEMENT_UNKNOWN = 'unknown';
+
     public const SETTLEMENT_INCOMPLETE = 'incomplete';
+
     public const SETTLEMENT_COMPLETE = 'complete';
 
     public const ORDER_UNKNOWN = 'unknown';
+
     public const ORDER_INCOMPLETE = 'incomplete';
+
     public const ORDER_READY = 'ready';
+
     public const ORDER_NOT_APPLICABLE = 'not_applicable';
 
     public const NON_APPLICABLE_ORDER_STATUSES = ['CANCELLED', 'BATAL', 'IN_CANCEL'];
@@ -299,6 +305,7 @@ class MarketplaceFinancialDataQualityService
         }
 
         $assessment = $this->assessOrder($order);
+
         return $this->saveOrderQuality($order, $assessment['status'], $assessment['reason']);
     }
 
@@ -309,29 +316,37 @@ class MarketplaceFinancialDataQualityService
      */
     public function assessOrder(MarketplaceOrder $order): array
     {
-        $order->loadMissing(['settlement', 'items', 'legacyItems']);
+        $order->loadMissing(['settlement']);
 
         if (in_array(strtoupper((string) $order->order_status), self::NON_APPLICABLE_ORDER_STATUSES, true)) {
             return ['status' => self::ORDER_NOT_APPLICABLE, 'reason' => null];
         }
 
         if (! in_array(strtoupper((string) $order->order_status), self::FINANCIAL_ELIGIBLE_ORDER_STATUSES, true)) {
+            if ($this->isBookingStub($order)) {
+                return ['status' => self::ORDER_NOT_APPLICABLE, 'reason' => 'booking_stub_without_sale'];
+            }
+
             return ['status' => self::ORDER_NOT_APPLICABLE, 'reason' => null];
         }
 
-        if (! $order->settlement) {
-            return ['status' => self::ORDER_INCOMPLETE, 'reason' => 'settlement_missing'];
-        }
-
         $settlement = $order->settlement;
-        if (
+        if ($settlement && (
             ! $order->store_id
             || ! $settlement->order_id
             || ! $settlement->store_id
             || (int) $settlement->order_id !== (int) $order->id
             || (int) $settlement->store_id !== (int) $order->store_id
-        ) {
+        )) {
             return ['status' => self::ORDER_INCOMPLETE, 'reason' => 'settlement_link_incomplete'];
+        }
+
+        if ($this->isBookingStub($order)) {
+            return ['status' => self::ORDER_NOT_APPLICABLE, 'reason' => 'booking_stub_without_sale'];
+        }
+
+        if (! $settlement) {
+            return ['status' => self::ORDER_INCOMPLETE, 'reason' => 'settlement_missing'];
         }
 
         $settlementAssessment = $this->assessSettlement($settlement->raw_json);
@@ -358,6 +373,32 @@ class MarketplaceFinancialDataQualityService
         }
 
         return ['status' => self::ORDER_READY, 'reason' => null];
+    }
+
+    private function isBookingStub(MarketplaceOrder $order): bool
+    {
+        if ((float) ($order->total_amount ?? 0) !== 0.0
+            || (float) ($order->total_paid_customer ?? 0) !== 0.0
+            || (float) ($order->subtotal_items ?? 0) !== 0.0) {
+            return false;
+        }
+
+        $bookingSn = trim((string) ($order->booking_sn ?: $order->channel_order_id));
+        if ($bookingSn === '' || ! $order->store_id) {
+            return false;
+        }
+
+        if ($order->settlement
+            && (filled($order->settlement->settlement_time)
+                || abs((float) ($order->settlement->final_income ?? 0)) > 0)) {
+            return false;
+        }
+
+        return DB::table('marketplace_bookings')
+            ->where('store_id', $order->store_id)
+            ->where('booking_sn', $bookingSn)
+            ->whereNull('order_sn')
+            ->exists();
     }
 
     private function hydrateItemsFromRawSnapshot(MarketplaceOrder $order): Collection

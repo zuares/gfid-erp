@@ -5,8 +5,8 @@
     </section>
 
     <section class="an-enterprise-card">
-        <div class="an-enterprise-head"><div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Decision cockpit</div><div class="an-enterprise-title">KPI keputusan</div><div class="an-enterprise-sub">GMV → dana → biaya → estimasi net profit</div></div></div>
-        <div class="an-enterprise-body"><div class="an-pulse-grid an-pulse-grid-finance an-decision-pulse-grid" id="anDecisionPulse"><x-gf.state type="loading" title="Memuat KPI…" /></div></div>
+        <div class="an-enterprise-head"><div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Decision cockpit</div><div class="an-enterprise-title">KPI keputusan</div><div class="an-enterprise-sub">GMV → dana → biaya → estimasi profit marketplace</div></div></div>
+        <div class="an-enterprise-body"><p class="an-enterprise-sub" id="anProfitAuditNote" role="status">Profit sementara sebelum overhead dan dampak neto retur.</p><div class="an-pulse-grid an-pulse-grid-finance an-decision-pulse-grid" id="anDecisionPulse"><x-gf.state type="loading" title="Memuat KPI…" /></div></div>
     </section>
 </div>
 
@@ -16,7 +16,7 @@
 </section>
 
 <div class="an-enterprise-grid an-enterprise-grid-summary an-tab-pane" data-an-pane="overview">
-    <section class="an-enterprise-card"><div class="an-enterprise-head"><div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Portfolio view</div><div class="an-enterprise-title">Store performance snapshot</div><div class="an-enterprise-sub">Performa per toko dan ringkasan finansial pada periode aktif.</div></div></div><div class="an-enterprise-body"><div class="an-pulse-grid" id="anOverviewStorePulse"><x-gf.state type="loading" title="Memuat…" /></div><div class="an-table-wrap an-store-snapshot-table-wrap"><table class="an-table an-store-accrual-table an-store-snapshot-table"><thead><tr><th>Toko</th><th>Order</th><th>GMV</th><th>Adm fee dari cair</th><th>Belum cair</th><th>Refund</th><th>Payout</th><th>COGS</th><th>Iklan</th><th>Profit operasional</th></tr></thead><tbody id="overviewStoreLedgerBody"><tr><td colspan="10"><x-gf.state type="loading" title="Memuat…" /></td></tr></tbody></table></div></div></section>
+    <section class="an-enterprise-card"><div class="an-enterprise-head"><div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Portfolio view</div><div class="an-enterprise-title">Store performance snapshot</div><div class="an-enterprise-sub">Performa per toko dan ringkasan finansial pada periode aktif.</div></div></div><div class="an-enterprise-body"><div class="an-pulse-grid" id="anOverviewStorePulse"><x-gf.state type="loading" title="Memuat…" /></div><div class="an-table-wrap an-store-snapshot-table-wrap"><table class="an-table an-store-accrual-table an-store-snapshot-table"><thead><tr><th>Toko</th><th>Order</th><th>GMV</th><th>Adm fee dari cair</th><th>Belum cair</th><th>Refund</th><th>Payout</th><th>COGS</th><th>Iklan</th><th>Profit cair setelah iklan</th></tr></thead><tbody id="overviewStoreLedgerBody"><tr><td colspan="10"><x-gf.state type="loading" title="Memuat…" /></td></tr></tbody></table></div></div></section>
     <section class="an-enterprise-card"><div class="an-enterprise-head"><div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Cost structure</div><div class="an-enterprise-title">Cost efficiency</div><div class="an-enterprise-sub">Rasio biaya terhadap gross sales terverifikasi, bukan GMV operasional.</div></div></div><div class="an-enterprise-body"><div class="an-health-list" id="anOverviewStoreCostPulse"><x-gf.state type="loading" title="Memuat…" /></div></div></section>
 </div>
 

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" role="img" aria-labelledby="title desc">
+  <title id="title">GREATFIT hybrid bear orangutan icon</title>
+  <desc id="desc">A compact black athletic silhouette with a bear body and subtle orangutan head cues.</desc>
+  <defs>
+    <mask id="cutouts" maskUnits="userSpaceOnUse" x="0" y="0" width="900" height="560">
+      <rect width="900" height="560" fill="white"/>
+      <path fill="black" d="M120 312 C230 247 334 188 489 166 C394 211 314 266 253 326 C204 347 160 341 120 312Z"/>
+      <path fill="black" d="M462 303 C503 272 542 260 584 265 C548 284 519 309 493 344 C478 333 468 320 462 303Z"/>
+    </mask>
+  </defs>
+  <path mask="url(#cutouts)" fill="#000" d="M72 430 C87 358 119 303 177 265 C231 230 273 181 340 155 C406 130 475 139 523 174 C558 184 594 188 631 207 C669 226 709 249 752 283 L788 318 C771 341 744 351 710 351 L661 351 C636 351 615 361 598 382 L620 430 L544 430 C529 398 518 371 499 347 C486 331 465 327 447 345 L421 430 L350 430 L365 359 C370 330 355 306 330 298 C303 291 282 311 269 343 L250 430 L170 430 L187 361 C194 334 182 313 160 320 C132 330 112 376 105 430 Z"/>
+</svg>

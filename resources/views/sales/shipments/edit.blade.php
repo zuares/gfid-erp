@@ -1685,7 +1685,7 @@ body[data-theme="dark"] .shp-suggest-name { color: #94a3b8; }
 
             <span class="ms-auto"></span>
 
-            @if ($shipment->lines->isNotEmpty())
+            @if ($shipment->lines->isNotEmpty() && in_array(strtolower((string) auth()->user()?->role), ['owner', 'admin'], true))
                 <form method="POST"
                       action="{{ route('sales.shipments.clear_lines', $shipment) }}"
                       onsubmit="return confirm('Bersihkan semua baris di shipment ini?')">
@@ -2388,17 +2388,19 @@ body[data-theme="dark"] .shp-suggest-name { color: #94a3b8; }
             stockErrorMount.innerHTML = '';
             return;
         }
+        const blockingCount = list.filter(r => r.blocking !== false).length;
+        const title = blockingCount > 0 ? 'Stok belum cukup' : 'Stok akan menjadi minus';
         const rows = list.map(r => `
             <div class="shp-lack-row">
                 <span class="shp-lack-code">${escPrint(r.code ?? '-')}</span>
                 <span class="shp-lack-name">${escPrint(r.name ?? '-')}</span>
-                <span class="shp-lack-chip">−${FMT.format(Number(r.short ?? 0))}</span>
+                <span class="shp-lack-chip">−${FMT.format(Number(r.short ?? 0))}${r.blocking === false ? ' · boleh minus' : ''}</span>
             </div>`).join('');
         stockErrorMount.innerHTML = `
             <div class="shp-error-panel">
                 <div class="shp-error-head">
                     <span class="shp-error-dot"></span>
-                    <span class="shp-error-title">Stok belum cukup</span>
+                    <span class="shp-error-title">${title}</span>
                     <span class="shp-error-count">${list.length} item</span>
                 </div>
                 <div class="shp-lack-list">${rows}</div>
@@ -3079,11 +3081,12 @@ body[data-theme="dark"] .shp-suggest-name { color: #94a3b8; }
 document.addEventListener('DOMContentLoaded', function () {
     const items = @json(session('stock_insufficient'));
     if (!window.GFID || typeof window.GFID.errorAlert !== 'function') return;
-    const codes = items.map(item => item.code).filter(Boolean).join(', ');
+    const blockingItems = items.filter(item => item.blocking !== false);
+    const codes = blockingItems.map(item => item.code).filter(Boolean).join(', ');
     window.GFID.errorAlert(
         codes
             ? `Stok WH-RTS belum cukup untuk: ${codes}.`
-            : 'Stok WH-RTS belum cukup untuk shipment ini.'
+            : 'Shipment akan membuat stok item yang diizinkan menjadi minus.'
     );
 });
 </script>

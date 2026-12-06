@@ -1139,7 +1139,13 @@
                                         ? 'Daily Wave'
                                         : 'Single';
                                     $dispatchClass = $dispatchLabel === 'Daily Wave' ? 'dispatch-daily' : 'dispatch-single';
-                                    $stockBlocked = !empty($shipment->stock_insufficient_calc);
+                                    $stockShortages = collect($shipment->stock_insufficient_calc ?? []);
+                                    $stockBlocked = $stockShortages->contains(
+                                        fn ($row) => (bool) ($row['blocking'] ?? true),
+                                    );
+                                    $stockWillGoNegative = $stockShortages->contains(
+                                        fn ($row) => ! (bool) ($row['blocking'] ?? true),
+                                    );
                                     $draftActionRoute = ($shipment->shipment_type === 'affiliate' || $isOrderFirst)
                                         ? 'sales.shipments.scan_order'
                                         : 'sales.shipments.edit';
@@ -1257,7 +1263,7 @@
                                                           data-gf-confirm-ok="Kirim"
                                                           data-gf-confirm-cancel="Batal">
                                                         @csrf
-                                                        <button type="submit" class="btn btn-sm btn-ship-primary btn-pill action-button" title="{{ $stockBlocked ? 'Stok WH-RTS tidak cukup' : 'Kirim/Post' }}" aria-label="{{ $stockBlocked ? 'Stok WH-RTS tidak cukup' : 'Kirim paket' }}" @disabled($stockBlocked)>
+                                                        <button type="submit" class="btn btn-sm btn-ship-primary btn-pill action-button" title="{{ $stockBlocked ? 'Stok WH-RTS tidak cukup atau HPP belum tersedia' : ($stockWillGoNegative ? 'Kirim; stok beberapa item akan menjadi minus' : 'Kirim/Post') }}" aria-label="{{ $stockBlocked ? 'Stok WH-RTS tidak cukup atau HPP belum tersedia' : 'Kirim paket' }}" @disabled($stockBlocked)>
                                                             <i class="bi bi-send" aria-hidden="true"></i>
                                                             <span class="action-button-text">Kirim</span>
                                                         </button>

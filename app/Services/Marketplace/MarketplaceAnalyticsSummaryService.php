@@ -122,6 +122,8 @@ class MarketplaceAnalyticsSummaryService
             'hpp_settled' => $currentHpp['hpp_settled'],
             'hpp_unsettled' => $currentHpp['hpp_unsettled'],
             'hpp_shipped' => $currentHpp['hpp_shipped'],
+            'hpp_missing_order_count' => $currentHpp['hpp_missing_order_count'],
+            'hpp_estimated' => $currentHpp['hpp_estimated'],
             'hpp_return_refund' => $currentReturnHpp['total'],
             'hpp_return_refund_settled' => $currentReturnHpp['settled'],
             'hpp_return_refund_unsettled' => $currentReturnHpp['unsettled'],
@@ -145,6 +147,8 @@ class MarketplaceAnalyticsSummaryService
             'hpp_settled' => $previousHpp['hpp_settled'],
             'hpp_unsettled' => $previousHpp['hpp_unsettled'],
             'hpp_shipped' => $previousHpp['hpp_shipped'],
+            'hpp_missing_order_count' => $previousHpp['hpp_missing_order_count'],
+            'hpp_estimated' => $previousHpp['hpp_estimated'],
             'hpp_return_refund' => $previousReturnHpp['total'],
             'hpp_return_refund_settled' => $previousReturnHpp['settled'],
             'hpp_return_refund_unsettled' => $previousReturnHpp['unsettled'],
@@ -209,6 +213,7 @@ class MarketplaceAnalyticsSummaryService
         $unsettledCash = $this->cashAggregate($filters, 'unsettled');
         $unsettledEstimate = $this->estimatedUnsettledPayout($filters, $cash);
         $hpp = $this->hppAggregate($filters);
+        $returnHpp = $this->returnRefundHppAggregate($filters);
         $returns = $this->returnRefundAggregate($filters);
         $productQty = $this->productQuantityAggregate($filters);
         $operational = $this->operationalAggregate($filters);
@@ -224,6 +229,13 @@ class MarketplaceAnalyticsSummaryService
             'hpp_settled' => $hpp['hpp_settled'],
             'hpp_unsettled' => $hpp['hpp_unsettled'],
             'hpp_shipped' => $hpp['hpp_shipped'],
+            'hpp_missing_order_count' => $hpp['hpp_missing_order_count'],
+            'hpp_estimated' => $hpp['hpp_estimated'],
+            'hpp_return_refund' => $returnHpp['total'],
+            'hpp_return_refund_settled' => $returnHpp['settled'],
+            'hpp_return_refund_unsettled' => $returnHpp['unsettled'],
+            'return_refund_settled_order_count' => $returns['return_refund_settled_order_count'],
+            'return_refund_unsettled_order_count' => $returns['return_refund_unsettled_order_count'],
             'return_refund_count' => $returns['return_refund_count'],
             'return_refund_order_count' => $returns['return_refund_order_count'],
             'return_refund_amount' => $returns['return_refund_amount'],
@@ -468,7 +480,7 @@ class MarketplaceAnalyticsSummaryService
             $breakEvenAdBudget = round(max(0, $grossProfit), 2);
             $targetAdBudget = round(max(0, $grossProfit - $targetNetMarginAmount), 2);
             $statusGroup = $this->cashOrderStatusGroup($row);
-            $settlement = new MarketplaceOrderSettlement();
+            $settlement = new MarketplaceOrderSettlement;
             $settlement->setRawAttributes([
                 'commission_fee' => $row->commission_fee,
                 'service_fee' => $row->service_fee,
@@ -605,90 +617,90 @@ class MarketplaceAnalyticsSummaryService
             ->orderBy('ms.id')
             ->lazy(250)
             ->each(function ($row) use (&$totals, &$burdenTotals, &$stores): void {
-                    $settlementModel = new MarketplaceOrderSettlement();
-                    $settlementModel->setRawAttributes([
-                        'commission_fee' => $row->commission_fee,
-                        'service_fee' => $row->service_fee,
-                        'transaction_fee' => $row->transaction_fee,
-                        'affiliate_fee' => $row->affiliate_fee,
-                        'activity_fee' => $row->activity_fee,
-                        'actual_shipping_fee' => $row->actual_shipping_fee ?? null,
-                        'shipping_cost_amount' => $row->shipping_cost_amount ?? null,
-                        'shipping_fee_subsidy' => $row->shipping_fee_subsidy ?? null,
-                        'shipping_insurance_fee' => $row->shipping_insurance_fee,
-                        'escrow_tax' => $row->escrow_tax,
-                        'raw_json' => $row->settlement_raw_json,
-                    ], true);
+                $settlementModel = new MarketplaceOrderSettlement;
+                $settlementModel->setRawAttributes([
+                    'commission_fee' => $row->commission_fee,
+                    'service_fee' => $row->service_fee,
+                    'transaction_fee' => $row->transaction_fee,
+                    'affiliate_fee' => $row->affiliate_fee,
+                    'activity_fee' => $row->activity_fee,
+                    'actual_shipping_fee' => $row->actual_shipping_fee ?? null,
+                    'shipping_cost_amount' => $row->shipping_cost_amount ?? null,
+                    'shipping_fee_subsidy' => $row->shipping_fee_subsidy ?? null,
+                    'shipping_insurance_fee' => $row->shipping_insurance_fee,
+                    'escrow_tax' => $row->escrow_tax,
+                    'raw_json' => $row->settlement_raw_json,
+                ], true);
 
-                    foreach ($settlementModel->analyticsFeeBreakdown() as $item) {
-                        $code = (string) ($item['code'] ?? 'other_fee');
-                        $burden = in_array((string) ($item['burden'] ?? ''), ['seller', 'platform', 'logistics'], true)
-                            ? (string) $item['burden']
-                            : ($code === 'shipping_subsidy' ? 'platform' : 'seller');
-                        // Selisih ongkir adalah derived seller burden. Jangan
-                        // masukkan ke canonical totals karena shipping_cost
-                        // dan shipping_subsidy sudah menjadi sumber totalnya.
-                        if ($code !== 'shipping_difference') {
-                            $totals[$code] ??= [
-                                'code' => $code,
-                                'label' => (string) ($item['label'] ?? $code),
-                                'category' => (string) ($item['category'] ?? 'fee'),
-                                'amount' => 0.0,
-                                'count' => 0,
-                            ];
-                            $totals[$code]['amount'] += (float) ($item['amount'] ?? 0);
-                            $totals[$code]['count']++;
-                        }
-
-                        $burdenKey = $burden.'|'.$code;
-                        $burdenTotals[$burdenKey] ??= [
+                foreach ($settlementModel->analyticsFeeBreakdown() as $item) {
+                    $code = (string) ($item['code'] ?? 'other_fee');
+                    $burden = in_array((string) ($item['burden'] ?? ''), ['seller', 'platform', 'logistics'], true)
+                        ? (string) $item['burden']
+                        : ($code === 'shipping_subsidy' ? 'platform' : 'seller');
+                    // Selisih ongkir adalah derived seller burden. Jangan
+                    // masukkan ke canonical totals karena shipping_cost
+                    // dan shipping_subsidy sudah menjadi sumber totalnya.
+                    if ($code !== 'shipping_difference') {
+                        $totals[$code] ??= [
                             'code' => $code,
                             'label' => (string) ($item['label'] ?? $code),
                             'category' => (string) ($item['category'] ?? 'fee'),
-                            'burden' => $burden,
-                            'amount' => 0.0,
-                            'count' => 0,
-                            'details' => [],
-                        ];
-                        $burdenTotals[$burdenKey]['amount'] += (float) ($item['amount'] ?? 0);
-                        $burdenTotals[$burdenKey]['count']++;
-                        if ($code === 'other_fee') {
-                            $detailSource = (string) ($item['source'] ?? 'settlement_fee_breakdown');
-                            $detailKey = $detailSource.'|'.(string) ($item['label'] ?? $code);
-                            $burdenTotals[$burdenKey]['details'][$detailKey] ??= [
-                                'code' => $code,
-                                'label' => (string) ($item['label'] ?? $code),
-                                'source' => $detailSource,
-                                'amount' => 0.0,
-                                'count' => 0,
-                            ];
-                            $burdenTotals[$burdenKey]['details'][$detailKey]['amount'] += (float) ($item['amount'] ?? 0);
-                            $burdenTotals[$burdenKey]['details'][$detailKey]['count']++;
-                        }
-
-                        $feeGroup = $code === 'affiliate_fee' || (string) ($item['category'] ?? '') === 'affiliate'
-                            ? 'affiliate'
-                            : $burden;
-
-                        // Ongkir memiliki section tersendiri. Jangan campurkan
-                        // biaya kirim ke performa fee per toko atau Seller fee.
-                        if ($feeGroup === 'logistics') {
-                            continue;
-                        }
-
-                        $storeKey = (string) ($row->store_id ?? 'unknown').'|'.$feeGroup;
-                        $stores[$storeKey] ??= [
-                            'store_id' => $row->store_id ?? 'unknown',
-                            'store_name' => (string) ($row->fee_store_name ?: 'Toko tidak diketahui'),
-                            'burden' => $burden,
-                            'fee_group' => $feeGroup,
-                            'cost_type' => 'fee',
                             'amount' => 0.0,
                             'count' => 0,
                         ];
-                        $stores[$storeKey]['amount'] += (float) ($item['amount'] ?? 0);
-                        $stores[$storeKey]['count']++;
+                        $totals[$code]['amount'] += (float) ($item['amount'] ?? 0);
+                        $totals[$code]['count']++;
                     }
+
+                    $burdenKey = $burden.'|'.$code;
+                    $burdenTotals[$burdenKey] ??= [
+                        'code' => $code,
+                        'label' => (string) ($item['label'] ?? $code),
+                        'category' => (string) ($item['category'] ?? 'fee'),
+                        'burden' => $burden,
+                        'amount' => 0.0,
+                        'count' => 0,
+                        'details' => [],
+                    ];
+                    $burdenTotals[$burdenKey]['amount'] += (float) ($item['amount'] ?? 0);
+                    $burdenTotals[$burdenKey]['count']++;
+                    if ($code === 'other_fee') {
+                        $detailSource = (string) ($item['source'] ?? 'settlement_fee_breakdown');
+                        $detailKey = $detailSource.'|'.(string) ($item['label'] ?? $code);
+                        $burdenTotals[$burdenKey]['details'][$detailKey] ??= [
+                            'code' => $code,
+                            'label' => (string) ($item['label'] ?? $code),
+                            'source' => $detailSource,
+                            'amount' => 0.0,
+                            'count' => 0,
+                        ];
+                        $burdenTotals[$burdenKey]['details'][$detailKey]['amount'] += (float) ($item['amount'] ?? 0);
+                        $burdenTotals[$burdenKey]['details'][$detailKey]['count']++;
+                    }
+
+                    $feeGroup = $code === 'affiliate_fee' || (string) ($item['category'] ?? '') === 'affiliate'
+                        ? 'affiliate'
+                        : $burden;
+
+                    // Ongkir memiliki section tersendiri. Jangan campurkan
+                    // biaya kirim ke performa fee per toko atau Seller fee.
+                    if ($feeGroup === 'logistics') {
+                        continue;
+                    }
+
+                    $storeKey = (string) ($row->store_id ?? 'unknown').'|'.$feeGroup;
+                    $stores[$storeKey] ??= [
+                        'store_id' => $row->store_id ?? 'unknown',
+                        'store_name' => (string) ($row->fee_store_name ?: 'Toko tidak diketahui'),
+                        'burden' => $burden,
+                        'fee_group' => $feeGroup,
+                        'cost_type' => 'fee',
+                        'amount' => 0.0,
+                        'count' => 0,
+                    ];
+                    $stores[$storeKey]['amount'] += (float) ($item['amount'] ?? 0);
+                    $stores[$storeKey]['count']++;
+                }
             });
 
         foreach ($this->adsStoreSummary($filters) as $adRow) {
@@ -979,7 +991,13 @@ class MarketplaceAnalyticsSummaryService
         }
 
         if ($grossSales === null) {
-            return round((float) ($row->buyer_payment_amount ?? $row->total_amount ?? $row->total_paid_customer ?? $row->subtotal_items ?? 0), 2);
+            foreach (['buyer_payment_amount', 'total_amount', 'total_paid_customer', 'subtotal_items'] as $field) {
+                if ((float) ($row->{$field} ?? 0) > 0) {
+                    return round((float) $row->{$field}, 2);
+                }
+            }
+
+            return 0.0;
         }
 
         return round($grossSales, 2);
@@ -1168,14 +1186,14 @@ class MarketplaceAnalyticsSummaryService
             $netBase->whereRaw($this->isRevenueStatus());
         }
         $selectFields = [
-                'mo.total_amount',
-                'mo.total_paid_customer',
-                'mo.subtotal_items',
-                'mo.raw_json as order_raw_json',
-                'ms.buyer_payment_amount',
-                'ms.seller_voucher',
-                'ms.raw_json as settlement_raw_json',
-            ];
+            'mo.total_amount',
+            'mo.total_paid_customer',
+            'mo.subtotal_items',
+            'mo.raw_json as order_raw_json',
+            'ms.buyer_payment_amount',
+            'ms.seller_voucher',
+            'ms.raw_json as settlement_raw_json',
+        ];
         $grossSales = $base
             ->select($selectFields)
             ->orderBy('mo.id')
@@ -1195,21 +1213,21 @@ class MarketplaceAnalyticsSummaryService
 
     private function hppAggregate(array $filters): array
     {
-        $hppExpression = 'COALESCE(oi.hpp_snapshot, 0) * CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END';
+        $hppExpression = $this->itemHppExpression();
         $row = DB::table('marketplace_order_items as oi')
             ->join('marketplace_orders as mo', 'mo.id', '=', 'oi.marketplace_order_id')
             ->leftJoin('marketplace_order_settlements as ms', 'ms.order_id', '=', 'mo.id')
             ->where('oi.data_status', 'valid')
-            ->where('oi.hpp_snapshot', '>', 0)
-            ->whereNotNull('mo.ordered_at')
+            ->whereRaw('('.$this->itemHppExpression().') > 0')
+            ->whereRaw('COALESCE(mo.ordered_at, mo.order_date) IS NOT NULL')
             ->whereRaw($this->isRevenueStatus())
-            ->whereBetween('mo.ordered_at', [
+            ->whereBetween(DB::raw('COALESCE(mo.ordered_at, mo.order_date)'), [
                 $filters['date_from'].' 00:00:00',
                 $filters['date_to'].' 23:59:59',
             ])
             ->whereIn('mo.store_id', $filters['store_ids'])
             ->selectRaw("SUM({$hppExpression}) AS hpp_total")
-            ->selectRaw("SUM(CASE WHEN ms.data_status = ? THEN {$hppExpression} ELSE 0 END) AS hpp_settled", [MarketplaceFinancialDataQualityService::SETTLEMENT_COMPLETE])
+            ->selectRaw("SUM(CASE WHEN {$this->cashSettledSql()} THEN {$hppExpression} ELSE 0 END) AS hpp_settled")
             ->selectRaw("SUM(CASE WHEN UPPER(COALESCE(NULLIF(mo.order_status, ''), mo.status, '')) IN ('READY_TO_SHIP', 'PROCESSED', 'SHIPPED', 'READY_TO_HANDOVER', 'TO_CONFIRM_RECEIVE', 'COMPLETED') THEN {$hppExpression} ELSE 0 END) AS hpp_shipped")
             ->first();
 
@@ -1223,17 +1241,47 @@ class MarketplaceAnalyticsSummaryService
             'hpp_settled' => $settled,
             'hpp_unsettled' => round(max(0, $total - $settled), 2),
             'hpp_shipped' => $shipped,
+            'hpp_estimated' => $rawFallback['total'],
+            'hpp_missing_order_count' => $this->missingHppOrderCount($filters),
         ];
+    }
+
+    private function itemHppExpression(): string
+    {
+        return 'CASE WHEN COALESCE(oi.hpp_total_snapshot, 0) > 0 THEN oi.hpp_total_snapshot'
+            .' ELSE COALESCE(oi.hpp_snapshot, 0) * CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END END';
+    }
+
+    private function cashSettledSql(): string
+    {
+        return "ms.settlement_time IS NOT NULL AND UPPER(COALESCE(NULLIF(mo.order_status, ''), mo.status, '')) <> 'TO_CONFIRM_RECEIVE'";
+    }
+
+    private function missingHppOrderCount(array $filters): int
+    {
+        return $this->applyDateAndStoreFilters(DB::table('marketplace_orders as mo'), $filters, 'mo')
+            ->whereRaw($this->isRevenueStatus())
+            ->where(function ($query): void {
+                $query->whereNotExists(function ($items): void {
+                    $items->selectRaw('1')->from('marketplace_order_items as oi')
+                        ->whereColumn('oi.marketplace_order_id', 'mo.id');
+                })->orWhereExists(function ($items): void {
+                    $items->selectRaw('1')->from('marketplace_order_items as oi')
+                        ->whereColumn('oi.marketplace_order_id', 'mo.id')
+                        ->where('oi.qty', '>', 0)
+                        ->whereRaw("(COALESCE(oi.data_status, '') <> 'valid' OR (".$this->itemHppExpression().') <= 0)');
+                });
+            })->count();
     }
 
     private function rawOrderHppAggregate(array $filters): array
     {
         $orders = DB::table('marketplace_orders as mo')
             ->leftJoin('marketplace_order_settlements as ms', 'ms.order_id', '=', 'mo.id')
-            ->whereNotNull('mo.ordered_at')
+            ->whereRaw('COALESCE(mo.ordered_at, mo.order_date) IS NOT NULL')
             ->whereNotNull('mo.raw_json')
             ->whereRaw($this->isRevenueStatus())
-            ->whereBetween('mo.ordered_at', [
+            ->whereBetween(DB::raw('COALESCE(mo.ordered_at, mo.order_date)'), [
                 $filters['date_from'].' 00:00:00',
                 $filters['date_to'].' 23:59:59',
             ])
@@ -1243,13 +1291,13 @@ class MarketplaceAnalyticsSummaryService
                     ->from('marketplace_order_items as oi')
                     ->whereColumn('oi.marketplace_order_id', 'mo.id')
                     ->where('oi.data_status', 'valid')
-                    ->where('oi.hpp_snapshot', '>', 0);
+                    ->whereRaw('('.$this->itemHppExpression().') > 0');
             })
             ->select([
                 'mo.raw_json as order_raw_json',
                 'mo.order_status',
                 'mo.status',
-                'ms.data_status as settlement_status',
+                'ms.settlement_time',
             ])
             ->get();
 
@@ -1295,7 +1343,8 @@ class MarketplaceAnalyticsSummaryService
         $settled = 0.0;
         $shipped = 0.0;
         foreach ($orders as $order) {
-            $isSettled = $order->settlement_status === MarketplaceFinancialDataQualityService::SETTLEMENT_COMPLETE;
+            $isSettled = $order->settlement_time !== null
+                && strtoupper((string) ($order->order_status ?: $order->status ?: '')) !== 'TO_CONFIRM_RECEIVE';
             $status = strtoupper((string) ($order->order_status ?: $order->status ?: ''));
             $isShipped = in_array($status, ['READY_TO_SHIP', 'PROCESSED', 'SHIPPED', 'READY_TO_HANDOVER', 'TO_CONFIRM_RECEIVE', 'COMPLETED'], true);
             foreach ($decode($order->order_raw_json)['item_list'] ?? [] as $item) {
@@ -1550,10 +1599,10 @@ class MarketplaceAnalyticsSummaryService
                 ->join('channels as ch', 'ch.id', '=', 'st.channel_id')
                 ->whereIn('mo.store_id', $filters['store_ids'])
                 ->whereRaw('LOWER(ch.code) = ?', ['tiktok'])
-                        ->where(function ($query): void {
-                            $query->whereRaw('ABS(COALESCE(ms.drc_adjustable_refund, 0)) > 0')
-                                ->orWhereIn('ms.return_refund_status', MarketplaceOrderSettlement::RETURN_REFUND_STATUSES);
-                        })
+                ->where(function ($query): void {
+                    $query->whereRaw('ABS(COALESCE(ms.drc_adjustable_refund, 0)) > 0')
+                        ->orWhereIn('ms.return_refund_status', MarketplaceOrderSettlement::RETURN_REFUND_STATUSES);
+                })
                 ->whereBetween(DB::raw('COALESCE(ms.settlement_time, mo.ordered_at)'), [
                     $filters['date_from'].' 00:00:00',
                     $filters['date_to'].' 23:59:59',
@@ -1801,10 +1850,10 @@ class MarketplaceAnalyticsSummaryService
         $itemCosts = DB::table('marketplace_order_items as oi')
             ->join('marketplace_orders as fmo', 'fmo.id', '=', 'oi.marketplace_order_id')
             ->select('oi.marketplace_order_id')
-            ->selectRaw('SUM(oi.hpp_snapshot * CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END) AS hpp')
+            ->selectRaw('SUM('.$this->itemHppExpression().') AS hpp')
             ->selectRaw('SUM(CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END) AS qty')
             ->where('oi.data_status', 'valid')
-            ->where('oi.hpp_snapshot', '>', 0)
+            ->whereRaw('('.$this->itemHppExpression().') > 0')
             ->where('fmo.financial_data_status', MarketplaceFinancialDataQualityService::ORDER_READY)
             ->whereRaw('COALESCE(fmo.ordered_at, fmo.order_date) IS NOT NULL')
             ->whereBetween(DB::raw('COALESCE(fmo.ordered_at, fmo.order_date)'), [
@@ -2027,14 +2076,11 @@ class MarketplaceAnalyticsSummaryService
 
     private function cashBase(array $filters)
     {
-        $status = "UPPER(COALESCE(NULLIF(mo.order_status, ''), mo.status, ''))";
-
         return $this->applyDateAndStoreFilters(
             DB::table('marketplace_orders as mo')
                 ->join('marketplace_order_settlements as ms', 'ms.order_id', '=', 'mo.id')
-                ->whereNotNull('ms.settlement_time')
-                ->whereRaw($this->isRevenueStatus())
-                ->whereRaw("{$status} <> 'TO_CONFIRM_RECEIVE'"),
+                ->whereRaw($this->cashSettledSql())
+                ->whereRaw($this->isRevenueStatus()),
             $filters,
             'mo'
         );
@@ -2045,7 +2091,7 @@ class MarketplaceAnalyticsSummaryService
         return $this->applyDateAndStoreFilters(
             DB::table('marketplace_orders as mo')
                 ->leftJoin('marketplace_order_settlements as ms', 'ms.order_id', '=', 'mo.id')
-                ->whereNotNull('mo.ordered_at'),
+                ->whereRaw('COALESCE(mo.ordered_at, mo.order_date) IS NOT NULL'),
             $filters,
             'mo'
         );
@@ -2095,14 +2141,26 @@ class MarketplaceAnalyticsSummaryService
             ->merge($unsettled->keys())
             ->unique();
 
-        return $ids->map(function (string $id) use ($financial, $cogs, $operational, $ads, $returnRefunds, $unsettled) {
+        return $ids->map(function (string $id) use ($financial, $cogs, $operational, $ads, $returnRefunds, $unsettled, $filters) {
             $finance = $financial->get($id);
             $cogsRow = $cogs->get($id);
             $ops = $operational->get($id);
             $ad = $ads->get($id);
             $pending = $unsettled->get($id, ['order_count' => 0, 'gmv' => 0.0]);
             $returnRefund = $returnRefunds->get($id, ['count' => 0, 'amount' => 0.0]);
-            $aggregate = $this->normalizeAggregate($finance);
+            $storeFilters = array_merge($filters, ['store_ids' => [(int) $id]]);
+            $cash = $this->cashAggregate($storeFilters);
+            $pendingCash = $this->cashAggregate($storeFilters, 'unsettled');
+            $hpp = $this->hppAggregate($storeFilters);
+            $estimate = $this->estimatedUnsettledPayout($storeFilters, $cash);
+            $aggregate = array_merge($this->normalizeAggregate($finance), $cash, $hpp, [
+                'payout' => $cash['cash_payout'],
+                'admin_fee_actual' => $cash['cash_commission_fee'],
+                'marketplace_fees' => $cash['cash_marketplace_fees'],
+                'affiliate_fees' => $cash['cash_affiliate_fees'],
+                'cash_unsettled_order_revenue' => $pendingCash['cash_order_revenue'],
+                'estimated_unsettled_payout' => $estimate['payout'],
+            ]);
 
             return $this->withRates($this->applyAdCost(array_merge([
                 'store_id' => (int) $id,
@@ -2146,9 +2204,9 @@ class MarketplaceAnalyticsSummaryService
         return DB::table('marketplace_order_items as oi')
             ->join('marketplace_orders as mo', 'mo.id', '=', 'oi.marketplace_order_id')
             ->where('oi.data_status', 'valid')
-            ->whereNotNull('mo.ordered_at')
+            ->whereRaw('COALESCE(mo.ordered_at, mo.order_date) IS NOT NULL')
             ->whereRaw($this->isRevenueStatus())
-            ->whereBetween('mo.ordered_at', [
+            ->whereBetween(DB::raw('COALESCE(mo.ordered_at, mo.order_date)'), [
                 $filters['date_from'].' 00:00:00',
                 $filters['date_to'].' 23:59:59',
             ])
@@ -2183,9 +2241,9 @@ class MarketplaceAnalyticsSummaryService
     private function productQuantityAggregate(array $filters): array
     {
         $base = DB::table('marketplace_orders as mo')
-            ->whereNotNull('mo.ordered_at')
+            ->whereRaw('COALESCE(mo.ordered_at, mo.order_date) IS NOT NULL')
             ->whereRaw($this->isRevenueStatus())
-            ->whereBetween('mo.ordered_at', [
+            ->whereBetween(DB::raw('COALESCE(mo.ordered_at, mo.order_date)'), [
                 $filters['date_from'].' 00:00:00',
                 $filters['date_to'].' 23:59:59',
             ])
@@ -2196,7 +2254,7 @@ class MarketplaceAnalyticsSummaryService
             ->leftJoin('marketplace_order_settlements as ms', 'ms.order_id', '=', 'mo.id')
             ->where('oi.data_status', 'valid')
             ->selectRaw('COALESCE(SUM(CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END), 0) AS total')
-            ->selectRaw('COALESCE(SUM(CASE WHEN ms.data_status = ? THEN CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END ELSE 0 END), 0) AS settled', [MarketplaceFinancialDataQualityService::SETTLEMENT_COMPLETE])
+            ->selectRaw('COALESCE(SUM(CASE WHEN '.$this->cashSettledSql().' THEN CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END ELSE 0 END), 0) AS settled')
             ->first();
 
         $rawOrders = (clone $base)
@@ -2207,7 +2265,7 @@ class MarketplaceAnalyticsSummaryService
                     ->whereColumn('oi.marketplace_order_id', 'mo.id')
                     ->where('oi.data_status', 'valid');
             })
-            ->select(['mo.raw_json as order_raw_json', 'ms.data_status as settlement_status'])
+            ->select(['mo.raw_json as order_raw_json', 'ms.settlement_time', 'mo.order_status', 'mo.status'])
             ->leftJoin('marketplace_order_settlements as ms', 'ms.order_id', '=', 'mo.id')
             ->get();
 
@@ -2232,7 +2290,7 @@ class MarketplaceAnalyticsSummaryService
                 return max(0, (int) ($item['model_quantity_purchased'] ?? $item['quantity_purchased'] ?? $item['active_qty'] ?? 0));
             });
             $rawTotal += $quantity;
-            if ($rawOrder->settlement_status === MarketplaceFinancialDataQualityService::SETTLEMENT_COMPLETE) {
+            if ($rawOrder->settlement_time !== null && strtoupper((string) ($rawOrder->order_status ?: $rawOrder->status ?: '')) !== 'TO_CONFIRM_RECEIVE') {
                 $rawSettled += $quantity;
             }
         }
@@ -3170,6 +3228,11 @@ class MarketplaceAnalyticsSummaryService
                     ->whereNull('mo.order_status')
                     ->orWhereNotIn('mo.order_status', self::financialEligibleStatuses());
             })
+            ->whereRaw('NOT '.$this->bookingStubExistsSql())
+            ->count();
+
+        $bookingStubCount = $this->applyDateAndStoreFilters(DB::table('marketplace_orders as mo'), $filters, 'mo')
+            ->whereRaw($this->bookingStubExistsSql())
             ->count();
 
         return [
@@ -3179,6 +3242,7 @@ class MarketplaceAnalyticsSummaryService
             'unknown' => (int) ($eligibleRows->get('unknown')?->total ?? 0),
             'not_applicable' => (int) ($eligibleRows->get('not_applicable')?->total ?? 0),
             'waiting' => (int) $waiting,
+            'booking_stub' => (int) $bookingStubCount,
         ];
     }
 
@@ -3256,7 +3320,27 @@ class MarketplaceAnalyticsSummaryService
         $excluded = "'".implode("', '", self::NON_REVENUE_ORDER_STATUSES)."'";
 
         return "{$status} NOT IN ({$excluded})"
+            .' AND NOT '.$this->bookingStubExistsSql()
             .' AND NOT '.$this->returnRefundExistsSql();
+    }
+
+    /**
+     * A booking-only fulfillment stub is created by the booking sync before
+     * the marketplace exposes a real order/settlement. It has no sale value,
+     * so treating its missing HPP as an accounting loss would be incorrect.
+     */
+    private function bookingStubExistsSql(): string
+    {
+        return 'EXISTS (SELECT 1 FROM marketplace_bookings AS mb_stub'
+            .' WHERE mb_stub.store_id = mo.store_id'
+            .' AND mb_stub.order_sn IS NULL'
+            .' AND mb_stub.booking_sn = COALESCE(NULLIF(mo.booking_sn, \'\'), mo.channel_order_id)'
+            .' AND COALESCE(mo.total_amount, 0) = 0'
+            .' AND COALESCE(mo.total_paid_customer, 0) = 0'
+            .' AND COALESCE(mo.subtotal_items, 0) = 0'
+            .' AND NOT EXISTS (SELECT 1 FROM marketplace_order_settlements AS ms_stub'
+            .' WHERE ms_stub.order_id = mo.id'
+            .' AND (ms_stub.settlement_time IS NOT NULL OR ABS(COALESCE(ms_stub.final_income, 0)) > 0)))';
     }
 
     private function returnRefundExistsSql(): string
@@ -3265,6 +3349,7 @@ class MarketplaceAnalyticsSummaryService
 
         return '(EXISTS (SELECT 1 FROM marketplace_returns AS mr_status'
             .' WHERE mr_status.store_id = mo.store_id'
+            ." AND UPPER(COALESCE(mr_status.status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')"
             .' AND (mr_status.order_sn = mo.channel_order_id OR mr_status.order_sn = mo.external_order_id))'
             .' OR EXISTS (SELECT 1 FROM marketplace_order_settlements AS ms_refund'
             .' WHERE ms_refund.order_id = mo.id'
@@ -3328,12 +3413,15 @@ class MarketplaceAnalyticsSummaryService
     private function withRates(array $aggregate): array
     {
         $orders = (int) ($aggregate['placed_order_count'] ?? $aggregate['order_total'] ?? 0);
-        $gross = (float) ($aggregate['gross_sales'] ?? 0);
+        $gross = (float) ($aggregate['cash_order_revenue'] ?? $aggregate['gross_sales'] ?? 0);
 
-        return array_merge($this->withEstimatedFee($aggregate), [
+        $aggregate = $this->withEstimatedFee($aggregate);
+
+        return array_merge($aggregate, [
             'completion_rate' => $orders > 0 ? round(((int) ($aggregate['completed_count'] ?? 0) / $orders) * 100, 2) : 0.0,
             'cancel_rate' => $orders > 0 ? round(((int) ($aggregate['cancelled_count'] ?? 0) / $orders) * 100, 2) : 0.0,
             'profit_margin' => $gross > 0 ? round(((float) ($aggregate['operating_profit'] ?? 0) / $gross) * 100, 2) : 0.0,
+            'margin_pct' => $gross > 0 ? round(((float) ($aggregate['operating_profit'] ?? 0) / $gross) * 100, 2) : 0.0,
         ]);
     }
 
@@ -3414,10 +3502,17 @@ class MarketplaceAnalyticsSummaryService
             'marketplace_fee_estimate_on_payout' => round($estimatedFee, 2),
             'marketplace_fee_estimate_on_cash' => round($estimatedFee, 2),
             'estimated_payout' => round($estimatedPayout, 2),
+            'total_deductions_estimate' => round($grossOrderRevenue - $estimatedPayout, 2),
+            'settlement_other_adjustments' => round($cashPayout - $marketplaceRevenue + $actualMarketplaceFee + (float) ($aggregate['cash_affiliate_fees'] ?? 0), 2),
             'estimated_gross_profit' => round($estimatedGrossProfit, 2),
             'estimated_profit' => round($estimatedProfit, 2),
             'estimated_net_profit' => round($estimatedProfit, 2),
             'estimated_profit_margin' => $netOrderRevenue > 0 ? round(($estimatedProfit / $netOrderRevenue) * 100, 2) : 0.0,
+            'operating_profit' => round($cashPayout - $settledHpp - $adCost, 2),
+            'operating_profit_basis' => 'settled_payout_less_settled_hpp_and_period_ads',
+            'overhead_included' => false,
+            'profit_is_final' => false,
+            'settled_ad_cost_allocated' => round($settledAdCost, 2),
             'settled_profit' => round($settledProfit, 2),
             'realized_net_profit' => round($settledProfit, 2),
             'estimated_unsettled_profit' => round($estimatedUnsettledProfit, 2),
@@ -3430,20 +3525,26 @@ class MarketplaceAnalyticsSummaryService
 
     /**
      * Resolve pending payout from Shopee income detail when available. Rows
-     * without an estimate use the same period fee rate as the visible
-     * fallback, so the forecast remains deterministic while data is syncing.
+     * without an estimate use their own store's observed net deduction rate
+     * (including affiliate and other deductions). With no settled revenue,
+     * the 21% fallback remains an explicit estimate.
      */
     private function estimatedUnsettledPayout(array $filters, array $settledCash): array
     {
-        $settledRevenue = (float) ($settledCash['cash_order_revenue'] ?? 0);
-        $actualFees = (float) ($settledCash['cash_marketplace_fees'] ?? 0);
-        $feeRate = $settledRevenue > 0 && $actualFees > 0
-            ? $actualFees / $settledRevenue
-            : self::ESTIMATED_MARKETPLACE_FEE_RATE;
+        $rates = [];
+        foreach ($filters['store_ids'] as $storeId) {
+            $storeFilters = array_merge($filters, ['store_ids' => [$storeId]]);
+            $cash = count($filters['store_ids']) === 1 ? $settledCash : $this->cashAggregate($storeFilters);
+            $revenue = (float) ($cash['cash_order_revenue'] ?? 0);
+            $rates[$storeId] = $revenue > 0
+                ? max(0, min(1, 1 - (float) $cash['cash_payout'] / $revenue))
+                : self::ESTIMATED_MARKETPLACE_FEE_RATE;
+        }
 
         $rows = $this->unsettledBase($filters)
             ->leftJoin('marketplace_order_income_estimates as ie', 'ie.marketplace_order_id', '=', 'mo.id')
             ->select([
+                'mo.store_id',
                 'mo.total_amount',
                 'mo.total_paid_customer',
                 'mo.subtotal_items',
@@ -3459,8 +3560,8 @@ class MarketplaceAnalyticsSummaryService
         foreach ($rows as $row) {
             $gross = $this->cashOrderGrossSales($row);
             $payout += $row->estimated_escrow_amount !== null
-                ? max(0, (float) $row->estimated_escrow_amount)
-                : max(0, $gross * (1 - $feeRate));
+                ? (float) $row->estimated_escrow_amount
+                : max(0, $gross * (1 - $rates[$row->store_id]));
         }
 
         return [

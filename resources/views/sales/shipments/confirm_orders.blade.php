@@ -923,6 +923,11 @@ body[data-theme="dark"] .sd-marketplace-sku-value {
     $editShipmentUrl = route('sales.shipments.scan_order', $shipment);
     $pendingDeletionLineIds = $pendingDeletionLineIds ?? [];
     $stockWarehouseId = $stockWarehouseId ?? null;
+    $stockInsufficient = $stockInsufficient ?? [];
+    $blockingStockInsufficient = array_values(array_filter(
+        $stockInsufficient,
+        fn ($row) => (bool) ($row['blocking'] ?? true),
+    ));
     $canDeleteShipmentRows = in_array(strtolower((string) auth()->user()?->role), ['owner', 'admin'], true);
     $isAdmin = strtolower((string) auth()->user()?->role) === 'admin';
     $deleteButtonTitle = $isAdmin ? 'Hapus item — menunggu persetujuan owner' : 'Hapus item dari shipment';
@@ -1146,8 +1151,8 @@ body[data-theme="dark"] .sd-marketplace-sku-value {
               data-gf-confirm-cancel="Batal">
             @csrf
             <button type="submit" class="sd-btn sd-primary sd-topbar-primary"
-                    title="{{ !empty($stockInsufficient) ? 'Stok WH-RTS belum cukup' : 'Submit shipment' }}"
-                    @disabled($lines->count() === 0 || !empty($stockInsufficient) || !empty($mappingErrors))>
+                    title="{{ !empty($blockingStockInsufficient) ? 'Stok belum cukup atau HPP belum tersedia' : (!empty($stockInsufficient) ? 'Submit; beberapa item akan menjadi stok minus' : 'Submit shipment') }}"
+                    @disabled($lines->count() === 0 || !empty($blockingStockInsufficient) || !empty($mappingErrors))>
                 <i class="bi bi-check2-circle" aria-hidden="true"></i> {{ $isDaily ? 'Selesaikan' : 'Submit' }}
             </button>
         </form>
@@ -1201,7 +1206,16 @@ body[data-theme="dark"] .sd-marketplace-sku-value {
 
     @if(!empty($stockInsufficient))
         <div class="sd-stock-warning" role="alert">
-            <div class="sd-stock-head">Stok WH-RTS belum cukup untuk shipment ini</div>
+            <div class="sd-stock-head">
+                @if(empty($blockingStockInsufficient))
+                    Stok WH-RTS akan menjadi minus untuk shipment ini
+                @else
+                    Stok WH-RTS belum cukup untuk shipment ini
+                @endif
+                @if(empty($blockingStockInsufficient))
+                    <span class="small text-warning">· item yang diizinkan minus tetap bisa dikirim</span>
+                @endif
+            </div>
             <div class="sd-stock-bulk-toolbar" data-stock-bulk-toolbar>
                 <div class="sd-stock-bulk-meta"><span data-stock-bulk-count>0</span> SKU dipilih</div>
                 <div class="sd-stock-bulk-actions">
@@ -1252,7 +1266,14 @@ body[data-theme="dark"] .sd-marketplace-sku-value {
                                     <input type="checkbox" data-stock-select data-item-id="{{ $stockItemId }}" data-code="{{ $stockCode }}" data-qty="{{ $stockShort }}" aria-label="Pilih {{ $stockCode }}" @disabled($stockItemId <= 0 || $stockShort <= 0)>
                                 </td>
                                 <td class="sd-stock-code">{{ $stockError['code'] ?? '-' }}</td>
-                                <td>{{ $stockError['name'] ?? '-' }}</td>
+                                <td>
+                                    {{ $stockError['name'] ?? '-' }}
+                                    @if(!($stockError['blocking'] ?? true))
+                                        <div class="small text-warning">Akan menjadi stok minus</div>
+                                    @elseif(($stockError['blocking_reason'] ?? null) === 'hpp')
+                                        <div class="small text-danger">HPP belum tersedia</div>
+                                    @endif
+                                </td>
                                 <td class="sd-stock-number">{{ number_format((int) ($stockError['stock'] ?? 0), 0, ',', '.') }}</td>
                                 <td class="sd-stock-number">{{ number_format((int) ($stockError['needed'] ?? 0), 0, ',', '.') }}</td>
                                 <td class="sd-stock-number sd-stock-short">-{{ number_format((int) ($stockError['short'] ?? 0), 0, ',', '.') }}</td>

@@ -737,7 +737,14 @@ class InventoryService
         $totalCost = (float) $query->sum('total_cost');
 
         if ($totalQty <= 0.000001) {
-            return 0.0;
+            // Shipment boleh membuat stok minus hanya jika tetap memiliki
+            // dasar HPP. Saat belum ada mutasi IN, gunakan HPP master sebagai
+            // fallback agar mutasi OUT tetap bisa dijurnal.
+            $item = Item::query()
+                ->whereKey($itemId)
+                ->first(['id', 'base_unit_cost', 'hpp']);
+
+            return (float) ($item?->base_unit_cost ?: $item?->hpp ?: 0);
         }
 
         return $totalCost / $totalQty;

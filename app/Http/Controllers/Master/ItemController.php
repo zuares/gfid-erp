@@ -351,6 +351,7 @@ class ItemController extends Controller
                 'item_role_id' => $classification['item_role_id'],
                 'item_role' => $classification['item_role'],
                 'is_stocked' => $accountingPolicy['is_stocked'],
+                'allow_negative' => (bool) ($data['allow_negative'] ?? false),
                 'hpp_behavior' => $accountingPolicy['hpp_behavior'],
                 'production_source' => $this->legacyProductionSourceFor(
                     $data['type'] ?? 'material',
@@ -490,6 +491,9 @@ class ItemController extends Controller
                 'item_role_id' => $classification['item_role_id'],
                 'item_role' => $classification['item_role'],
                 'is_stocked' => $accountingPolicy['is_stocked'],
+                'allow_negative' => array_key_exists('allow_negative', $data)
+                    ? (bool) $data['allow_negative']
+                    : (bool) $item->allow_negative,
                 'hpp_behavior' => $accountingPolicy['hpp_behavior'],
                 'production_source' => $this->legacyProductionSourceFor(
                     $data['type'],
@@ -881,6 +885,7 @@ class ItemController extends Controller
             ],
 
             'active' => ['nullable'],
+            'allow_negative' => ['nullable', 'boolean'],
 
             'default_allocation' => ['nullable', 'string', Rule::in(['hpp', 'expense'])],
             'purchase_treatment_id' => [

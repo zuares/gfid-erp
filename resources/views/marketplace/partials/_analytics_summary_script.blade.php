@@ -61,8 +61,8 @@
         const estimatedFee = Number(current.marketplace_fee_estimate ?? orderRevenue * effectiveFeeRate);
         const netSettledBeforeRefund = Math.max(0, settledOrderRevenue - actualFee);
         const estimatedUnsettledNetBeforeRefund = Math.max(0, unsettledOrderRevenue * (1 - effectiveFeeRate));
-        const netSettled = netSettledBeforeRefund;
-        const estimatedUnsettledNet = estimatedUnsettledNetBeforeRefund;
+        const netSettled = cashPayout;
+        const estimatedUnsettledNet = Number(current.estimated_unsettled_payout ?? estimatedUnsettledNetBeforeRefund);
         const estimatedPayout = Number(current.estimated_payout ?? (netSettled + estimatedUnsettledNet));
         const feeComponents = [
             ['bi-receipt', 'Administrasi', Number(current.cash_commission_fee || 0)],
@@ -83,7 +83,7 @@
             : 'komposisi belum tersedia';
         const grossProfit = estimatedPayout - hppTotal;
         const estimatedProfit = Number(current.estimated_profit ?? (grossProfit - adCost));
-        const operatingProfit = cashPayout - hppTotal - adCost;
+        const operatingProfit = Number(current.operating_profit ?? (cashPayout - hppSettled - adCost));
         const payoutRate = orderRevenue > 0 ? cashPayout / orderRevenue * 100 : 0;
         const placedOrderCount = Number(current.placed_order_count ?? current.order_total ?? 0);
         const returnRefundCount = Number(current.return_refund_order_count ?? current.return_refund_count ?? 0);
@@ -98,8 +98,8 @@
         const unsettledOrderCountRaw = Number(current.cash_unsettled_order_count || 0);
         const returnSettledOrderCount = Number(current.return_refund_settled_order_count || 0);
         const returnUnsettledOrderCount = Number(current.return_refund_unsettled_order_count || 0);
-        const settledOrderCount = Math.max(0, settledOrderCountRaw - returnSettledOrderCount);
-        const unsettledOrderCount = Math.max(0, unsettledOrderCountRaw - returnUnsettledOrderCount);
+        const settledOrderCount = settledOrderCountRaw;
+        const unsettledOrderCount = unsettledOrderCountRaw;
         $('kpiOrders').textContent = Number(current.order_total || 0).toLocaleString('id-ID');
         $('kpiCancelled').textContent = cancelledCount.toLocaleString('id-ID');
         $('kpiCancelledNote').innerHTML = `<span title="Nilai order batal"><i class="bi bi-x-circle" aria-hidden="true"></i> ${money(cancelledAmount)}</span> · tidak masuk omzet/profit`;
@@ -125,7 +125,7 @@
         $('kpiAdCostNote').innerHTML = `<span title="Sumber biaya iklan">${adCostSource}</span> · <span title="Biaya iklan sebelum PPN"><i class="bi bi-receipt" aria-hidden="true"></i> ${money(adCostBeforeTax)}</span> · <span title="PPN 11%"><i class="bi bi-percent" aria-hidden="true"></i> ${money(adCostVat)}</span> · <span title="Biaya per order"><i class="bi bi-bag" aria-hidden="true"></i> ${money(adCostPerOrder)}</span>`;
         $('kpiEstimatedProfitNote').innerHTML = `<span title="Margin estimasi"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> ${orderRevenue > 0 ? (estimatedProfit / orderRevenue * 100).toFixed(1) : '0.0'}%</span> · <span title="Net revenue − HPP − iklan"><i class="bi bi-calculator" aria-hidden="true"></i> estimasi</span>`;
         $('kpiPayoutNote').innerHTML = `<span title="Order settlement complete"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> ${Number(current.cash_order_count || 0).toLocaleString('id-ID')}</span> · <span title="Rasio omzet cair"><i class="bi bi-percent" aria-hidden="true"></i> ${payoutRate.toFixed(1)}%</span>`;
-        $('kpiOperatingProfitNote').innerHTML = `<span title="Omzet cair"><i class="bi bi-cash-coin" aria-hidden="true"></i> ${money(cashPayout)}</span> · <span title="Total HPP + iklan"><i class="bi bi-dash-circle" aria-hidden="true"></i> ${money(hppTotal + adCost)}</span>`;
+        $('kpiOperatingProfitNote').innerHTML = `<span title="Omzet cair"><i class="bi bi-cash-coin" aria-hidden="true"></i> ${money(cashPayout)}</span> · <span title="HPP cair + seluruh iklan periode"><i class="bi bi-dash-circle" aria-hidden="true"></i> ${money(hppSettled + adCost)}</span>`;
         $('kpiRefundNote').innerHTML = `<span title="Jumlah order refund"><i class="bi bi-bag" aria-hidden="true"></i> ${returnRefundCount.toLocaleString('id-ID')} order</span> · rate ${returnRefundRate.toFixed(1)}% · tidak masuk omzet/profit`;
         $('kpiOrdersInfo').dataset.tooltip = `Order berbayar ${Number(current.order_total || 0).toLocaleString('id-ID')} · ditempatkan ${placedOrderCount.toLocaleString('id-ID')} · cair ${settledOrderCount.toLocaleString('id-ID')} · belum cair ${unsettledOrderCount.toLocaleString('id-ID')} · belum bayar tidak dihitung`;
         $('kpiCancelledInfo').dataset.tooltip = `${cancelledCount.toLocaleString('id-ID')} order batal · nilai ${money(cancelledAmount)} · tidak masuk omzet/profit`;
@@ -144,11 +144,11 @@
         const previousUnsettledOrderRevenue = Number(previous.cash_unsettled_order_revenue || 0);
         const previousActualFee = Number(previous.cash_marketplace_fees ?? previous.marketplace_fees_actual ?? 0);
         const previousFeeRate = previousSettledOrderRevenue > 0 ? previousActualFee / previousSettledOrderRevenue : 0.21;
-        const previousEstimatedFee = previousGrossOrderRevenue * previousFeeRate;
+        const previousEstimatedFee = Number(previous.marketplace_fee_estimate ?? previousGrossOrderRevenue * previousFeeRate);
         const previousNetSettledBeforeRefund = Math.max(0, previousSettledOrderRevenue - previousActualFee);
         const previousEstimatedUnsettledNetBeforeRefund = Math.max(0, previousUnsettledOrderRevenue * (1 - previousFeeRate));
-        const previousNetSettled = previousNetSettledBeforeRefund;
-        const previousEstimatedUnsettledNet = previousEstimatedUnsettledNetBeforeRefund;
+        const previousNetSettled = Number(previous.cash_payout ?? previous.payout ?? 0);
+        const previousEstimatedUnsettledNet = Number(previous.estimated_unsettled_payout ?? previousEstimatedUnsettledNetBeforeRefund);
         const previousEstimatedPayout = Number(previous.estimated_payout ?? (previousNetSettled + previousEstimatedUnsettledNet));
         const previousReportedHpp = Number(previous.hpp_total ?? previous.hpp ?? 0);
         const previousHppSettledRaw = Number(previous.hpp_settled ?? 0);
@@ -165,7 +165,7 @@
         const previousCashPayout = Number(previous.cash_payout ?? previous.payout ?? 0);
         const previousGrossProfit = previousEstimatedPayout - previousHppTotal;
         const previousEstimatedProfit = Number(previous.estimated_profit ?? (previousGrossProfit - previousAdCost));
-        const previousOperatingProfit = previousCashPayout - previousHppTotal - previousAdCost;
+        const previousOperatingProfit = Number(previous.operating_profit ?? (previousCashPayout - previousHppSettled - previousAdCost));
         const previousPlacedOrderCount = Number(previous.placed_order_count ?? previous.order_total ?? 0);
         const previousReturnRate = previousPlacedOrderCount > 0 ? Number(previous.return_refund_order_count ?? previous.return_refund_count ?? 0) / previousPlacedOrderCount * 100 : 0;
         const comparisonText = (value, baseline, formatter = money) => {
@@ -460,11 +460,11 @@
                 ['GMV portofolio', money(totalGross), 'GMV akrual periode aktif'],
                 ['Adm fee', money(totalAdminFee), `${totalGross > 0 ? (totalAdminFee / totalGross * 100).toFixed(1) : '0.0'}% dari GMV`],
                 ['Biaya iklan', money(totalAdCost), `${totalGross > 0 ? (totalAdCost / totalGross * 100).toFixed(1) : '0.0'}% dari GMV`],
-                ['Profit operasional', money(totalProfit), `${totalGross > 0 ? (totalProfit / totalGross * 100).toFixed(1) : '0.0'}% margin`],
+                ['Profit cair setelah iklan', money(totalProfit), `${totalGross > 0 ? (totalProfit / totalGross * 100).toFixed(1) : '0.0'}% margin`],
                 ['Toko aktif', Number(contributing.length || 0).toLocaleString('id-ID'), 'dengan order aktual pada periode'],
                 ['Kontributor utama', top?.store_name || '—', top ? `${(Number(top.gmv || 0) / Math.max(totalGross,1) * 100).toFixed(1)}% GMV akrual` : '—'],
-                ['Margin terbaik', bestMargin?.store_name || '—', bestMargin ? `${Number(bestMargin.margin_pct || 0).toFixed(1)}% profit operasional` : '—'],
-                ['Toko rugi', Number(lossMakingStores.length || 0).toLocaleString('id-ID'), 'profit operasional negatif'],
+                ['Margin terbaik', bestMargin?.store_name || '—', bestMargin ? `${Number(bestMargin.margin_pct || 0).toFixed(1)}% profit cair setelah iklan` : '—'],
+                ['Toko rugi', Number(lossMakingStores.length || 0).toLocaleString('id-ID'), 'profit cair setelah iklan negatif'],
             ].map(([label,value,note]) => `<div class="an-pulse"><div class="an-pulse-label">${label}</div><div class="an-pulse-value" style="font-size:${String(value).length > 16 ? '.78rem' : '1rem'}">${esc(value)}</div><div class="an-pulse-note">${note}</div></div>`).join('');
         }
         const storeBase = Math.max(totalGross, 1);
@@ -473,7 +473,7 @@
             costPulseElement.innerHTML = [
                 ['Payout / GMV akrual', list.reduce((sum, store) => sum + Number(store.payout || 0), 0) / storeBase * 100],
                 ['Fee marketplace / GMV', list.reduce((sum, store) => sum + Number(store.marketplace_fees || 0), 0) / storeBase * 100],
-                ['HPP / GMV akrual', list.reduce((sum, store) => sum + Number(store.hpp || 0), 0) / storeBase * 100],
+                ['HPP / GMV akrual', list.reduce((sum, store) => sum + Number(store.hpp_total || 0), 0) / storeBase * 100],
                 ['Iklan / GMV akrual', list.reduce((sum, store) => sum + Number(store.ad_cost || 0), 0) / storeBase * 100],
             ].map(([label,value]) => `<div class="an-health-row"><span>${label}<small>basis: GMV akrual</small></span><div class="an-health-track"><span style="width:${Math.min(100, Math.max(0, value))}%"></span></div><strong>${Number(value || 0).toFixed(1)}%</strong></div>`).join('');
         }
@@ -498,7 +498,7 @@
                     settlement_with_platform_fallback: 'Settlement TikTok dengan fallback mutasi platform',
                     ads_api_or_import_with_settlement_and_platform_fallback: 'Ads API / import dengan fallback settlement TikTok dan mutasi platform',
                 })[store.ad_cost_source] || 'Ads API / import';
-                return `<tr><td style="text-align:left;font-weight:850;color:#0f172a">${esc(store.store_name || 'Tanpa toko')}</td><td>${Number(store.placed_order_count || 0).toLocaleString('id-ID')}</td>${statusCells}<td style="font-weight:900">${money(store.gmv)}<span class="an-table-subline">Akrual</span></td><td style="font-weight:900;color:#b45309">${money(store.admin_fee_actual)}<span class="an-table-subline">Tercatat</span></td><td style="font-weight:900;color:#b45309">${money(store.unsettled_gmv)}<span class="an-table-subline">${Number(store.unsettled_order_count || 0).toLocaleString('id-ID')} order</span></td><td style="font-weight:900;color:#b45309">${money(store.return_refund_amount)}<span class="an-table-subline">${Number(store.return_refund_count || 0).toLocaleString('id-ID')} order</span></td><td style="font-weight:900">${money(store.payout)}<span class="an-table-subline">Tercatat</span></td><td style="font-weight:900;color:#7c3aed">${money(store.cogs)}<span class="an-table-subline">Order eligible</span></td><td style="font-weight:900;color:#b45309" title="${adSourceTitle}">${money(store.ad_cost)}<span class="an-table-subline">${adSourceLabel}</span></td><td style="font-weight:900;color:${store.operating_profit>=0?'#15803d':'#dc2626'}">${money(store.operating_profit)}<span class="an-table-subline">Profit operasional</span></td></tr>`;
+                return `<tr><td style="text-align:left;font-weight:850;color:#0f172a">${esc(store.store_name || 'Tanpa toko')}</td><td>${Number(store.placed_order_count || 0).toLocaleString('id-ID')}</td>${statusCells}<td style="font-weight:900">${money(store.gmv)}<span class="an-table-subline">Akrual</span></td><td style="font-weight:900;color:#b45309">${money(store.admin_fee_actual)}<span class="an-table-subline">Tercatat</span></td><td style="font-weight:900;color:#b45309">${money(store.unsettled_gmv)}<span class="an-table-subline">${Number(store.unsettled_order_count || 0).toLocaleString('id-ID')} order</span></td><td style="font-weight:900;color:#b45309">${money(store.return_refund_amount)}<span class="an-table-subline">${Number(store.return_refund_count || 0).toLocaleString('id-ID')} order</span></td><td style="font-weight:900">${money(store.payout)}<span class="an-table-subline">Tercatat</span></td><td style="font-weight:900;color:#7c3aed">${money(store.hpp_settled)}<span class="an-table-subline">Cair · total ${money(store.hpp_total)}</span></td><td style="font-weight:900;color:#b45309" title="${adSourceTitle}">${money(store.ad_cost)}<span class="an-table-subline">${adSourceLabel}</span></td><td style="font-weight:900;color:${store.operating_profit>=0?'#15803d':'#dc2626'}">${money(store.operating_profit)}<span class="an-table-subline">Profit cair setelah iklan</span></td></tr>`;
             }).join('') : `<tr><td colspan="${compactLedger ? 10 : 15}">${stateMarkup('empty', 'Belum ada data performa toko', 'Belum ada order pada filter aktif.')}</td></tr>`;
         }
     }
@@ -707,8 +707,16 @@
             ['Dana belum cair', money(pendingPayout), { text: `${pendingPayoutRate.toFixed(1)}% dari estimasi`, className: decisionPendingPayoutChange.className }, decisionPendingPayoutChange, 'cash'],
             ['Fee marketplace tercatat', money(recordedMarketplaceFee), { text: recordedFeeNote, className: exceptionChange(decisionRecordedFeeChange).className }, decisionRecordedFeeChange, 'cost'],
             ['Biaya iklan', money(adCost), { text: `${adCostRate.toFixed(1)}% dari omzet net`, className: exceptionChange(adCostChange).className }, decisionAdCostChange, 'cost'],
-            ['Est. net profit', money(estimatedNetProfit), { text: `${estimatedMargin.toFixed(1)}% margin`, className: netProfitChange.className }, netProfitChange, 'profit'],
+            ['Est. profit marketplace', money(estimatedNetProfit), { text: `${estimatedMargin.toFixed(1)}% margin`, className: netProfitChange.className }, netProfitChange, 'profit'],
         ];
+        const auditNote = $('anProfitAuditNote');
+        if (auditNote) {
+            const missingHpp = Number(current.hpp_missing_order_count || 0);
+            auditNote.textContent = `Sementara · ${missingHpp} order belum lengkap snapshot HPP. `
+                + `Estimasi memakai payout cair + estimasi pending − HPP − iklan. `
+                + `Profit cair memakai payout cair − HPP order cair − seluruh iklan periode. `
+                + `Belum termasuk overhead dan dampak neto retur; bukan laba bersih final.`;
+        }
         const decisionIcons = { cash: 'bi-wallet2', cost: 'bi-receipt', profit: 'bi-graph-up-arrow' };
         $('anDecisionPulse').innerHTML = decisionPulse.map(([label,value,note,comparison,group]) => comparisonKpiMarkup({
             label,
