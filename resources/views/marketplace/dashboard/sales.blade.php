@@ -4656,7 +4656,7 @@
                                 <th class="sales-product-table-group-head" colspan="1">Profitabilitas</th>
                             </tr>
                             <tr>
-                                <th class="text-end" title="Variant: HPP terakhir per unit · Marketplace/kategori: total HPP berdasarkan unit">HPP</th>
+                                <th class="text-end" title="Variant: items.hpp per unit; fallback ke base_unit_cost · Marketplace/kategori: total HPP berdasarkan unit">HPP</th>
                                 <th class="text-end">Order</th>
                                 <th class="text-end">Unit</th>
                                 <th class="text-end">Penjualan Netto</th>

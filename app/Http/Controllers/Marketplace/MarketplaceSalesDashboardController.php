@@ -473,59 +473,14 @@ class MarketplaceSalesDashboardController extends Controller
             ->sortByDesc('day')
             ->values();
 
-        // Dashboard COGS mengikuti harga biaya terakhir yang tersedia sampai
-        // akhir periode filter. Harga setelah date_to tidak boleh mengubah
-        // laporan periode yang sudah lewat.
-        $periodEndDate = $to->toDateString();
-        $latestPeriodPurchasePrice = DB::table('purchase_receipt_lines as period_prl')
-            ->join('purchase_receipts as period_pr', 'period_pr.id', '=', 'period_prl.purchase_receipt_id')
-            ->selectRaw('period_prl.item_id, CAST(period_prl.unit_price AS REAL) / COALESCE(NULLIF(period_prl.conversion_factor, 0), 1) as period_unit_cost')
-            ->where('period_pr.status', 'posted')
-            ->where('period_prl.unit_price', '>', 0)
-            ->whereRaw('COALESCE(period_prl.stock_qty_received, period_prl.qty_received * COALESCE(period_prl.conversion_factor, 1)) > 0')
-            ->whereDate('period_pr.date', '<=', $periodEndDate)
-            ->whereRaw(
-                'period_prl.id = (
-                    SELECT latest_period_prl.id
-                    FROM purchase_receipt_lines as latest_period_prl
-                    INNER JOIN purchase_receipts as latest_period_pr
-                        ON latest_period_pr.id = latest_period_prl.purchase_receipt_id
-                    WHERE latest_period_prl.item_id = period_prl.item_id
-                      AND latest_period_pr.status = ?
-                      AND latest_period_prl.unit_price > 0
-                      AND COALESCE(latest_period_prl.stock_qty_received, latest_period_prl.qty_received * COALESCE(latest_period_prl.conversion_factor, 1)) > 0
-                      AND DATE(latest_period_pr.date) <= ?
-                    ORDER BY latest_period_pr.date DESC, latest_period_pr.id DESC, latest_period_prl.id DESC
-                    LIMIT 1
-                )',
-                ['posted', $periodEndDate],
-            );
-        $latestPeriodHpp = DB::table('item_cost_snapshots as period_ics')
-            ->select('period_ics.item_id')
-            ->selectRaw('period_ics.unit_cost as period_unit_cost')
-            ->whereNull('period_ics.warehouse_id')
-            ->where('period_ics.unit_cost', '>', 0)
-            ->whereDate('period_ics.snapshot_date', '<=', $periodEndDate)
-            ->whereRaw(
-                'period_ics.id = (
-                    SELECT latest_period_ics.id
-                    FROM item_cost_snapshots as latest_period_ics
-                    WHERE latest_period_ics.item_id = period_ics.item_id
-                      AND latest_period_ics.warehouse_id IS NULL
-                      AND latest_period_ics.unit_cost > 0
-                      AND DATE(latest_period_ics.snapshot_date) <= ?
-                    ORDER BY latest_period_ics.snapshot_date DESC, latest_period_ics.id DESC
-                    LIMIT 1
-                )',
-                [$periodEndDate],
-            );
+        // Dashboard COGS mengikuti HPP master item agar tab Penjualan dan
+        // Produk memakai sumber yang sama. base_unit_cost hanya menjadi
+        // fallback untuk item lama yang belum memiliki items.hpp.
+        $cogsMarketplaceSkuExpression = "COALESCE(NULLIF(cogs_oi.item_sku, ''), NULLIF(cogs_oi.marketplace_sku, ''), NULLIF(cogs_oi.model_sku, ''), NULLIF(cogs_oi.external_sku, ''), NULLIF(cogs_oi.item_code_snapshot, ''), '-')";
+        $cogsResolvedItemExpression = 'COALESCE(NULLIF(cogs_oi.internal_item_id, 0), cogs_mapping_channel.item_id, cogs_mapping_global.item_id)';
         $cogsExpression = 'COALESCE('
-            .'NULLIF(period_purchase.period_unit_cost, 0) * COALESCE(cogs_oi.qty, 0), '
-            .'NULLIF(period_hpp.period_unit_cost, 0) * COALESCE(cogs_oi.qty, 0), '
-            // Fallback untuk order lama yang belum punya histori harga item.
-            .'NULLIF(cogs_oi.hpp_total_snapshot, 0), '
-            .'NULLIF(cogs_oi.hpp_snapshot, 0) * COALESCE(cogs_oi.qty, 0), '
-            .'NULLIF(cogs_oi.hpp_unit_snapshot, 0) * COALESCE(cogs_oi.qty, 0), '
+            .'NULLIF(cogs_item.hpp, 0) * COALESCE(cogs_oi.qty, 0), '
+            .'NULLIF(cogs_item.base_unit_cost, 0) * COALESCE(cogs_oi.qty, 0), '
             .'0)';
         $cogsByStoreDay = (clone $base)
             ->leftJoin('marketplace_order_items as cogs_oi', function ($join) {
@@ -538,8 +493,17 @@ class MarketplaceSalesDashboardController extends Controller
                             ->on('cogs_oi.order_id', '=', 'o.id');
                     });
             })
-            ->leftJoinSub($latestPeriodPurchasePrice, 'period_purchase', 'period_purchase.item_id', '=', 'cogs_oi.internal_item_id')
-            ->leftJoinSub($latestPeriodHpp, 'period_hpp', 'period_hpp.item_id', '=', 'cogs_oi.internal_item_id')
+            ->leftJoin('sku_mappings as cogs_mapping_channel', function ($join) use ($cogsMarketplaceSkuExpression) {
+                $join->whereRaw("cogs_mapping_channel.marketplace_sku = {$cogsMarketplaceSkuExpression}")
+                    ->whereRaw('LOWER(cogs_mapping_channel.channel_code) = LOWER(ch.code)');
+            })
+            ->leftJoin('sku_mappings as cogs_mapping_global', function ($join) use ($cogsMarketplaceSkuExpression) {
+                $join->whereRaw("cogs_mapping_global.marketplace_sku = {$cogsMarketplaceSkuExpression}")
+                    ->whereNull('cogs_mapping_global.channel_code');
+            })
+            ->leftJoin('items as cogs_item', function ($join) use ($cogsResolvedItemExpression) {
+                $join->on('cogs_item.id', '=', DB::raw($cogsResolvedItemExpression));
+            })
             ->selectRaw("DATE({$dateExpression}) as day")
             ->addSelect('o.store_id', 'st.name as store_name')
             ->selectRaw("COALESCE(SUM({$cogsExpression}), 0) as cogs")
@@ -567,8 +531,17 @@ class MarketplaceSalesDashboardController extends Controller
                             ->on('cogs_oi.order_id', '=', 'o.id');
                     });
             })
-            ->leftJoinSub($latestPeriodPurchasePrice, 'period_purchase', 'period_purchase.item_id', '=', 'cogs_oi.internal_item_id')
-            ->leftJoinSub($latestPeriodHpp, 'period_hpp', 'period_hpp.item_id', '=', 'cogs_oi.internal_item_id')
+            ->leftJoin('sku_mappings as cogs_mapping_channel', function ($join) use ($cogsMarketplaceSkuExpression) {
+                $join->whereRaw("cogs_mapping_channel.marketplace_sku = {$cogsMarketplaceSkuExpression}")
+                    ->whereRaw('LOWER(cogs_mapping_channel.channel_code) = LOWER(ch.code)');
+            })
+            ->leftJoin('sku_mappings as cogs_mapping_global', function ($join) use ($cogsMarketplaceSkuExpression) {
+                $join->whereRaw("cogs_mapping_global.marketplace_sku = {$cogsMarketplaceSkuExpression}")
+                    ->whereNull('cogs_mapping_global.channel_code');
+            })
+            ->leftJoin('items as cogs_item', function ($join) use ($cogsResolvedItemExpression) {
+                $join->on('cogs_item.id', '=', DB::raw($cogsResolvedItemExpression));
+            })
             ->selectRaw("DATE({$dateExpression}) as day")
             ->selectRaw("COALESCE(SUM({$cogsExpression}), 0) as cogs")
             ->groupByRaw("DATE({$dateExpression})")
@@ -612,37 +585,6 @@ class MarketplaceSalesDashboardController extends Controller
         $productLineNetValueExpression = 'CASE WHEN COALESCE(oi.line_net_amount, 0) > 0 THEN oi.line_net_amount WHEN COALESCE(oi.price_after_discount, 0) > 0 THEN oi.price_after_discount * COALESCE(oi.qty, 0) WHEN COALESCE(oi.line_gross_amount, 0) > 0 THEN oi.line_gross_amount ELSE 0 END';
         $marketplaceProductNameExpression = "COALESCE(NULLIF(oi.item_name, ''), NULLIF(oi.item_name_snapshot, ''), NULLIF(oi.variant_name, ''), NULLIF(oi.variant_snapshot, ''), 'Produk tanpa nama')";
         $marketplaceProductSkuExpression = "COALESCE(NULLIF(oi.item_sku, ''), NULLIF(oi.marketplace_sku, ''), NULLIF(oi.model_sku, ''), NULLIF(oi.external_sku, ''), NULLIF(oi.item_code_snapshot, ''), '-')";
-        $periodPurchaseOrderConversionExpression = 'COALESCE(NULLIF(period_pol.conversion_factor, 0), NULLIF(internal_item.purchase_conversion_factor, 0), 1)';
-        $periodReceiptConversionExpression = 'COALESCE(NULLIF(period_prl.conversion_factor, 0), NULLIF(internal_item.purchase_conversion_factor, 0), 1)';
-        $periodLastPurchaseOrderPriceExpression = "(SELECT CASE
-                WHEN COALESCE(period_pol.line_total, 0) > 0 AND COALESCE(period_pol.qty, 0) > 0
-                    THEN 1.0 * period_pol.line_total / NULLIF(period_pol.qty * ({$periodPurchaseOrderConversionExpression}), 0)
-                ELSE 1.0 * period_pol.unit_price / NULLIF(({$periodPurchaseOrderConversionExpression}), 0)
-            END
-            FROM purchase_order_lines as period_pol
-            JOIN purchase_orders as period_po ON period_po.id = period_pol.purchase_order_id
-            WHERE period_pol.item_id = internal_item.id
-                AND period_po.date <= ?
-                AND period_po.status NOT IN ('draft', 'cancelled', 'canceled', 'rejected')
-                AND COALESCE(period_pol.allocation, 'hpp') = 'hpp'
-                AND period_pol.unit_price > 0
-            ORDER BY period_po.date DESC, period_po.id DESC, period_pol.id DESC
-            LIMIT 1)";
-        $periodLastReceiptPriceExpression = "(SELECT CASE
-                WHEN COALESCE(period_prl.line_total, 0) > 0
-                    AND COALESCE(NULLIF(period_prl.stock_qty_received, 0), period_prl.qty_received * ({$periodReceiptConversionExpression}), 0) > 0
-                    THEN 1.0 * period_prl.line_total / NULLIF(COALESCE(NULLIF(period_prl.stock_qty_received, 0), period_prl.qty_received * ({$periodReceiptConversionExpression})), 0)
-                ELSE 1.0 * period_prl.unit_price / NULLIF(({$periodReceiptConversionExpression}), 0)
-            END
-            FROM purchase_receipt_lines as period_prl
-            JOIN purchase_receipts as period_pr ON period_pr.id = period_prl.purchase_receipt_id
-            WHERE period_prl.item_id = internal_item.id
-                AND period_pr.status = 'posted'
-                AND period_pr.date <= ?
-                AND COALESCE(period_prl.allocation, 'hpp') = 'hpp'
-                AND period_prl.unit_price > 0
-            ORDER BY period_pr.date DESC, period_pr.id DESC, period_prl.id DESC
-            LIMIT 1)";
         $resolvedProductInternalItemExpression = 'COALESCE(NULLIF(oi.internal_item_id, 0), sku_mapping_channel.item_id, sku_mapping_global.item_id)';
 
         $products = DB::table('marketplace_order_items as oi')
@@ -681,7 +623,7 @@ class MarketplaceSalesDashboardController extends Controller
             ->selectRaw("MAX(NULLIF(oi.image_url, '')) as image_url")
             ->selectRaw("MAX({$marketplaceProductSkuExpression}) as marketplace_sku")
             ->selectRaw("COALESCE(MAX(NULLIF(internal_item.code, '')), MAX({$marketplaceProductSkuExpression}), '-') as sku")
-            ->selectRaw("COALESCE(NULLIF({$periodLastPurchaseOrderPriceExpression}, 0), NULLIF({$periodLastReceiptPriceExpression}, 0), MAX(NULLIF(internal_item.base_unit_cost, 0)), MAX(NULLIF(internal_item.hpp, 0)), 0) as hpp", [$to->toDateString(), $to->toDateString()])
+            ->selectRaw('COALESCE(MAX(NULLIF(internal_item.hpp, 0)), MAX(NULLIF(internal_item.base_unit_cost, 0)), 0) as hpp')
             ->selectRaw("MAX(NULLIF(internal_category.code, '')) as category_code")
             ->selectRaw("MAX(NULLIF(internal_category.name, '')) as category_name")
             ->selectRaw("MAX({$resolvedProductInternalItemExpression}) as internal_item_id")
