@@ -4349,7 +4349,6 @@ class MarketplaceController extends Controller
             $kpiCogs = 0.0;
             $kpiAffiliate = 0.0;
             $kpiMarketplace = 0.0;
-            $kpiSellerShipping = 0.0;
             $estimatedShopeeCount = 0;
             $estimatedManualCount = 0;
             $estimateLastSyncedAt = null;
@@ -4406,17 +4405,6 @@ class MarketplaceController extends Controller
                     $cogs = 0;
                 }
                 $kpiCogs += $cogs;
-
-                if (! $isCancelledOrReturned && ! $isReturning) {
-                    // Informational subset of seller fees: the payout and
-                    // pending estimate already include this shipping charge.
-                    foreach ($breakdown as $fee) {
-                        if (($fee['source'] ?? null) === 'shipping_cost_amount'
-                            && ($fee['category'] ?? null) === 'seller') {
-                            $kpiSellerShipping += (float) $fee['amount'];
-                        }
-                    }
-                }
 
                 $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($s);
                 $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
@@ -4525,7 +4513,6 @@ class MarketplaceController extends Controller
                 'kpi_affiliate' => $kpiAffiliate,
                 'kpi_marketplace' => $kpiMarketplace,
                 'kpi_seller_burden' => $sellerFeeTotal,
-                'kpi_seller_shipping' => $kpiSellerShipping,
                 'kpi_buyer_burden' => $buyerFeeTotal,
                 'kpi_platform_burden' => $platformFeeTotal,
                 'kpi_adjustment_total' => $adjustmentFeeTotal,
@@ -4621,6 +4608,12 @@ class MarketplaceController extends Controller
         }
 
         $sellerDiscount = (float) data_get($raw, 'seller_discount', 0);
+        if ($this->isTikTokFinanceSettlement($settlement)) {
+            $tiktokDiscounts = $this->settlementTikTokVoucherDiscounts($settlement);
+            if ($tiktokDiscounts['seller'] > 0) {
+                $sellerDiscount = $tiktokDiscounts['seller'];
+            }
+        }
 
         return (float) ($settlement->order?->subtotal_items ?? $settlement->buyer_payment_amount) - $sellerDiscount;
     }
@@ -4662,6 +4655,8 @@ class MarketplaceController extends Controller
         $sellerDiscountRefund = 0.0;
         $platformDiscount = 0.0;
         $platformDiscountRefund = 0.0;
+        $hasSellerDiscountEvidence = false;
+        $hasPlatformDiscountEvidence = false;
 
         foreach ($sources as $source) {
             $revenueBreakdown = is_array($source['revenue_breakdown'] ?? null)
@@ -4671,38 +4666,77 @@ class MarketplaceController extends Controller
                 ? $source['supplementary_component']
                 : [];
 
-            $sellerDiscount += $this->settlementSignedAbsAmount($revenueBreakdown['seller_discount_amount'] ?? null);
-            $sellerDiscountRefund += $this->settlementSignedAbsAmount($revenueBreakdown['seller_discount_refund_amount'] ?? null);
-            $platformDiscount += $this->settlementSignedAbsAmount($supplementary['platform_discount_amount'] ?? null);
-            $platformDiscountRefund += $this->settlementSignedAbsAmount($supplementary['platform_discount_refund_amount'] ?? null);
+            if (array_key_exists('seller_discount_amount', $revenueBreakdown)) {
+                $hasSellerDiscountEvidence = true;
+                $sellerDiscount += $this->settlementSignedAbsAmount($revenueBreakdown['seller_discount_amount']);
+            }
+            if (array_key_exists('seller_discount_refund_amount', $revenueBreakdown)) {
+                $hasSellerDiscountEvidence = true;
+                $sellerDiscountRefund += $this->settlementSignedAbsAmount($revenueBreakdown['seller_discount_refund_amount']);
+            }
+            if (array_key_exists('platform_discount_amount', $supplementary)) {
+                $hasPlatformDiscountEvidence = true;
+                $platformDiscount += $this->settlementSignedAbsAmount($supplementary['platform_discount_amount']);
+            }
+            if (array_key_exists('platform_discount_refund_amount', $supplementary)) {
+                $hasPlatformDiscountEvidence = true;
+                $platformDiscountRefund += $this->settlementSignedAbsAmount($supplementary['platform_discount_refund_amount']);
+            }
         }
 
-        if ($transactions === []) {
-            $sellerDiscount += $this->settlementSignedAbsAmount(data_get($raw, 'seller_discount_amount'));
-            $sellerDiscountRefund += $this->settlementSignedAbsAmount(data_get($raw, 'seller_discount_refund_amount'));
-            $platformDiscount += $this->settlementSignedAbsAmount(data_get($raw, 'platform_discount_amount'));
-            $platformDiscountRefund += $this->settlementSignedAbsAmount(data_get($raw, 'platform_discount_refund_amount'));
+        // Finance responses can contain sku_transactions while omitting one
+        // promo side. Fill only the missing side from top-level/order data so
+        // a present seller discount is never counted twice.
+        if (! $hasSellerDiscountEvidence) {
+            $topLevelRevenue = is_array($raw['revenue_breakdown'] ?? null) ? $raw['revenue_breakdown'] : [];
+            $topLevelSeller = $this->settlementSignedAbsAmount($topLevelRevenue['seller_discount_amount'] ?? null);
+            $topLevelSellerRefund = $this->settlementSignedAbsAmount($topLevelRevenue['seller_discount_refund_amount'] ?? null);
+            $sellerDiscount += $topLevelSeller > 0
+                ? $topLevelSeller
+                : $this->settlementSignedAbsAmount(data_get($raw, 'seller_discount_amount'));
+            $sellerDiscountRefund += $topLevelSellerRefund > 0
+                ? $topLevelSellerRefund
+                : $this->settlementSignedAbsAmount(data_get($raw, 'seller_discount_refund_amount'));
+        }
+        if (! $hasPlatformDiscountEvidence) {
+            $topLevelSupplementary = is_array($raw['supplementary_component'] ?? null) ? $raw['supplementary_component'] : [];
+            $topLevelPlatform = $this->settlementSignedAbsAmount($topLevelSupplementary['platform_discount_amount'] ?? null);
+            $topLevelPlatformRefund = $this->settlementSignedAbsAmount($topLevelSupplementary['platform_discount_refund_amount'] ?? null);
+            $platformDiscount += $topLevelPlatform > 0
+                ? $topLevelPlatform
+                : $this->settlementSignedAbsAmount(data_get($raw, 'platform_discount_amount'));
+            $platformDiscountRefund += $topLevelPlatformRefund > 0
+                ? $topLevelPlatformRefund
+                : $this->settlementSignedAbsAmount(data_get($raw, 'platform_discount_refund_amount'));
+            if ($platformDiscount <= 0) {
+                $platformDiscount += $this->settlementSignedAbsAmount(data_get($raw, 'platform_discount'));
+            }
+        }
 
-            // Some completed orders have an empty Finance sku_transactions
-            // array, while the Order API snapshot still contains the exact
-            // seller/platform product discounts under payment.
+        if (! $hasSellerDiscountEvidence || ! $hasPlatformDiscountEvidence) {
+            // Some completed orders have an empty/incomplete Finance
+            // transaction list while the Order API snapshot has exact promo
+            // values under payment or line_items. Only fill sides still
+            // missing from Finance to avoid double counting.
             $orderRaw = is_array($settlement->order?->raw_json) ? $settlement->order->raw_json : [];
             $payment = is_array(data_get($orderRaw, 'payment')) ? data_get($orderRaw, 'payment') : [];
-            $paymentSellerDiscount = $this->settlementSignedAbsAmount($payment['seller_discount'] ?? null);
-            $paymentPlatformDiscount = $this->settlementSignedAbsAmount($payment['platform_discount'] ?? null);
+            if (! $hasSellerDiscountEvidence && $sellerDiscount <= 0) {
+                $sellerDiscount += $this->settlementSignedAbsAmount($payment['seller_discount'] ?? null);
+            }
+            if (! $hasPlatformDiscountEvidence && $platformDiscount <= 0) {
+                $platformDiscount += $this->settlementSignedAbsAmount($payment['platform_discount'] ?? null);
+            }
 
-            if ($paymentSellerDiscount > 0 || $paymentPlatformDiscount > 0) {
-                $sellerDiscount += $paymentSellerDiscount;
-                $platformDiscount += $paymentPlatformDiscount;
-            } else {
-                $lineItems = data_get($orderRaw, 'line_items', data_get($orderRaw, 'item_list', []));
-                if (is_array($lineItems)) {
-                    foreach ($lineItems as $lineItem) {
-                        if (! is_array($lineItem)) {
-                            continue;
-                        }
-
+            $lineItems = data_get($orderRaw, 'line_items', data_get($orderRaw, 'item_list', []));
+            if (is_array($lineItems)) {
+                foreach ($lineItems as $lineItem) {
+                    if (! is_array($lineItem)) {
+                        continue;
+                    }
+                    if (! $hasSellerDiscountEvidence && $sellerDiscount <= 0) {
                         $sellerDiscount += $this->settlementSignedAbsAmount($lineItem['seller_discount'] ?? null);
+                    }
+                    if (! $hasPlatformDiscountEvidence && $platformDiscount <= 0) {
                         $platformDiscount += $this->settlementSignedAbsAmount($lineItem['platform_discount'] ?? null);
                     }
                 }
@@ -4801,6 +4835,16 @@ class MarketplaceController extends Controller
                 return;
             }
 
+            $shippingMarker = strtolower($label.' '.$source);
+            if (str_contains($shippingMarker, 'ongkir')
+                || str_contains($shippingMarker, 'logistik')
+                || str_contains($shippingMarker, 'shipping')
+                || str_contains($shippingMarker, 'delivery_seller_protection')
+                || str_contains($shippingMarker, 'shipping_seller_protection')
+                || str_contains($shippingMarker, 'premi proteksi')) {
+                return;
+            }
+
             $signature = strtolower($source.'|'.$label.'|'.number_format($amount, 2, '.', ''));
             if (isset($seen[$signature])) {
                 return;
@@ -4892,6 +4936,9 @@ class MarketplaceController extends Controller
             'campaign_fee' => 'Biaya Program Campaign',
             'ads_escrow_top_up_fee_or_technical_support_fee' => 'Biaya Dukungan Teknis / Ads',
         ] as $key => $label) {
+            if (str_contains($key, 'shipping') || str_contains($key, 'delivery_seller_protection')) {
+                continue;
+            }
             $push($label, data_get($raw, $key), $key);
         }
 
@@ -5021,9 +5068,18 @@ class MarketplaceController extends Controller
     {
         $raw = is_array($s->raw_json) ? $s->raw_json : [];
 
-        $value = data_get($raw, 'voucher_from_shopee');
-        if ($value !== null && $value !== '') {
-            return $this->settlementFeeAmount($value);
+        if ($this->isTikTokFinanceSettlement($s)) {
+            $tiktokDiscount = $this->settlementTikTokVoucherDiscounts($s)['platform'];
+            if ($tiktokDiscount > 0) {
+                return $tiktokDiscount;
+            }
+        }
+
+        foreach (['voucher_from_shopee', 'voucher_from_platform', 'platform_voucher'] as $key) {
+            $value = data_get($raw, $key);
+            if ($value !== null && $value !== '') {
+                return $this->settlementFeeAmount($value);
+            }
         }
 
         return 0.0;
@@ -5199,9 +5255,18 @@ class MarketplaceController extends Controller
     {
         $raw = is_array($s->raw_json) ? $s->raw_json : [];
 
-        $value = data_get($raw, 'voucher_from_seller');
-        if ($value !== null && $value !== '') {
-            return $this->settlementFeeAmount($value);
+        if ($this->isTikTokFinanceSettlement($s)) {
+            $tiktokDiscount = $this->settlementTikTokVoucherDiscounts($s)['seller'];
+            if ($tiktokDiscount > 0) {
+                return $tiktokDiscount;
+            }
+        }
+
+        foreach (['voucher_from_seller', 'seller_voucher_rebate', 'seller_voucher'] as $key) {
+            $value = data_get($raw, $key);
+            if ($value !== null && $value !== '') {
+                return $this->settlementFeeAmount($value);
+            }
         }
 
         // Imported/normalized settlement rows may keep the seller voucher in

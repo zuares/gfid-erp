@@ -71,14 +71,38 @@ for (const tab of ['cair', 'belum_cair', 'semua']) {
             kpi_gross_after_voucher_toko: 90000,
             kpi_fees: 9000,
             kpi_fee_pct: 10,
-            kpi_seller_shipping: 1800,
             kpi_net: 81000,
             kpi_gross_profit: 51000,
         }, tab);
         const cards = [...window.document.querySelectorAll('#tabKpiGrid .income-kpi')];
         const card = label => cards.find(el => el.querySelector('.income-kpi-label').textContent === label);
         assert.match(card('Fee').textContent, /10\.0%/);
-        assert.match(card('Ongkir Penjual').textContent, /2\.0%/);
-        assert.match(card('Ongkir Penjual').textContent, /termasuk Fee/);
+        assert.equal(card('Ongkir Penjual'), undefined);
     });
 }
+
+test('Potongan & Promo menampilkan voucher TikTok dari sumber canonical', t => {
+    const window = setup(t);
+    window.renderSample([{
+        channel_order_id: 'TT-PROMO-1',
+        order: { id: 1, order_status: 'COMPLETED', items: [] },
+        gross_amount: 110000,
+        gross_after_voucher_toko: 92372,
+        voucher_platform_total: 14506,
+        voucher_toko_total: 17628,
+        voucher_total: 32134,
+        seller_burden_total: 8000,
+        marketplace_fee_after_affiliate: 8000,
+        affiliate_display: 0,
+        final_income: 77866,
+        gross_profit: 47866,
+        cogs: 30000,
+        settlement_time: '2026-12-01T10:00:00Z',
+    }]);
+
+    const cell = window.document.querySelector('tbody tr').cells[2].textContent;
+    assert.match(cell, /Voucher Platform/);
+    assert.match(cell, /14\.506/);
+    assert.match(cell, /Voucher Toko/);
+    assert.match(cell, /17\.628/);
+});

@@ -36,13 +36,8 @@ class MarketplaceOrderSettlementSellerShippingTest extends TestCase
             fn (array $row): bool => ($row['source'] ?? null) === 'shipping_cost_amount',
         ));
 
-        $this->assertCount($expectedDeduction > 0 ? 1 : 0, $shippingRows);
-        if ($expectedDeduction > 0) {
-            $this->assertSame('Ongkir Ditanggung Penjual', $shippingRows[0]['label']);
-            $this->assertSame('seller', $shippingRows[0]['category']);
-            $this->assertSame($expectedDeduction, $shippingRows[0]['amount']);
-        }
-        $this->assertSame(5000 + $expectedDeduction, $settlement->totalDeductions());
+        $this->assertCount(0, $shippingRows);
+        $this->assertSame(5000.0, $settlement->totalDeductions());
         $this->assertSame(92780.0, (float) $settlement->final_income);
     }
 

@@ -40,10 +40,10 @@ class MarketplaceIncomeKpiShippingTest extends TestCase
         $meta = $payload['meta'];
 
         $this->assertSame(2, $meta['kpi_count']);
-        $this->assertSame(13210.0, (float) $meta['kpi_fees']);
-        $this->assertSame(13210.0, (float) $meta['kpi_seller_burden']);
-        $this->assertSame(3210.0, (float) ($meta['kpi_seller_shipping'] ?? -1));
-        $this->assertSame(6.6, (float) $meta['kpi_fee_pct']);
+        $this->assertSame(10000.0, (float) $meta['kpi_fees']);
+        $this->assertSame(10000.0, (float) $meta['kpi_seller_burden']);
+        $this->assertArrayNotHasKey('kpi_seller_shipping', $meta);
+        $this->assertSame(5.0, (float) $meta['kpi_fee_pct']);
         $this->assertSame(186790.0, (float) $meta['kpi_net']);
         $this->assertSame(60000.0, (float) $meta['kpi_cogs']);
         $this->assertSame(126790.0, (float) $meta['kpi_gross_profit']);
@@ -82,7 +82,7 @@ class MarketplaceIncomeKpiShippingTest extends TestCase
         $meta = $this->settlements($store, ['tab' => 'belum_cair', 'summary_only' => 1])['meta'];
 
         $this->assertSame(7220.0, (float) $meta['kpi_fees']);
-        $this->assertSame(2220.0, (float) ($meta['kpi_seller_shipping'] ?? -1));
+        $this->assertArrayNotHasKey('kpi_seller_shipping', $meta);
         $this->assertSame(92780.0, (float) $meta['kpi_net']);
         $this->assertSame(62780.0, (float) $meta['kpi_gross_profit']);
     }
@@ -97,7 +97,7 @@ class MarketplaceIncomeKpiShippingTest extends TestCase
 
         $meta = $this->settlements($store, ['summary_only' => 1])['meta'];
 
-        $this->assertSame(0.0, (float) ($meta['kpi_seller_shipping'] ?? -1));
+        $this->assertArrayNotHasKey('kpi_seller_shipping', $meta);
         $this->assertSame(10000.0, (float) $meta['kpi_fees']);
         $this->assertSame(192220.0, (float) $meta['kpi_net']);
     }
@@ -138,7 +138,7 @@ class MarketplaceIncomeKpiShippingTest extends TestCase
 
         $payload = $this->settlements($store, ['tab' => 'semua']);
         $this->assertSame(0.0, (float) $payload['paginator']['data'][0]['final_income']);
-        foreach (['kpi_net', 'kpi_cogs', 'kpi_fees', 'kpi_seller_shipping', 'kpi_gross_profit'] as $key) {
+        foreach (['kpi_net', 'kpi_cogs', 'kpi_fees', 'kpi_gross_profit'] as $key) {
             $this->assertSame(0.0, (float) $payload['meta'][$key], $key);
         }
         $this->assertSame(1, $payload['meta']['kpi_count_batal']);

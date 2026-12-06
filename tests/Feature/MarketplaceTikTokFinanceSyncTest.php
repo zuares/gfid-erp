@@ -262,7 +262,7 @@ class MarketplaceTikTokFinanceSyncTest extends TestCase
         $settlement = MarketplaceOrderSettlement::where('order_id', $order->id)->firstOrFail();
         $this->assertSame(8000.0, (float) $settlement->commission_fee);
         $this->assertSame(766.0, (float) $settlement->escrow_tax);
-        $this->assertSame(10986.0, $settlement->totalDeductions());
+        $this->assertSame(8766.0, $settlement->totalDeductions());
         $this->assertSame(50000.0, (float) $settlement->actual_shipping_fee);
         $this->assertSame(-2220.0, (float) $settlement->shipping_cost_amount);
         $this->assertSame(50000.0, (float) $settlement->shipping_fee_subsidy);

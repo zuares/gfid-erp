@@ -553,7 +553,7 @@ class MarketplaceOrderSettlement extends Model
             $push($label, $amount, $category, $key);
         }
 
-        return $rows;
+        return $this->withoutShippingFeeRows($rows);
     }
 
     /**
@@ -673,7 +673,7 @@ class MarketplaceOrderSettlement extends Model
                 $push($rows, $seen, 'platform_commission', 'Komisi Platform', $this->commission_fee, 'fee', 'commission_fee');
             }
 
-            return $rows;
+            return $this->withoutShippingFeeRows($rows);
         }
 
         $push($rows, $seen, 'platform_commission', 'Biaya Administrasi / Komisi Platform', $this->commission_fee, 'fee', 'commission_fee');
@@ -755,7 +755,34 @@ class MarketplaceOrderSettlement extends Model
             $push($rows, $seen, 'insurance_fee', 'Premi Shopee · potongan settlement', $premiumValue, 'fee', $premiumSource);
         }
 
-        return $rows;
+        return $this->withoutShippingFeeRows($rows);
+    }
+
+    /**
+     * Keep shipping fields in the raw settlement snapshot for sync/audit, but
+     * exclude all ongkir rows from marketplace income fee calculations.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private function withoutShippingFeeRows(array $rows): array
+    {
+        return array_values(array_filter($rows, static function (array $row): bool {
+            $label = strtolower((string) ($row['label'] ?? ''));
+            $code = strtolower((string) ($row['code'] ?? ''));
+            $source = strtolower((string) ($row['source'] ?? ''));
+            $category = strtolower((string) ($row['category'] ?? ''));
+
+            return $category !== 'shipping'
+                && ! str_contains($label, 'ongkir')
+                && ! str_contains($label, 'ongkos kirim')
+                && ! str_contains($label, 'logistik')
+                && ! str_contains($label, 'asuransi pengiriman')
+                && ! str_contains($label, 'premi shopee')
+                && ! str_contains($code, 'shipping')
+                && ! str_contains($source, 'shipping')
+                && ! str_contains($source, 'logistic');
+        }));
     }
 
     /**

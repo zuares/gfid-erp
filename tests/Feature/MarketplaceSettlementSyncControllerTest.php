@@ -636,12 +636,10 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
             ->assertSee('Biaya Platform')
             ->assertSee('Biaya Administrasi')
             ->assertSee('Biaya Layanan')
-            ->assertSee('Biaya ongkir')
-            ->assertSee('Ongkir balik')
-            ->assertSee('Pembeli')
-            ->assertSee('Platform')
-            ->assertSee('Selisih Ongkir')
-            ->assertSee('Biaya logistik')
+            ->assertDontSee('Biaya ongkir')
+            ->assertDontSee('Ongkir balik')
+            ->assertDontSee('Selisih Ongkir')
+            ->assertDontSee('Biaya logistik')
             ->assertSee("params.append('include_meta', 0)", false)
             ->assertSee("params.set('summary_only', '1')", false)
             ->assertSee('function fmtSettlementDate(value)', false)
@@ -1227,10 +1225,10 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
         $this->assertSame(200, $response->getStatusCode());
         $payload = $response->getData(true);
 
-        $this->assertEquals(16425.0, (float) $payload['paginator']['data'][0]['fee_total']);
+        $this->assertEquals(15225.0, (float) $payload['paginator']['data'][0]['fee_total']);
         $this->assertEquals(90000.0, (float) $payload['paginator']['data'][0]['gross_after_voucher']);
-        $this->assertEquals(18.3, (float) $payload['paginator']['data'][0]['fee_percent']);
-        $this->assertEquals(18.3, (float) $payload['meta']['kpi_fee_pct']);
+        $this->assertEquals(16.9, (float) $payload['paginator']['data'][0]['fee_percent']);
+        $this->assertEquals(16.9, (float) $payload['meta']['kpi_fee_pct']);
 
         $listOnly = app(MarketplaceController::class)->settlements(Request::create(
             '/api/marketplace/settlements',
@@ -1255,7 +1253,7 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
             ],
         ))->getData(true);
         $this->assertNull($summaryOnly['paginator']);
-        $this->assertEquals(18.3, (float) $summaryOnly['meta']['kpi_fee_pct']);
+        $this->assertEquals(16.9, (float) $summaryOnly['meta']['kpi_fee_pct']);
     }
 
     public function test_order_cancelled_has_zero_gross_and_net_settlement(): void
@@ -1463,6 +1461,11 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
         $this->assertSame('tiktok_finance', $row['gross_sales_source'] ?? null);
         $this->assertSame(17628.0, (float) ($row['tiktok_seller_discount_amount'] ?? -1));
         $this->assertSame(14506.0, (float) ($row['tiktok_platform_discount_amount'] ?? -1));
+        $this->assertSame(17628.0, (float) ($row['voucher_toko_total'] ?? -1));
+        $this->assertSame(14506.0, (float) ($row['voucher_platform_total'] ?? -1));
+        $this->assertSame(32134.0, (float) ($row['voucher_total'] ?? -1));
+        $this->assertSame(92372.0, (float) ($row['gross_after_voucher_toko'] ?? -1));
+        $this->assertSame(77866.0, (float) ($row['gross_after_voucher'] ?? -1));
         $this->assertSame(110000.0, (float) ($payload['meta']['kpi_gross'] ?? -1));
     }
 
@@ -1517,6 +1520,54 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
 
         $this->assertSame(17628.0, (float) ($row['tiktok_seller_discount_amount'] ?? -1));
         $this->assertSame(14506.0, (float) ($row['tiktok_platform_discount_amount'] ?? -1));
+    }
+
+    public function test_tiktok_voucher_discount_fallback_fills_only_missing_side_when_transactions_partial(): void
+    {
+        $channel = Channel::create(['code' => 'tiktok', 'name' => 'TikTok Shop']);
+        $store = Store::create([
+            'channel_id' => $channel->id,
+            'code' => 'TTK-VOUCHER-PARTIAL-'.rand(1000, 9999),
+            'name' => 'TikTok Partial Voucher Store',
+            'status' => 'active',
+            'is_active' => true,
+        ]);
+        $order = MarketplaceOrder::create([
+            'store_id' => $store->id,
+            'external_order_id' => 'TT-VOUCHER-PARTIAL-001',
+            'channel_order_id' => 'TT-VOUCHER-PARTIAL-001',
+            'order_status' => 'COMPLETED',
+            'ordered_at' => now()->subDay(),
+            'order_date' => now()->subDay(),
+            'subtotal_items' => 100000,
+            'total_paid_customer' => 94500,
+        ]);
+        MarketplaceOrderSettlement::create([
+            'store_id' => $store->id,
+            'order_id' => $order->id,
+            'channel_order_id' => $order->channel_order_id,
+            'buyer_payment_amount' => 94500,
+            'final_income' => 80000,
+            'settlement_time' => now(),
+            'data_status' => 'complete',
+            'raw_json' => [
+                'source' => 'tiktok_finance_202501_statement_transactions',
+                'platform_discount_amount' => '-3000',
+                'sku_transactions' => [[
+                    'revenue_breakdown' => ['seller_discount_amount' => '-2500'],
+                ]],
+            ],
+        ]);
+
+        $row = app(MarketplaceController::class)->settlements(Request::create(
+            '/api/marketplace/settlements',
+            'GET',
+            ['store_id' => $store->id, 'page' => 1, 'per_page' => 50],
+        ))->getData(true)['paginator']['data'][0] ?? [];
+
+        $this->assertSame(2500.0, (float) ($row['voucher_toko_total'] ?? -1));
+        $this->assertSame(3000.0, (float) ($row['voucher_platform_total'] ?? -1));
+        $this->assertSame(5500.0, (float) ($row['voucher_total'] ?? -1));
     }
 
     public function test_settlements_endpoint_mengembalikan_rincian_potongan_dinamis()
@@ -1576,21 +1627,20 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
         $this->assertSame(4754.0, (float) ($row['order_ams_commission_fee'] ?? -1));
         $this->assertSame(0.0, (float) ($row['affiliate_display'] ?? -1));
         $this->assertSame(0.0, (float) ($row['affiliate_percent'] ?? -1));
-        $this->assertSame(25891.0, (float) ($row['marketplace_fee_after_affiliate'] ?? -1));
-        $this->assertSame(24.2, (float) ($row['marketplace_fee_percent'] ?? -1));
+        $this->assertSame(25391.0, (float) ($row['marketplace_fee_after_affiliate'] ?? -1));
+        $this->assertSame(23.7, (float) ($row['marketplace_fee_percent'] ?? -1));
         $this->assertContains('Biaya Komisi AMS', $labels);
-        $this->assertSame('Biaya Logistik', $row['shopee_service_fee_breakdown'][0]['label'] ?? null);
-        $this->assertSame(2200.0, (float) ($row['shopee_service_fee_breakdown'][0]['amount'] ?? -1));
-        $this->assertSame(2200.0, (float) ($row['shopee_service_fee_breakdown_total'] ?? -1));
-        $this->assertSame(7106.0, (float) ($row['shopee_service_fee_breakdown_difference'] ?? -1));
+        $this->assertSame([], $row['shopee_service_fee_breakdown'] ?? []);
+        $this->assertSame(0.0, (float) ($row['shopee_service_fee_breakdown_total'] ?? -1));
+        $this->assertNull($row['shopee_service_fee_breakdown_difference'] ?? null);
         $otherLabels = array_column($row['shopee_other_fee_breakdown'] ?? [], 'label');
         $this->assertContains('Biaya Program Campaign', $otherLabels);
-        $this->assertContains('Biaya Logistik / Proteksi', $otherLabels);
+        $this->assertNotContains('Biaya Logistik / Proteksi', $otherLabels);
         $this->assertContains('Voucher Toko', $labels);
         $this->assertContains('voucher', $categories);
         $this->assertSame(5000.0, (float) ($row['voucher_total'] ?? -1));
         $this->assertSame(0.0, (float) ($row['platform_burden_total'] ?? -1));
-        $this->assertSame(30891.0, (float) ($row['total_burden_total'] ?? -1));
+        $this->assertSame(30391.0, (float) ($row['total_burden_total'] ?? -1));
     }
 
     public function test_settlements_endpoint_mengurangkan_voucher_platform_dan_toko_dari_gross_setelah_voucher()
@@ -1779,21 +1829,21 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
         $this->assertSame(23391.0, (float) ($row['fee_total'] ?? -1));
         $this->assertSame(23391.0, (float) ($row['seller_burden_total'] ?? -1));
         $this->assertSame(1000.0, (float) ($row['buyer_burden_total'] ?? -1));
-        $this->assertSame(6000.0, (float) ($row['platform_burden_total'] ?? -1));
+        $this->assertSame(0.0, (float) ($row['platform_burden_total'] ?? -1));
         $this->assertSame(11000.0, (float) ($row['actual_shipping_fee_amount'] ?? -1));
         $this->assertSame(6000.0, (float) ($row['shipping_fee_discount_amount'] ?? -1));
         $this->assertNull($row['shipping_fee_customer'] ?? null);
         $this->assertSame(5000.0, (float) ($row['voucher_total'] ?? -1));
-        $this->assertSame(35391.0, (float) ($row['total_burden_total'] ?? -1));
+        $this->assertSame(29391.0, (float) ($row['total_burden_total'] ?? -1));
         $this->assertContains('Biaya Proses Pesanan', $labels);
         $this->assertContains('Biaya Komisi AMS', $labels);
         $this->assertNotContains('Ongkos Kirim Dibayar Pembeli', $labels);
         $this->assertContains('Biaya Pembayaran Pembeli', $labels);
-        $this->assertContains('Subsidi Ongkir Platform', $labels);
+        $this->assertNotContains('Subsidi Ongkir Platform', $labels);
         $this->assertContains('Voucher Toko', $labels);
         $this->assertContains('voucher', $categories);
         $this->assertContains('buyer', $categories);
-        $this->assertContains('platform', $categories);
+        $this->assertNotContains('platform', $categories);
     }
 
     public function test_settlements_endpoint_mengkategorikan_ongkir_balik_sebagai_adjustment(): void
@@ -1829,12 +1879,10 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
             fn (array $fee): bool => ($fee['label'] ?? null) === 'Ongkir balik',
         ));
 
-        $this->assertCount(1, $reverseRows);
-        $this->assertSame('adjustment', $reverseRows[0]['category']);
-        $this->assertSame(4200.0, (float) $reverseRows[0]['amount']);
+        $this->assertCount(0, $reverseRows);
         $this->assertSame(5000.0, (float) ($row['seller_burden_total'] ?? -1));
-        $this->assertSame(5200.0, (float) ($row['adjustment_total'] ?? -1));
-        $this->assertSame(10200.0, (float) ($row['total_burden_total'] ?? -1));
+        $this->assertSame(1000.0, (float) ($row['adjustment_total'] ?? -1));
+        $this->assertSame(6000.0, (float) ($row['total_burden_total'] ?? -1));
     }
 
     public function test_settlements_endpoint_memetakan_breakdown_ongkir_tiktok_per_order(): void
@@ -1951,12 +1999,9 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
             $row['fee_breakdown'] ?? [],
             fn (array $fee): bool => ($fee['source'] ?? null) === 'shipping_cost_amount',
         ));
-        $this->assertCount(1, $shippingRows);
-        $this->assertSame('Ongkir Ditanggung Penjual', $shippingRows[0]['label']);
-        $this->assertSame('seller', $shippingRows[0]['category']);
-        $this->assertSame(2220.0, (float) $shippingRows[0]['amount']);
-        $this->assertSame(2220.0, (float) ($row['seller_burden_total'] ?? -1));
-        $this->assertSame(2220.0, (float) ($row['fee_total'] ?? -1));
+        $this->assertCount(0, $shippingRows);
+        $this->assertSame(0.0, (float) ($row['seller_burden_total'] ?? -1));
+        $this->assertSame(0.0, (float) ($row['fee_total'] ?? -1));
         $this->assertSame(100000.0, (float) ($row['final_income'] ?? -1));
         $this->assertNull($row['actual_shipping_fee_amount'] ?? null);
         $this->assertNull($row['shipping_fee_discount_amount'] ?? null);

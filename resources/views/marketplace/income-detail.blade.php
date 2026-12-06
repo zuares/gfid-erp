@@ -1808,13 +1808,6 @@
         const voucher = toNum(meta.kpi_voucher);
         const fees = toNum(meta.kpi_fees);
         const feeBase = toNum(meta.kpi_gross_after_voucher_toko ?? gross);
-        const sellerShipping = toNum(meta.kpi_seller_shipping);
-        const sellerShippingCard = {
-            label: 'Ongkir Penjual',
-            value: amount(sellerShipping, '-'),
-            pct: labelPct(sellerShipping, feeBase),
-            sub: 'Potongan ongkir tercatat · termasuk Fee',
-        };
         const net = toNum(meta.kpi_net);
         const cogs = toNum(meta.kpi_cogs);
         const grossProfit = toNum(meta.kpi_gross_profit);
@@ -1844,7 +1837,6 @@
                     { label: 'AOV', value: fmtRp(meta.kpi_aov), pct: '-', sub: 'Rata-rata per order' },
                     { label: 'Voucher', value: fmtRp(voucher, '-'), pct: labelPct(voucher, gross || 1), sub: 'Total diskon' },
                     { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
-                    sellerShippingCard,
                     { label: 'COGS', value: fmtRp(cogs, '-'), pct: labelPct(cogs, gross || 1), sub: 'Modal barang' },
                 ]);
                 setHtml('kpiSummaryNote', `Fokus dana cair: <b>${Number(meta.kpi_count || 0).toLocaleString('id-ID')}</b> order, gross <b>${fmtRp(meta.kpi_gross || 0)}</b>, net <b>${fmtRp(meta.kpi_net || 0)}</b>.`);
@@ -2000,7 +1992,6 @@
                     { label: 'Gross', value: fmtRp(grossValue), pct: view.grossPct, sub: 'Basis perhitungan' },
                     { label: 'Net Est.', value: fmtRp(netValue), pct: labelPct(netValue, grossValue || 1), sub: 'Estimasi masuk' },
                     { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
-                    sellerShippingCard,
                     { label: 'COGS', value: fmtRp(cogsValue, '-'), pct: labelPct(cogsValue, grossValue || 1), sub: 'Modal barang' },
                     { label: 'Pending', value: unsettled.toLocaleString('id-ID'), pct: labelPct(unsettled, totalBase), sub: 'Belum cair' },
                 ]);
@@ -2107,7 +2098,6 @@
                     { label: 'Gross', value: fmtRp(gross), pct: labelPct(gross, gross || 1), sub: 'Nilai penjualan' },
                     { label: 'Net', value: fmtRp(net), pct: `${netRate.toFixed(1)}%`, sub: 'Dana bersih' },
                     { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
-                    sellerShippingCard,
                     { label: 'Profit', value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: 'Hasil akhir', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
                     { label: 'COGS', value: fmtRp(cogs, '-'), pct: labelPct(cogs, gross || 1), sub: 'Modal barang' },
                 ]);
@@ -2444,8 +2434,7 @@
             ? renderFeeLine('Komisi Affiliate', affiliateCommissionValue, true)
             : '<li><span>Komisi Affiliate:</span><span class="income-fee-val" style="color:#64748b;">—</span></li>';
 
-        html += '<li class="income-sect">Asuransi & Pajak</li>';
-        html += renderFeeLine('Biaya Asuransi Pengiriman', s.shipping_insurance_fee, true);
+        html += '<li class="income-sect">Pajak</li>';
         html += renderFeeLine('Pajak (Escrow)', s.escrow_tax);
 
         html += '<li class="income-sect">Biaya Iklan</li>';

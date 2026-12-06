@@ -428,8 +428,8 @@ class MarketplaceAnalyticsEndpointTest extends TestCase
         ];
         $all = $this->actingAs($user)->getJson('/api/marketplace/analytics-cash-orders?'.http_build_query($query));
         $all->assertOk()->assertJsonPath('meta.total', 2);
-        $this->assertCount(2, $all->json('fee_by_store'));
-        $this->assertSame(2500.0, (float) collect($all->json('fee_by_type'))
+        $this->assertCount(1, $all->json('fee_by_store'));
+        $this->assertSame(0.0, (float) collect($all->json('fee_by_type'))
             ->where('code', 'shipping_cost')
             ->where('burden', 'seller')
             ->sum('amount'));
