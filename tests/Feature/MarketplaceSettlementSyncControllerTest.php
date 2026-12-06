@@ -1776,6 +1776,62 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
         $this->assertSame(0.0, (float) ($settlement->raw_json['voucher_from_seller'] ?? -1));
     }
 
+    public function test_settlements_endpoint_memasukkan_biaya_layanan_logistik_tiktok_ke_rincian_potongan(): void
+    {
+        $tiktok = Channel::create(['code' => 'tiktok', 'name' => 'TikTok Shop']);
+        $store = Store::create([
+            'channel_id' => $tiktok->id,
+            'code' => 'TTK-LOGISTICS-FEE-'.rand(1000, 9999),
+            'name' => 'TikTok Logistics Fee Store',
+            'status' => 'active',
+            'is_active' => true,
+            'credentials' => ['access_token' => 'dummy-token'],
+        ]);
+
+        MarketplaceOrderSettlement::create([
+            'store_id' => $store->id,
+            'channel_order_id' => 'TTK-LOGISTICS-FEE-001',
+            'buyer_payment_amount' => 100000,
+            'commission_fee' => 5000,
+            'service_fee' => 0,
+            'transaction_fee' => 0,
+            'affiliate_fee' => 0,
+            'actual_shipping_fee' => 0,
+            'shipping_fee_subsidy' => 0,
+            'shipping_insurance_fee' => 0,
+            'final_income' => 95000,
+            'settlement_time' => now(),
+            'data_status' => 'complete',
+            'raw_json' => [
+                'source' => 'tiktok_finance_202501_statement_transactions',
+                'tiktok_fee_breakdown' => [
+                    'fees' => [
+                        'platform_commission_fee' => -3750,
+                        'shipping_fee_guarantee_service_fee' => -1250,
+                    ],
+                    'taxes' => [],
+                ],
+            ],
+        ]);
+
+        $row = app(MarketplaceController::class)->settlements(Request::create(
+            '/api/marketplace/settlements',
+            'GET',
+            ['store_id' => $store->id, 'page' => 1, 'per_page' => 50],
+        ))->getData(true)['paginator']['data'][0] ?? [];
+
+        $logisticsRows = array_values(array_filter(
+            $row['fee_breakdown'] ?? [],
+            fn (array $fee): bool => ($fee['label'] ?? null) === 'Biaya Layanan Logistik',
+        ));
+
+        $this->assertCount(1, $logisticsRows);
+        $this->assertSame(1250.0, (float) $logisticsRows[0]['amount']);
+        $this->assertSame('tiktok_fee_breakdown.fees.shipping_fee_guarantee_service_fee', $logisticsRows[0]['source'] ?? null);
+        $this->assertSame(5000.0, (float) ($row['seller_burden_total'] ?? -1));
+        $this->assertSame(5000.0, (float) ($row['fee_total'] ?? -1));
+    }
+
     public function test_settlements_endpoint_mengecualikan_biaya_logistik_dan_buyer_side_dari_potongan_seller()
     {
         $admin = User::factory()->create(['role' => 'admin', 'employee_code' => 'ADM-NOLOGI']);

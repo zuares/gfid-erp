@@ -386,7 +386,40 @@ class MarketplaceOrderSettlement extends Model
 
         // Seller-side fees.
         [$commission, $commissionKey] = $consumeFirst(['commission_fee'], $this->commission_fee);
-        $push('Biaya Administrasi', $commission, 'seller', $commissionKey);
+        $tiktokLogisticsServiceFee = 0.0;
+        $tiktokLogisticsServiceSource = null;
+        if ($isTikTokFinancePayload) {
+            $tiktokFees = data_get($raw, 'tiktok_fee_breakdown.fees', []);
+            if (is_array($tiktokFees)) {
+                foreach ([
+                    'shipping_fee_guarantee_service_fee',
+                    'shipping_fee_guarantee_service_fee_amount',
+                    'logistics_service_fee',
+                    'logistics_service_fee_amount',
+                ] as $logisticsKey) {
+                    $value = $tiktokFees[$logisticsKey] ?? null;
+                    if ($value === null || $value === '' || $amountOf($value) <= 0) {
+                        continue;
+                    }
+
+                    $tiktokLogisticsServiceFee = $amountOf($value);
+                    $tiktokLogisticsServiceSource = 'tiktok_fee_breakdown.fees.' . $logisticsKey;
+                    break;
+                }
+            }
+        }
+
+        $commissionAmount = $amountOf($commission);
+        if ($tiktokLogisticsServiceFee > 0 && $commissionAmount >= $tiktokLogisticsServiceFee) {
+            $remainingCommission = $commissionAmount - $tiktokLogisticsServiceFee;
+            $push('Biaya Administrasi', $remainingCommission, 'seller', $commissionKey);
+            $push('Biaya Layanan Logistik', $tiktokLogisticsServiceFee, 'seller', $tiktokLogisticsServiceSource);
+        } else {
+            $push('Biaya Administrasi', $commission, 'seller', $commissionKey);
+            if ($tiktokLogisticsServiceFee > 0) {
+                $push('Biaya Layanan Logistik', $tiktokLogisticsServiceFee, 'seller', $tiktokLogisticsServiceSource);
+            }
+        }
 
         [$service, $serviceKey] = $consumeFirst(['service_fee'], $this->service_fee);
         $push('Biaya Layanan', $service, 'seller', $serviceKey);
@@ -637,9 +670,11 @@ class MarketplaceOrderSettlement extends Model
                     continue;
                 }
                 if (str_contains($key, 'service') || str_contains($key, 'growth') || str_contains($key, 'program')) {
-                    $label = str_contains($key, 'voucher_xtra')
+                    $label = str_contains($key, 'shipping_fee_guarantee_service_fee') || str_contains($key, 'logistics_service')
+                        ? 'Biaya Layanan Logistik'
+                        : (str_contains($key, 'voucher_xtra')
                         ? 'Program Voucher XTRA'
-                        : (str_contains($key, 'growth') ? 'Program Growth Xtra' : 'Biaya Program / Layanan');
+                        : (str_contains($key, 'growth') ? 'Program Growth Xtra' : 'Biaya Program / Layanan'));
                     $push($rows, $seen, 'program_service_fee', $label, $value, 'fee', 'tiktok_fee_breakdown.fees.'.$key);
                     continue;
                 }
@@ -772,6 +807,14 @@ class MarketplaceOrderSettlement extends Model
             $code = strtolower((string) ($row['code'] ?? ''));
             $source = strtolower((string) ($row['source'] ?? ''));
             $category = strtolower((string) ($row['category'] ?? ''));
+
+            // TikTok's shipping fee guarantee is a seller service fee, not
+            // physical shipping. Keep it in the deduction detail while the
+            // actual ongkir/protection rows remain excluded from income KPI.
+            if (str_contains($source, 'tiktok_fee_breakdown.fees.shipping_fee_guarantee_service_fee')
+                || str_contains($source, 'tiktok_fee_breakdown.fees.logistics_service_fee')) {
+                return true;
+            }
 
             return $category !== 'shipping'
                 && ! str_contains($label, 'ongkir')

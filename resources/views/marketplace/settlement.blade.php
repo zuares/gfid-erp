@@ -2519,6 +2519,8 @@
                                     affiliate_commission_amount_before_pit: 'Komisi Affiliate sebelum Pajak',
                                     affiliate_partner_commission_amount: 'Komisi Partner Affiliate',
                                     bonus_cashback_service_fee_amount: 'Biaya Layanan Bonus Cashback',
+                                    shipping_fee_guarantee_service_fee: 'Biaya Layanan Logistik',
+                                    shipping_fee_guarantee_service_fee_amount: 'Biaya Layanan Logistik',
                                     campaign_period_fee_cfp_amount: 'Biaya Campaign Period',
                                     campaign_period_fee_cfp_tax_amount: 'Pajak Campaign Period',
                                     smart_promotion_fee_amount: 'Biaya Smart Promotion',
@@ -2551,7 +2553,7 @@
                                     if (/(platform_commission|referral_fee|refund_administration|transaction_fee|credit_card_handling|infrastructure|dynamic_commission)/.test(normalized)) {
                                         return 'administration';
                                     }
-                                    if (/(service_fee|bonus_cashback|flash_sales|voucher_xtra)/.test(normalized)) {
+                                    if (/(service_fee|bonus_cashback|flash_sales|voucher_xtra|logistics_service)/.test(normalized)) {
                                         return 'service';
                                     }
                                     return 'program';
