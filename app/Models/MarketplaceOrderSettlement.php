@@ -436,6 +436,17 @@ class MarketplaceOrderSettlement extends Model
             $usedKeys['affiliate_commission_amount'] = true;
         }
 
+        if ($isTikTokFinancePayload) {
+            // TikTok's signed shipping total already includes its logistics
+            // offsets. Only a negative total is a seller deduction; do not
+            // add actual shipping or subtract platform subsidies again.
+            [$shippingCost] = $consumeFirst(['shipping_cost_amount'], $this->shipping_cost_amount);
+            if (is_numeric($shippingCost) && (float) $shippingCost < 0) {
+                $push('Ongkir Ditanggung Penjual', $shippingCost, 'seller', 'shipping_cost_amount');
+            }
+            $usedKeys['shipping_cost_amount'] = true;
+        }
+
         [$shippingInsurance, $shippingInsuranceKey] = $consumeFirst(['shipping_insurance_fee', 'shipping_insurance', 'insurance_fee'], $this->shipping_insurance_fee);
         $push('Biaya Asuransi Pengiriman', $shippingInsurance, 'seller', $shippingInsuranceKey);
         $usedKeys['shipping_insurance_fee'] = true;

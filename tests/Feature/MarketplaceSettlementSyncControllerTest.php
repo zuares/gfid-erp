@@ -1947,6 +1947,17 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
         $row = $payload['paginator']['data'][0] ?? [];
 
         $this->assertSame(2220.0, (float) ($row['shipping_cost_amount'] ?? -1));
+        $shippingRows = array_values(array_filter(
+            $row['fee_breakdown'] ?? [],
+            fn (array $fee): bool => ($fee['source'] ?? null) === 'shipping_cost_amount',
+        ));
+        $this->assertCount(1, $shippingRows);
+        $this->assertSame('Ongkir Ditanggung Penjual', $shippingRows[0]['label']);
+        $this->assertSame('seller', $shippingRows[0]['category']);
+        $this->assertSame(2220.0, (float) $shippingRows[0]['amount']);
+        $this->assertSame(2220.0, (float) ($row['seller_burden_total'] ?? -1));
+        $this->assertSame(2220.0, (float) ($row['fee_total'] ?? -1));
+        $this->assertSame(100000.0, (float) ($row['final_income'] ?? -1));
         $this->assertNull($row['actual_shipping_fee_amount'] ?? null);
         $this->assertNull($row['shipping_fee_discount_amount'] ?? null);
         $this->assertNull($row['shipping_fee_customer'] ?? null);
