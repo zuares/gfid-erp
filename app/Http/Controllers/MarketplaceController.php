@@ -4607,14 +4607,14 @@ class MarketplaceController extends Controller
             }
         }
 
-        $sellerDiscount = (float) data_get($raw, 'seller_discount', 0);
         if ($this->isTikTokFinanceSettlement($settlement)) {
-            $tiktokDiscounts = $this->settlementTikTokVoucherDiscounts($settlement);
-            if ($tiktokDiscounts['seller'] > 0) {
-                $sellerDiscount = $tiktokDiscounts['seller'];
-            }
+            // Gross Sales TikTok tetap merepresentasikan nilai sebelum voucher.
+            // Jika Finance belum mengirim revenue breakdown, subtotal order
+            // menjadi fallback yang paling dekat dengan harga bruto katalog.
+            return (float) ($settlement->order?->subtotal_items ?? $settlement->buyer_payment_amount);
         }
 
+        $sellerDiscount = (float) data_get($raw, 'seller_discount', 0);
         return (float) ($settlement->order?->subtotal_items ?? $settlement->buyer_payment_amount) - $sellerDiscount;
     }
 

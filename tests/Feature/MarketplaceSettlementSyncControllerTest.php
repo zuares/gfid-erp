@@ -1518,6 +1518,9 @@ class MarketplaceSettlementSyncControllerTest extends TestCase
         ))->getData(true);
         $row = $payload['paginator']['data'][0] ?? [];
 
+        $this->assertSame(224850.0, (float) ($row['gross_amount'] ?? -1));
+        $this->assertSame(207222.0, (float) ($row['gross_after_voucher_toko'] ?? -1));
+        $this->assertSame(192716.0, (float) ($row['gross_after_voucher'] ?? -1));
         $this->assertSame(17628.0, (float) ($row['tiktok_seller_discount_amount'] ?? -1));
         $this->assertSame(14506.0, (float) ($row['tiktok_platform_discount_amount'] ?? -1));
     }
