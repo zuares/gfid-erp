@@ -1807,11 +1807,18 @@
         const gross = toNum(meta.kpi_gross);
         const voucher = toNum(meta.kpi_voucher);
         const fees = toNum(meta.kpi_fees);
+        const feeBase = toNum(meta.kpi_gross_after_voucher_toko ?? gross);
+        const sellerShipping = toNum(meta.kpi_seller_shipping);
+        const sellerShippingCard = {
+            label: 'Ongkir Penjual',
+            value: amount(sellerShipping, '-'),
+            pct: labelPct(sellerShipping, feeBase),
+            sub: 'Potongan ongkir tercatat · termasuk Fee',
+        };
         const net = toNum(meta.kpi_net);
         const cogs = toNum(meta.kpi_cogs);
         const grossProfit = toNum(meta.kpi_gross_profit);
         const margin = gross > 0 ? (grossProfit / gross) * 100 : 0;
-        const feePct = gross > 0 ? (fees / gross) * 100 : 0;
         const hideLegacy = () => {
             if ($('legacyKpiGrid')) $('legacyKpiGrid').style.display = 'none';
             if ($('tabKpiGrid')) $('tabKpiGrid').style.display = 'grid';
@@ -1836,7 +1843,8 @@
                     { label: 'Profit', value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: 'Sisa setelah biaya', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
                     { label: 'AOV', value: fmtRp(meta.kpi_aov), pct: '-', sub: 'Rata-rata per order' },
                     { label: 'Voucher', value: fmtRp(voucher, '-'), pct: labelPct(voucher, gross || 1), sub: 'Total diskon' },
-                    { label: 'Fee', value: fmtRp(fees, '-'), pct: labelPct(fees, gross || 1), sub: 'Beban seller' },
+                    { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
+                    sellerShippingCard,
                     { label: 'COGS', value: fmtRp(cogs, '-'), pct: labelPct(cogs, gross || 1), sub: 'Modal barang' },
                 ]);
                 setHtml('kpiSummaryNote', `Fokus dana cair: <b>${Number(meta.kpi_count || 0).toLocaleString('id-ID')}</b> order, gross <b>${fmtRp(meta.kpi_gross || 0)}</b>, net <b>${fmtRp(meta.kpi_net || 0)}</b>.`);
@@ -1991,6 +1999,8 @@
                     { label: view.fourthLabel, value: view.fourthValue.toLocaleString('id-ID'), pct: view.fourthPct, sub: 'Status tambahan' },
                     { label: 'Gross', value: fmtRp(grossValue), pct: view.grossPct, sub: 'Basis perhitungan' },
                     { label: 'Net Est.', value: fmtRp(netValue), pct: labelPct(netValue, grossValue || 1), sub: 'Estimasi masuk' },
+                    { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
+                    sellerShippingCard,
                     { label: 'COGS', value: fmtRp(cogsValue, '-'), pct: labelPct(cogsValue, grossValue || 1), sub: 'Modal barang' },
                     { label: 'Pending', value: unsettled.toLocaleString('id-ID'), pct: labelPct(unsettled, totalBase), sub: 'Belum cair' },
                 ]);
@@ -2096,6 +2106,8 @@
                     { label: 'Batal / Return', value: cancelled.toLocaleString('id-ID'), pct: labelPct(cancelled, totalOrder || 1), sub: 'Order bermasalah' },
                     { label: 'Gross', value: fmtRp(gross), pct: labelPct(gross, gross || 1), sub: 'Nilai penjualan' },
                     { label: 'Net', value: fmtRp(net), pct: `${netRate.toFixed(1)}%`, sub: 'Dana bersih' },
+                    { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
+                    sellerShippingCard,
                     { label: 'Profit', value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: 'Hasil akhir', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
                     { label: 'COGS', value: fmtRp(cogs, '-'), pct: labelPct(cogs, gross || 1), sub: 'Modal barang' },
                 ]);
@@ -2170,7 +2182,7 @@
                     { label: 'Qty', value: totalQty.toLocaleString('id-ID'), pct: totalProducts > 0 ? (totalQty / totalProducts).toFixed(1) : '0.0', sub: 'Total item terjual' },
                     { label: 'Order', value: totalOrders.toLocaleString('id-ID'), pct: totalOrders > 0 ? (totalQty / totalOrders).toFixed(1) : '0.0', sub: 'Order penyumbang SKU' },
                     { label: 'Net', value: fmtRp(totalNetToko), pct: `avg ${fmtRp(avgNetToko)}`, sub: 'Setelah voucher toko', color: totalNetToko < 0 ? '#dc2626' : '#2563eb' },
-                    { label: 'Net Cair', value: fmtRp(totalNetCair), pct: `${settledOrderCount.toLocaleString('id-ID')} order`, sub: `qty ${totalQtyCair.toLocaleString('id-ID')} • estimasi bila kosong • avg ${fmtRp(avgNetCair)}`, color: totalNetCair < 0 ? '#dc2626' : '#16a34a' },
+                    { label: 'Net Cair', value: fmtRp(totalNetCair), pct: `${settledOrderCount.toLocaleString('id-ID')} order`, sub: `qty ${totalQtyCair.toLocaleString('id-ID')} • avg ${fmtRp(avgNetCair)}`, color: totalNetCair < 0 ? '#dc2626' : '#16a34a' },
                     { label: 'Net Belum Cair', value: fmtRp(totalNetBelumCair), pct: `${unsettledOrderCount.toLocaleString('id-ID')} order`, sub: `qty ${totalQtyBelumCair.toLocaleString('id-ID')} • avg ${fmtRp(avgNetBelumCair)}`, color: totalNetBelumCair < 0 ? '#dc2626' : '#f59e0b' },
                     { label: 'Pembayaran Pembeli', value: fmtRp(totalBuyerPaid), pct: `avg ${fmtRp(avgBuyerPaid)}`, sub: 'Bayar pembeli', color: '#0f766e' },
                     { label: 'COGS', value: fmtRp(totalCogs, '-'), pct: `${totalCogsQty.toLocaleString('id-ID')} qty`, sub: `avg ${fmtRp(avgCogs)} • modal barang`, color: '#b45309' },
@@ -2231,7 +2243,7 @@
             return { label: 'Dikemas', cls: 'warning', icon: 'bi-box-seam' };
         }
         if (st === 'SHIPPED' || st === 'DIKIRIM') return { label: 'Dikirim', cls: 'primary', icon: 'bi-truck' };
-        if (st === 'CANCELLED' || st === 'BATAL' || st === 'RETURNED' || st === 'REFUND') return { label: 'Batal / Return', cls: 'danger', icon: 'bi-x-circle-fill' };
+        if (['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND'].includes(st)) return { label: 'Batal / Return', cls: 'danger', icon: 'bi-x-circle-fill' };
         if (st === 'TO_RETURN' || st === 'RETURNING') return { label: 'Return', cls: 'warning', icon: 'bi-arrow-return-left' };
         if (st) return { label: st.replace(/_/g, ' '), cls: 'neutral', icon: 'bi-info-circle' };
         return { label: 'Unknown', cls: 'neutral', icon: 'bi-info-circle' };
@@ -2338,7 +2350,7 @@
             ${renderBreakdownSummary(s)}
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <div class="small text-muted">Detail per kategori</div>
-                <div class="small text-muted">${Number.isFinite(feePercent) ? feePercent.toFixed(1) + '% dari gross setelah voucher total' : '-'}</div>
+                <div class="small text-muted">${Number.isFinite(feePercent) ? feePercent.toFixed(1) + '% dari gross setelah voucher toko' : '-'}</div>
             </div>
             <div class="mb-3 small text-muted">Gross setelah voucher toko: <strong>${fmtRp(grossAfterVoucher)}</strong></div>
             <ul class="income-fee-list">${feeBreakdownList(s)}</ul>
@@ -2509,11 +2521,9 @@
                 let sellerBurdenTotal = Number(s.seller_burden_total ?? s.fee_breakdown_total ?? s.fee_total ?? 0);
                 const adjustmentTotal = Number(s.adjustment_total ?? 0);
                 let feePercent = s.fee_percent !== undefined && s.fee_percent !== null ? Number(s.fee_percent) : null;
-                let net = Number(s.final_income || 0);
                 const hasEstimatedEscrowAmount = s.estimated_escrow_amount !== null
                     && s.estimated_escrow_amount !== undefined
                     && s.estimated_escrow_amount !== '';
-                const estimatedEscrowAmount = hasEstimatedEscrowAmount ? Number(s.estimated_escrow_amount) : 0;
                 const isBookingOnly = s.is_booking_only === true;
                 const bookingSn = s.booking_sn || s.order?.booking_sn || '';
                 const displayOrderId = isBookingOnly ? (bookingSn || s.channel_order_id || '-') : (s.channel_order_id || '-');
@@ -2533,74 +2543,45 @@
                 const itemCount = Array.isArray(s.order?.items) ? s.order.items.length : 0;
                 const grossPercent = gross > 0 ? ((grossAfterVoucherToko / gross) * 100).toFixed(1) : '0.0';
                 const buyerPercent = gross > 0 ? ((buyerPaid / gross) * 100).toFixed(1) : '0.0';
-                let netCairValue = Number(s.final_income || 0);
-                let finalPercent = gross > 0 ? ((netCairValue / gross) * 100).toFixed(1) : '0.0';
+                const netCairValue = Number(s.final_income || 0);
+                const finalPercent = gross > 0 ? ((netCairValue / gross) * 100).toFixed(1) : '0.0';
                 const cogsValue = Number(s.cogs || 0);
                 const cogsPercent = gross > 0 ? ((cogsValue / gross) * 100).toFixed(1) : '0.0';
                 const profitValue = isBookingOnly ? 0 : Number(s.gross_profit || 0);
                 const profitPercent = gross > 0 ? ((Math.abs(profitValue) / gross) * 100).toFixed(1) : '0.0';
 
-                const isCompleted = s.order?.order_status === 'COMPLETED';
-                const isCancelledOrReturned = s.order?.order_status === 'CANCELLED' || s.order?.order_status === 'BATAL' || s.order?.order_status === 'RETURNED' || s.order?.order_status === 'REFUND';
-                const isReturning = s.order?.order_status === 'TO_RETURN' || s.order?.order_status === 'RETURNING';
-
-                const shouldEstimatePendingIncome = !isBookingOnly && !s.settlement_time;
                 const incomeEstimationSource = isBookingOnly ? null : (s.income_estimation_source
                     || (s.is_estimated_income ? (hasEstimatedEscrowAmount ? 'estimated_escrow' : 'manual_24') : null));
-                const incomeSourceLabel = incomeEstimationSource === 'estimated_escrow'
-                    ? 'EST. SHOPEE'
+                const incomeSourceLabel = incomeEstimationSource === 'payout'
+                    ? 'PAYOUT AKTUAL'
+                    : incomeEstimationSource === 'estimated_escrow'
+                    ? 'EST. PLATFORM'
                     : (incomeEstimationSource === 'manual_24'
                         ? 'EST. MANUAL 24%'
                         : (isBookingOnly ? 'BELUM TERSEDIA' : (s.settlement_time ? 'CAIR • FINAL' : 'ESTIMASI BELUM TERSEDIA')));
-                const incomeSourceTitle = incomeEstimationSource === 'estimated_escrow'
-                    ? 'Estimasi dari estimated_escrow_amount Shopee'
+                const incomeSourceTitle = incomeEstimationSource === 'payout'
+                    ? 'Payout aktual dari marketplace'
+                    : incomeEstimationSource === 'estimated_escrow'
+                    ? 'Estimasi resmi dari marketplace'
                     : (incomeEstimationSource === 'manual_24'
                         ? 'Estimasi fallback manual 24%'
-                        : (isBookingOnly ? 'Booking belum terhubung ke No. Pesanan dan belum memiliki data settlement' : (s.settlement_time ? 'Nilai pencairan final' : 'Income detail Shopee belum tersedia')));
+                        : (isBookingOnly ? 'Booking belum terhubung ke No. Pesanan dan belum memiliki data settlement' : (s.settlement_time ? 'Nilai pencairan final' : 'Tanggal pencairan belum tersedia')));
                 const incomeIsPending = !s.settlement_time;
                 const estimateFreshness = s.income_estimate_synced_at
                     ? `Diperbarui ${relativeTime(s.income_estimate_synced_at)}`
-                    : (isBookingOnly ? 'Menunggu No. Pesanan / data settlement Shopee' : (incomeEstimationSource === 'manual_24' ? 'Fallback lokal' : (incomeIsPending ? 'Menunggu data Shopee' : '')));
+                    : (isBookingOnly ? 'Menunggu No. Pesanan / data settlement' : (incomeEstimationSource === 'manual_24' ? 'Fallback lokal' : (incomeIsPending ? 'Menunggu tanggal pencairan' : '')));
 
-                if (isBookingOnly) {
-                    net = 0;
-                    s.final_income = 0;
-                    s.cogs = 0;
-                    s.gross_profit = 0;
-                } else if (isCancelledOrReturned) {
-                    net = 0;
-                    s.final_income = 0;
-                    s.cogs = 0;
-                    s.gross_profit = 0;
-                } else if (isReturning) {
-                    net = 0;
-                    s.final_income = 0;
-                    s.gross_profit = 0 - (Number(s.cogs) || 0);
-                } else if (!s.settlement_time && shouldEstimatePendingIncome) {
-                    if (hasEstimatedEscrowAmount && Number.isFinite(estimatedEscrowAmount)) {
-                        // Nilai pending dari Shopee menjadi sumber utama.
-                        net = estimatedEscrowAmount;
-                        const estimatedSellerBurden = Math.max(grossAfterVoucherToko - net, 0);
-                        marketplaceFeeAfterAffiliate = Math.max(estimatedSellerBurden - affiliateCommission, 0);
-                        sellerBurdenTotal = estimatedSellerBurden;
-                        marketplaceFeePercent = grossAfterVoucherToko > 0 ? (marketplaceFeeAfterAffiliate / grossAfterVoucherToko) * 100 : 0;
-                        feePercent = grossAfterVoucherToko > 0 ? (sellerBurdenTotal / grossAfterVoucherToko) * 100 : 0;
-                    } else {
-                        // Fallback sementara bila income detail belum tersedia.
-                        marketplaceFeePercent = 24.0;
+                // Net and profit are resolved by the API, including payout
+                // precedence. Rendering must not replace them or mutate rows.
+                if (!isBookingOnly && !s.settlement_time && incomeEstimationSource) {
+                    if (incomeEstimationSource === 'manual_24') {
                         marketplaceFeeAfterAffiliate = Math.round(grossAfterVoucherToko * 0.24);
-                        sellerBurdenTotal = marketplaceFeeAfterAffiliate + affiliateCommission;
-                        feePercent = grossAfterVoucherToko > 0 ? (sellerBurdenTotal / grossAfterVoucherToko) * 100 : 0;
-                        net = Math.max(grossAfterVoucherToko - sellerBurdenTotal, 0);
+                    } else {
+                        marketplaceFeeAfterAffiliate = Math.max(grossAfterVoucherToko - netCairValue - affiliateCommission, 0);
                     }
-                    s.final_income = net;
-                    netCairValue = net;
-                    finalPercent = gross > 0 ? ((netCairValue / gross) * 100).toFixed(1) : '0.0';
-                    s.gross_profit = net - (Number(s.cogs) || 0);
-                } else if (!isCompleted && currentTab === 'semua') {
-                    net = Number(s.final_income || 0);
-                    s.final_income = net;
-                    s.gross_profit = net - (Number(s.cogs) || 0);
+                    sellerBurdenTotal = marketplaceFeeAfterAffiliate + affiliateCommission;
+                    marketplaceFeePercent = grossAfterVoucherToko > 0 ? (marketplaceFeeAfterAffiliate / grossAfterVoucherToko) * 100 : 0;
+                    feePercent = grossAfterVoucherToko > 0 ? (sellerBurdenTotal / grossAfterVoucherToko) * 100 : 0;
                 }
 
                 return `<tr style="border-bottom:1px solid #e2e8f0; background-color: ${idx % 2 === 0 ? 'rgba(248, 250, 252, 0.7)' : '#ffffff'};">

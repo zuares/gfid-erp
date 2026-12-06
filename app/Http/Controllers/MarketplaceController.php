@@ -3806,7 +3806,7 @@ class MarketplaceController extends Controller
                         $q->whereNull('drc_adjustable_refund')->orWhere('drc_adjustable_refund', 0);
                     })
                     ->whereDoesntHave('order', function ($q) {
-                        $q->whereIn('order_status', ['CANCELLED', 'BATAL', 'RETURNED', 'REFUND']);
+                        $q->whereIn('order_status', ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
                     });
             } elseif ($request->tab === 'belum_cair') {
                 $query->whereNull('settlement_time')
@@ -3833,18 +3833,18 @@ class MarketplaceController extends Controller
                         });
                     } elseif ($request->sub_tab === 'return') {
                         $query->whereHas('order', function ($q) {
-                            $q->whereIn('order_status', ['CANCELLED', 'BATAL', 'RETURNED', 'REFUND']);
+                            $q->whereIn('order_status', ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
                         });
                     }
                 } else {
                     $query->whereDoesntHave('order', function ($q) {
-                        $q->whereIn('order_status', ['CANCELLED', 'BATAL', 'RETURNED', 'REFUND']);
+                        $q->whereIn('order_status', ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
                     });
                 }
             } elseif ($request->tab === 'batal_return') {
                 $query->where(function ($q) {
                     $q->whereHas('order', function ($q2) {
-                        $q2->whereIn('order_status', ['CANCELLED', 'BATAL', 'RETURNED', 'REFUND']);
+                        $q2->whereIn('order_status', ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
                     })
                         ->orWhere(function ($q3) {
                             $q3->whereNotNull('drc_adjustable_refund')->where('drc_adjustable_refund', '!=', 0);
@@ -3862,7 +3862,7 @@ class MarketplaceController extends Controller
                     $q->whereNull('drc_adjustable_refund')->orWhere('drc_adjustable_refund', 0);
                 })
                 ->whereDoesntHave('order', function ($q) {
-                    $q->whereIn('order_status', ['CANCELLED', 'BATAL', 'RETURNED', 'REFUND']);
+                    $q->whereIn('order_status', ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
                 });
         } elseif ($settlementStatus === 'belum_cair') {
             $query->whereNull('settlement_time')
@@ -3870,7 +3870,7 @@ class MarketplaceController extends Controller
                     $q->whereNull('drc_adjustable_refund')->orWhere('drc_adjustable_refund', 0);
                 })
                 ->whereDoesntHave('order', function ($q) {
-                    $q->whereIn('order_status', ['CANCELLED', 'BATAL', 'RETURNED', 'REFUND']);
+                    $q->whereIn('order_status', ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
                 });
         }
 
@@ -3903,7 +3903,7 @@ class MarketplaceController extends Controller
                 'items:id,marketplace_order_id,hpp_snapshot,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id',
             ])
                 ->whereDoesntHave('settlement')
-                ->whereNotIn('order_status', ['UNPAID', 'CANCELLED', 'BATAL', 'RETURNED', 'REFUND']);
+                ->whereNotIn('order_status', ['UNPAID', 'CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
 
             if ($request->filled('store_id')) {
                 $pendingOrdersQuery->where('store_id', $request->store_id);
@@ -4084,7 +4084,7 @@ class MarketplaceController extends Controller
                 $netIncome = $estimatedEscrowAmount;
                 $isEstimatedIncome = true;
                 $incomeEstimationSource = 'estimated_escrow';
-            } elseif ($netIncome <= 0 && $grossAfterVoucherToko > 0) {
+            } elseif (! $isFinalSettlement && $netIncome <= 0 && $grossAfterVoucherToko > 0) {
                 $estimatedFee = round($grossAfterVoucherToko * 0.24);
                 $netIncome = max($grossAfterVoucherToko - $estimatedFee - $affiliateDisplay, 0);
                 $isEstimatedIncome = true;
@@ -4306,6 +4306,7 @@ class MarketplaceController extends Controller
                     'seller_voucher',
                     'seller_coin_cash_back',
                     'actual_shipping_fee',
+                    'shipping_cost_amount',
                     'shipping_fee_subsidy',
                     'reverse_shipping_fee',
                     'shipping_insurance_fee',
@@ -4348,6 +4349,7 @@ class MarketplaceController extends Controller
             $kpiCogs = 0.0;
             $kpiAffiliate = 0.0;
             $kpiMarketplace = 0.0;
+            $kpiSellerShipping = 0.0;
             $estimatedShopeeCount = 0;
             $estimatedManualCount = 0;
             $estimateLastSyncedAt = null;
@@ -4376,7 +4378,7 @@ class MarketplaceController extends Controller
                 if ($isReturning) {
                     $countReturning++;
                 }
-                if (in_array($st, ['CANCELLED', 'BATAL', 'RETURNED', 'REFUND'])) {
+                if (in_array($st, ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND'])) {
                     $countBatal++;
                 }
                 $breakdown = $s->marketplaceFeeBreakdown();
@@ -4392,7 +4394,7 @@ class MarketplaceController extends Controller
                 $cogs = $s->order ? $s->order->items->sum(function ($item) {
                     return (float) $item->hpp_snapshot * (float) $item->qty;
                 }) : 0;
-                $isCancelledOrReturned = in_array($st, ['CANCELLED', 'BATAL', 'RETURNED', 'REFUND']);
+                $isCancelledOrReturned = in_array($st, ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
                 $isReturning = in_array($st, ['TO_RETURN', 'RETURNING']);
                 $isFinalSettlement = (bool) $s->settlement_time;
 
@@ -4404,6 +4406,17 @@ class MarketplaceController extends Controller
                     $cogs = 0;
                 }
                 $kpiCogs += $cogs;
+
+                if (! $isCancelledOrReturned && ! $isReturning) {
+                    // Informational subset of seller fees: the payout and
+                    // pending estimate already include this shipping charge.
+                    foreach ($breakdown as $fee) {
+                        if (($fee['source'] ?? null) === 'shipping_cost_amount'
+                            && ($fee['category'] ?? null) === 'seller') {
+                            $kpiSellerShipping += (float) $fee['amount'];
+                        }
+                    }
+                }
 
                 $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($s);
                 $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
@@ -4512,6 +4525,7 @@ class MarketplaceController extends Controller
                 'kpi_affiliate' => $kpiAffiliate,
                 'kpi_marketplace' => $kpiMarketplace,
                 'kpi_seller_burden' => $sellerFeeTotal,
+                'kpi_seller_shipping' => $kpiSellerShipping,
                 'kpi_buyer_burden' => $buyerFeeTotal,
                 'kpi_platform_burden' => $platformFeeTotal,
                 'kpi_adjustment_total' => $adjustmentFeeTotal,
@@ -5152,7 +5166,7 @@ class MarketplaceController extends Controller
         }
 
         $status = strtoupper($s->order?->order_status ?? '');
-        if (in_array($status, ['CANCELLED', 'BATAL', 'RETURNED', 'REFUND', 'TO_RETURN', 'RETURNING'])) {
+        if (in_array($status, ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND', 'TO_RETURN', 'RETURNING'])) {
             return 0.0;
         }
 

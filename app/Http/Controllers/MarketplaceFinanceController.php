@@ -255,7 +255,7 @@ class MarketplaceFinanceController extends Controller
                     // Untuk pending, estimasi resmi Shopee mengalahkan fallback
                     // 24%, termasuk ketika nilainya memang 0.
                     $estimatedNetIncomeOrder = $estimatedEscrowAmount;
-                } elseif ($estimatedNetIncomeOrder <= 0) {
+                } elseif (! $isSettled && $estimatedNetIncomeOrder <= 0) {
                     $estimatedNetIncomeOrder = max($grossAfterVoucherTokoOrder * 0.76, 0);
                 }
                 $lineIncome = $estimatedNetIncomeOrder * $share;
