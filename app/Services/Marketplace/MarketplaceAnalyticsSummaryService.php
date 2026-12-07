@@ -3401,7 +3401,7 @@ class MarketplaceAnalyticsSummaryService
 
     private function changes(array $current, array $previous): array
     {
-        return collect(['gmv', 'gross_sales', 'payout', 'estimated_profit', 'operating_profit', 'order_count', 'ad_cost', 'aov', 'completion_rate', 'cancel_rate', 'profit_margin'])
+        return collect(['gmv', 'gross_sales', 'payout', 'estimated_profit', 'net_profit_after_ads', 'operating_profit', 'order_count', 'ad_cost', 'aov', 'completion_rate', 'cancel_rate', 'profit_margin', 'margin_after_ads'])
             ->mapWithKeys(function (string $key) use ($current, $previous) {
                 $now = (float) ($current[$key] ?? 0);
                 $before = (float) ($previous[$key] ?? 0);
@@ -3508,6 +3508,10 @@ class MarketplaceAnalyticsSummaryService
             'estimated_profit' => round($estimatedProfit, 2),
             'estimated_net_profit' => round($estimatedProfit, 2),
             'estimated_profit_margin' => $netOrderRevenue > 0 ? round(($estimatedProfit / $netOrderRevenue) * 100, 2) : 0.0,
+            // Explicit aliases for the fee workspace. Keep the existing
+            // estimated_* fields for backwards compatibility.
+            'net_profit_after_ads' => round($estimatedProfit, 2),
+            'margin_after_ads' => $netOrderRevenue > 0 ? round(($estimatedProfit / $netOrderRevenue) * 100, 2) : 0.0,
             'operating_profit' => round($cashPayout - $settledHpp - $adCost, 2),
             'operating_profit_basis' => 'settled_payout_less_settled_hpp_and_period_ads',
             'overhead_included' => false,

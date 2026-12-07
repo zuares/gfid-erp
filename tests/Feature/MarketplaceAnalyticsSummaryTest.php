@@ -563,6 +563,8 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame(79000.0, (float) $current['estimated_payout']);
         $this->assertSame(39000.0, (float) $current['estimated_net_profit']);
         $this->assertSame((float) $current['estimated_profit'], (float) $current['estimated_net_profit']);
+        $this->assertSame(39000.0, (float) $current['net_profit_after_ads']);
+        $this->assertSame(39.0, (float) $current['margin_after_ads']);
     }
 
     public function test_store_performance_separates_refund_from_actual_eligible_orders(): void

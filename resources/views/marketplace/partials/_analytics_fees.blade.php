@@ -1,4 +1,7 @@
 <section class="an-fee-analysis an-tab-pane is-hidden" data-an-pane="fees" role="tabpanel" tabindex="-1" aria-label="Fee Marketplace">
+    <div class="an-fee-profit-summary" id="feeProfitSummary" aria-live="polite" aria-label="Profitabilitas setelah iklan">
+        <x-gf.state type="loading" title="Memuat profit setelah iklan…" />
+    </div>
     <div class="an-fee-analysis-grid">
         <article class="an-fee-analysis-card" aria-labelledby="feeByTypeTitle">
             <div class="an-fee-analysis-card-head">

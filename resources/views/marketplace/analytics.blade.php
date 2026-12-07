@@ -1702,6 +1702,7 @@
     @media (max-width: 420px) {
         .an-modal-summary.ds-grid,
         .an-fee-analysis-summary.ds-grid { grid-template-columns: 1fr; }
+        .an-fee-profit-summary { grid-template-columns: 1fr; }
     }
 
     /* Design System tab hierarchy adapter. */
@@ -1805,6 +1806,10 @@
     .an-fee-analysis-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gf-space-card, 16px); min-width: 0; }
     .an-fee-analysis-summary:empty { display: none; }
     .an-fee-analysis-summary .an-modal-stat { min-width: 0; }
+    .an-fee-profit-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gf-space-card, 16px); min-width: 0; }
+    .an-fee-profit-summary .an-modal-stat { min-width: 0; }
+    .an-fee-profit-summary .an-modal-stat strong { font-variant-numeric: tabular-nums; }
+    .an-fee-profit-summary .an-modal-stat-margin strong { color: #087f86; }
     .an-fee-analysis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gf-space-card, 16px); min-width: 0; }
     .an-fee-analysis-card { min-width: 0; overflow: hidden; border: 1px solid var(--gf-color-line, #e4e7ec); border-radius: var(--gf-radius-card, 16px); background: var(--gf-color-surface, #fff); box-shadow: var(--gf-shadow-sm, 0 1px 2px rgba(15,23,42,.04)); }
     .an-fee-analysis-card-wide { grid-column: 1 / -1; }
@@ -1943,6 +1948,7 @@
         .an-fee-platform-content { padding: .65rem; }
         .an-fee-shipping-content { padding: .65rem; }
         .an-fee-analysis-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .an-fee-profit-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .an-fee-analysis-grid { grid-template-columns: 1fr; }
         .an-fee-analysis-card-wide { grid-column: auto; }
         .an-fee-analysis-burden-grid { grid-template-columns: 1fr; padding: .65rem; }
@@ -2374,6 +2380,7 @@
     function render() {
         const current = summary?.current || {};
         renderKpis();
+        renderFeeProfitSummary();
         renderFinancePulse();
         renderEnterprise();
         renderShippingPerformance();

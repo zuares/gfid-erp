@@ -89,6 +89,37 @@
         });
     }
 
+    function renderFeeProfitSummary() {
+        const target = $('feeProfitSummary');
+        if (!target) return;
+        const current = summary?.current || {};
+        const previous = summary?.previous || {};
+        if (!summary) {
+            target.innerHTML = stateMarkup('loading', 'Memuat profit setelah iklan…');
+            return;
+        }
+
+        const netProfit = Number(current.net_profit_after_ads ?? current.estimated_net_profit ?? current.estimated_profit ?? 0);
+        const previousNetProfit = Number(previous.net_profit_after_ads ?? previous.estimated_net_profit ?? previous.estimated_profit ?? 0);
+        const margin = Number(current.margin_after_ads ?? current.estimated_profit_margin ?? 0);
+        const previousMargin = Number(previous.margin_after_ads ?? previous.estimated_profit_margin ?? 0);
+        const revenueBasis = Number(current.net_order_revenue ?? current.gross_order_revenue ?? current.gmv ?? 0);
+        const compareLabel = $('anCompare')?.selectedOptions?.[0]?.textContent?.trim() || 'Periode sebelumnya';
+        const comparison = (value, baseline) => {
+            if (baseline === 0) return value === 0 ? '0,0%' : 'baru';
+            const change = (value - baseline) / Math.abs(baseline) * 100;
+            return `${change > 0 ? '+' : ''}${change.toFixed(1).replace('.', ',')}%`;
+        };
+        const profitChange = comparison(netProfit, previousNetProfit);
+        const marginChange = comparison(margin, previousMargin);
+        const profitTone = netProfit >= 0 ? 'settled' : 'fee';
+
+        target.innerHTML = [
+            cashStat('Net profit after ads', money(netProfit), `${compareLabel}: ${profitChange} · Basis ${money(revenueBasis)} net sales`, profitTone),
+            `<article class="ds-panel ds-kpi an-modal-stat an-modal-stat-margin" aria-label="Margin after ads: ${esc(`${margin.toFixed(1)}%`)}"><small>Margin after ads</small><strong>${esc(`${margin.toFixed(1)}%`)}</strong><p><i class="bi bi-percent" aria-hidden="true"></i>${esc(`${compareLabel}: ${marginChange} · Profit ÷ net sales`)}</p></article>`,
+        ].join('');
+    }
+
     function syncRevenueOrdersView() {
         const sourceSummary = $('cashOrdersSummary');
         const sourceBody = $('cashOrdersBody');
