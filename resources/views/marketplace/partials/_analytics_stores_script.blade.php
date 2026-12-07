@@ -105,18 +105,75 @@
         const previousMargin = Number(previous.margin_after_ads ?? previous.estimated_profit_margin ?? 0);
         const revenueBasis = Number(current.net_order_revenue ?? current.gross_order_revenue ?? current.gmv ?? 0);
         const compareLabel = $('anCompare')?.selectedOptions?.[0]?.textContent?.trim() || 'Periode sebelumnya';
-        const comparison = (value, baseline) => {
-            if (baseline === 0) return value === 0 ? '0,0%' : 'baru';
+        const comparison = (value, baseline, formatter) => {
+            if (baseline === 0) {
+                return {
+                    previousText: formatter(0),
+                    changeText: value === 0 ? '0,0% vs lalu' : 'Baru',
+                    direction: value > 0 ? 'up' : 'neutral',
+                };
+            }
             const change = (value - baseline) / Math.abs(baseline) * 100;
-            return `${change > 0 ? '+' : ''}${change.toFixed(1).replace('.', ',')}%`;
+            return {
+                previousText: formatter(baseline),
+                changeText: `${change > 0 ? '+' : ''}${change.toFixed(1).replace('.', ',')}% vs lalu`,
+                direction: change > 0 ? 'up' : (change < 0 ? 'down' : 'neutral'),
+            };
         };
-        const profitChange = comparison(netProfit, previousNetProfit);
-        const marginChange = comparison(margin, previousMargin);
-        const profitTone = netProfit >= 0 ? 'settled' : 'fee';
+        const profitChange = comparison(netProfit, previousNetProfit, money);
+        const marginChange = comparison(margin, previousMargin, value => `${Number(value || 0).toFixed(1)}%`);
+        const audit = current.net_profit_after_ads_audit || {};
+        const auditStatus = audit.status === 'matched' ? 'Rekonsiliasi sesuai' : 'Perlu review';
+        const auditStatusClass = audit.status === 'matched' ? 'is-matched' : 'is-review';
+        const adSourceLabels = {
+            none: 'Tidak ada biaya iklan',
+            ads_api_or_import: 'Ads API / import',
+            settlement_fallback: 'Fallback settlement',
+            platform_transaction_fallback: 'Fallback transaksi platform',
+            ads_api_or_import_with_settlement_fallback: 'Ads API/import + fallback settlement',
+            ads_api_or_import_with_platform_fallback: 'Ads API/import + fallback transaksi',
+            settlement_with_platform_fallback: 'Settlement + fallback transaksi platform',
+        };
+        const auditMoney = value => money(Number(value || 0));
+        const auditRows = [
+            ['Payout cair', audit.settled_payout],
+            ['Estimasi payout belum cair', audit.estimated_unsettled_payout],
+            ['Estimasi payout', audit.estimated_payout],
+            ['HPP total', audit.hpp_total],
+            ['Ads sebelum PPN', audit.ad_cost_before_tax],
+            ['PPN ads', audit.ad_cost_vat],
+            ['Total ads', audit.ad_cost],
+            ['Net profit after ads', audit.calculated_net_profit],
+        ].map(([label, value]) => `<div class="an-fee-profit-audit-row"><span>${esc(label)}</span><strong>${esc(auditMoney(value))}</strong></div>`).join('');
+        const comparisonKpi = ({ label, value, description, icon, change, extraClass }) => `<article class="ds-comparison-kpi an-kpi an-pulse ${extraClass}" aria-label="${esc(label)}">
+            <div class="ds-comparison-kpi-main">
+                <div>
+                    <span class="ds-comparison-kpi-label">${esc(label)}</span>
+                    <strong>${esc(value)}</strong>
+                    <span class="ds-comparison-kpi-description">${esc(description)}</span>
+                </div>
+                <span class="ds-comparison-kpi-icon" aria-hidden="true"><i class="bi ${icon}"></i></span>
+            </div>
+            <div class="ds-comparison-kpi-comparisons" aria-label="Perbandingan periode">
+                <div class="ds-comparison-kpi-row">
+                    <div><span>Vs periode</span><small>${esc(compareLabel)}</small></div>
+                    <div class="ds-comparison-kpi-result"><strong>${esc(change.previousText)}</strong><span class="ds-comparison-kpi-change is-${change.direction}"><i class="bi ${change.direction === 'up' ? 'bi-arrow-up-right' : change.direction === 'down' ? 'bi-arrow-down-right' : 'bi-dash'}" aria-hidden="true"></i> ${esc(change.changeText)}</span></div>
+                </div>
+            </div>
+        </article>`;
+        const profitClass = netProfit >= 0 ? 'an-fee-profit-net' : 'an-fee-profit-negative';
 
         target.innerHTML = [
-            cashStat('Net profit after ads', money(netProfit), `${compareLabel}: ${profitChange} · Basis ${money(revenueBasis)} net sales`, profitTone),
-            `<article class="ds-panel ds-kpi an-modal-stat an-modal-stat-margin" aria-label="Margin after ads: ${esc(`${margin.toFixed(1)}%`)}"><small>Margin after ads</small><strong>${esc(`${margin.toFixed(1)}%`)}</strong><p><i class="bi bi-percent" aria-hidden="true"></i>${esc(`${compareLabel}: ${marginChange} · Profit ÷ net sales`)}</p></article>`,
+            comparisonKpi({ label: 'Net profit after ads', value: money(netProfit), description: `Estimated payout − HPP − ads · basis ${money(revenueBasis)} net sales`, icon: 'bi-piggy-bank', change: profitChange, extraClass: profitClass }),
+            comparisonKpi({ label: 'Margin after ads', value: `${margin.toFixed(1)}%`, description: 'Net profit after ads ÷ net sales', icon: 'bi-percent', change: marginChange, extraClass: 'an-fee-profit-margin' }),
+            `<details class="an-fee-profit-audit" open>
+                <summary><span><i class="bi bi-shield-check" aria-hidden="true"></i> Audit perhitungan</span><span class="an-fee-profit-audit-status ${auditStatusClass}">${esc(auditStatus)}</span></summary>
+                <div class="an-fee-profit-audit-grid">${auditRows}</div>
+                <div class="an-fee-profit-audit-foot">
+                    <span>Formula: estimated payout − HPP total − total ads</span>
+                    <span>Basis margin: ${esc(auditMoney(audit.margin_base ?? revenueBasis))} net sales · Ads: ${esc(adSourceLabels[audit.ad_cost_source] || audit.ad_cost_source || 'Tidak diketahui')}</span>
+                </div>
+            </details>`,
         ].join('');
     }
 

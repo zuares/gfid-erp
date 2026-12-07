@@ -1806,10 +1806,28 @@
     .an-fee-analysis-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gf-space-card, 16px); min-width: 0; }
     .an-fee-analysis-summary:empty { display: none; }
     .an-fee-analysis-summary .an-modal-stat { min-width: 0; }
-    .an-fee-profit-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gf-space-card, 16px); min-width: 0; }
-    .an-fee-profit-summary .an-modal-stat { min-width: 0; }
-    .an-fee-profit-summary .an-modal-stat strong { font-variant-numeric: tabular-nums; }
-    .an-fee-profit-summary .an-modal-stat-margin strong { color: #087f86; }
+    .an-fee-profit-summary.an-pulse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .an-fee-profit-summary .an-fee-profit-net .ds-comparison-kpi-icon { color: var(--gf-color-success, #14945a); background: #e8f8ef; }
+    .an-fee-profit-summary .an-fee-profit-margin .ds-comparison-kpi-icon { color: #087f86; background: #d9f7f7; }
+    .an-fee-profit-summary .an-fee-profit-negative .ds-comparison-kpi-icon { color: var(--gf-color-danger, #d6455d); background: #fff0f2; }
+    body[data-theme="dark"] .an-fee-profit-summary .an-fee-profit-net .ds-comparison-kpi-icon { color: #86efac; background: rgba(22, 101, 52, .28); }
+    body[data-theme="dark"] .an-fee-profit-summary .an-fee-profit-margin .ds-comparison-kpi-icon { color: #67e8f9; background: rgba(8, 127, 134, .28); }
+    body[data-theme="dark"] .an-fee-profit-summary .an-fee-profit-negative .ds-comparison-kpi-icon { color: #fda4af; background: rgba(190, 24, 93, .22); }
+    .an-fee-profit-audit { grid-column: 1 / -1; min-width: 0; border: 1px solid var(--gf-color-line, #e4e7ec); border-radius: var(--gf-radius-card, 16px); background: var(--gf-color-surface, #fff); box-shadow: var(--gf-shadow-sm, 0 1px 2px rgba(15,23,42,.04)); }
+    .an-fee-profit-audit summary { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .8rem 1rem; color: var(--gf-color-content, #101828); cursor: pointer; font-size: .7rem; font-weight: 820; list-style: none; }
+    .an-fee-profit-audit summary::-webkit-details-marker { display: none; }
+    .an-fee-profit-audit summary > span:first-child { display: inline-flex; align-items: center; gap: .38rem; }
+    .an-fee-profit-audit summary i { color: var(--gf-color-brand-strong, #4142bb); }
+    .an-fee-profit-audit-status { padding: .2rem .45rem; border-radius: 999px; font-size: .58rem; font-weight: 800; }
+    .an-fee-profit-audit-status.is-matched { color: var(--gf-color-success, #14945a); background: #e8f8ef; }
+    .an-fee-profit-audit-status.is-review { color: var(--gf-color-danger, #d6455d); background: #fff0f2; }
+    .an-fee-profit-audit-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .55rem .8rem; padding: .05rem 1rem .8rem; }
+    .an-fee-profit-audit-row { display: flex; align-items: baseline; justify-content: space-between; gap: .55rem; min-width: 0; padding-top: .5rem; border-top: 1px solid color-mix(in srgb, var(--gf-color-line, #e4e7ec) 70%, transparent); }
+    .an-fee-profit-audit-row span { min-width: 0; color: var(--gf-color-muted, #667085); font-size: .58rem; line-height: 1.3; }
+    .an-fee-profit-audit-row strong { flex: 0 0 auto; color: var(--gf-color-content, #101828); font-size: .65rem; font-weight: 820; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .an-fee-profit-audit-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .35rem .8rem; padding: .65rem 1rem .8rem; border-top: 1px solid var(--gf-color-line, #e4e7ec); color: var(--gf-color-muted, #667085); font-size: .57rem; line-height: 1.4; }
+    body[data-theme="dark"] .an-fee-profit-audit-status.is-matched { color: #86efac; background: rgba(22, 101, 52, .28); }
+    body[data-theme="dark"] .an-fee-profit-audit-status.is-review { color: #fda4af; background: rgba(190, 24, 93, .22); }
     .an-fee-analysis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gf-space-card, 16px); min-width: 0; }
     .an-fee-analysis-card { min-width: 0; overflow: hidden; border: 1px solid var(--gf-color-line, #e4e7ec); border-radius: var(--gf-radius-card, 16px); background: var(--gf-color-surface, #fff); box-shadow: var(--gf-shadow-sm, 0 1px 2px rgba(15,23,42,.04)); }
     .an-fee-analysis-card-wide { grid-column: 1 / -1; }
@@ -1949,6 +1967,7 @@
         .an-fee-shipping-content { padding: .65rem; }
         .an-fee-analysis-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .an-fee-profit-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .an-fee-profit-audit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .an-fee-analysis-grid { grid-template-columns: 1fr; }
         .an-fee-analysis-card-wide { grid-column: auto; }
         .an-fee-analysis-burden-grid { grid-template-columns: 1fr; padding: .65rem; }
@@ -1974,6 +1993,11 @@
     body[data-theme="dark"] .an-fee-analysis-head { border-color: #334155; background: linear-gradient(120deg, #17173a 0%, #111827 58%, #0f2c32 100%); }
     body[data-theme="dark"] .an-fee-analysis-card { border-color: #334155; background: #111827; }
     body[data-theme="dark"] .an-fee-analysis-card-head, body[data-theme="dark"] .an-fee-analysis-footer { border-color: #334155; }
+    @media (max-width: 520px) {
+        .an-fee-profit-summary.an-pulse-grid { grid-template-columns: 1fr; }
+        .an-fee-profit-audit-grid { grid-template-columns: 1fr; }
+        .an-fee-profit-audit summary { align-items: flex-start; flex-direction: column; }
+    }
     @media (max-width: 760px) {
         .an-hero-controls { margin-bottom: var(--gf-space-section, 24px); }
         #analyticsTabPanel { gap: var(--gf-space-section, 24px); }

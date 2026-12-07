@@ -517,7 +517,7 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame('settlement_fallback', $adFee['source'] ?? null);
     }
 
-    public function test_estimated_net_profit_includes_hpp_for_all_eligible_orders(): void
+    public function test_estimated_net_profit_includes_hpp_and_ads_for_all_eligible_orders(): void
     {
         $channel = Channel::create(['code' => 'tiktok', 'name' => 'TikTok Shop']);
         $store = Store::create([
@@ -547,6 +547,17 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
             'final_income' => 0,
             'settlement_time' => null,
         ]);
+        MarketplaceTikTokFinancialTransaction::create([
+            'store_id' => $store->id,
+            'external_transaction_id' => 'TT-ESTIMATED-NET-PROFIT-ADS-1',
+            'source' => 'statement_transactions',
+            'transaction_type' => 'GMV_PAYMENT_FOR_TIKTOK_ADS',
+            'amount' => 111000,
+            'currency' => 'IDR',
+            'money_flow' => 'MONEY_OUT',
+            'transaction_created_at' => '2026-09-17 12:00:00',
+            'source_payload' => [],
+        ]);
 
         $summary = app(MarketplaceAnalyticsSummaryService::class)->summary([
             'platform' => 'tiktok',
@@ -561,10 +572,21 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame(40000.0, (float) $current['hpp_total']);
         $this->assertSame(0.0, (float) $current['hpp_shipped']);
         $this->assertSame(79000.0, (float) $current['estimated_payout']);
-        $this->assertSame(39000.0, (float) $current['estimated_net_profit']);
+        $this->assertSame(-72000.0, (float) $current['estimated_net_profit']);
         $this->assertSame((float) $current['estimated_profit'], (float) $current['estimated_net_profit']);
-        $this->assertSame(39000.0, (float) $current['net_profit_after_ads']);
-        $this->assertSame(39.0, (float) $current['margin_after_ads']);
+        $this->assertSame(111000.0, (float) $current['ad_cost']);
+        $this->assertSame(-72000.0, (float) $current['net_profit_after_ads']);
+        $this->assertSame(-72.0, (float) $current['margin_after_ads']);
+        $audit = $current['net_profit_after_ads_audit'];
+        $this->assertSame('estimated_payout - hpp_total - ad_cost', $audit['formula']);
+        $this->assertSame(79000.0, (float) $audit['estimated_payout']);
+        $this->assertSame(40000.0, (float) $audit['hpp_total']);
+        $this->assertSame(100000.0, (float) $audit['ad_cost_before_tax']);
+        $this->assertSame(11000.0, (float) $audit['ad_cost_vat']);
+        $this->assertSame(111000.0, (float) $audit['ad_cost']);
+        $this->assertSame(-72000.0, (float) $audit['calculated_net_profit']);
+        $this->assertSame(0.0, (float) $audit['difference']);
+        $this->assertSame('matched', $audit['status']);
     }
 
     public function test_store_performance_separates_refund_from_actual_eligible_orders(): void

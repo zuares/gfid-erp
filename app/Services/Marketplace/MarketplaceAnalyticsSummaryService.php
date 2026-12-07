@@ -3490,6 +3490,9 @@ class MarketplaceAnalyticsSummaryService
         $settledAdCost = $revenueBasis > 0 ? $adCost * ($settledRevenue / $revenueBasis) : 0;
         $settledProfit = $cashPayout - $settledHpp - $settledAdCost;
         $estimatedUnsettledProfit = $estimatedProfit - $settledProfit;
+        $marginAfterAds = $netOrderRevenue > 0 ? round(($estimatedProfit / $netOrderRevenue) * 100, 2) : 0.0;
+        $auditNetProfit = round($estimatedPayout - $hpp - $adCost, 2);
+        $auditDifference = round($auditNetProfit - $estimatedProfit, 2);
 
         return array_merge($aggregate, [
             'gross_order_revenue' => round($grossOrderRevenue, 2),
@@ -3507,11 +3510,34 @@ class MarketplaceAnalyticsSummaryService
             'estimated_gross_profit' => round($estimatedGrossProfit, 2),
             'estimated_profit' => round($estimatedProfit, 2),
             'estimated_net_profit' => round($estimatedProfit, 2),
-            'estimated_profit_margin' => $netOrderRevenue > 0 ? round(($estimatedProfit / $netOrderRevenue) * 100, 2) : 0.0,
+            'estimated_profit_margin' => $marginAfterAds,
             // Explicit aliases for the fee workspace. Keep the existing
             // estimated_* fields for backwards compatibility.
             'net_profit_after_ads' => round($estimatedProfit, 2),
-            'margin_after_ads' => $netOrderRevenue > 0 ? round(($estimatedProfit / $netOrderRevenue) * 100, 2) : 0.0,
+            'margin_after_ads' => $marginAfterAds,
+            'net_profit_after_ads_audit' => [
+                'formula' => 'estimated_payout - hpp_total - ad_cost',
+                'basis' => 'revenue_eligible_orders',
+                'is_estimate' => true,
+                'net_sales' => round($netOrderRevenue, 2),
+                'settled_payout' => round($cashPayout, 2),
+                'estimated_unsettled_payout' => round($estimatedUnsettledPayout, 2),
+                'estimated_payout' => round($estimatedPayout, 2),
+                'hpp_total' => round($hpp, 2),
+                'hpp_settled' => round($settledHpp, 2),
+                'hpp_unsettled' => round(max(0, $hpp - $settledHpp), 2),
+                'ad_cost_before_tax' => round((float) ($aggregate['ad_cost_before_tax'] ?? 0), 2),
+                'ad_cost_vat' => round((float) ($aggregate['ad_cost_vat'] ?? 0), 2),
+                'ad_cost' => round($adCost, 2),
+                'ad_cost_source' => (string) ($aggregate['ad_cost_source'] ?? 'none'),
+                'ad_cost_is_estimate' => (bool) ($aggregate['ad_cost_is_estimate'] ?? false),
+                'calculated_net_profit' => $auditNetProfit,
+                'reported_net_profit' => round($estimatedProfit, 2),
+                'difference' => $auditDifference,
+                'status' => abs($auditDifference) < 0.01 ? 'matched' : 'review',
+                'margin_base' => round($netOrderRevenue, 2),
+                'calculated_margin' => $marginAfterAds,
+            ],
             'operating_profit' => round($cashPayout - $settledHpp - $adCost, 2),
             'operating_profit_basis' => 'settled_payout_less_settled_hpp_and_period_ads',
             'overhead_included' => false,
