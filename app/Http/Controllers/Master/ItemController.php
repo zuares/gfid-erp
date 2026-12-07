@@ -576,6 +576,54 @@ class ItemController extends Controller
     }
 
     /**
+     * Form update massal berbasis scope/filter, supaya tidak dibatasi 25 item
+     * pada halaman index.
+     */
+    public function bulkUpdateForm(Request $request)
+    {
+        if ($this->isAdminReadOnly()) {
+            return redirect()
+                ->route('master.items.index')
+                ->with('error', 'Akun admin hanya dapat mengubah nama item.');
+        }
+
+        $request->merge([
+            'q' => $request->input('filter_q', $request->input('q')),
+            'type' => $request->input('filter_type', $request->input('type')),
+            'category_kind' => $request->input('filter_category_kind', $request->input('category_kind')),
+            'item_category_id' => $request->input('filter_category_id', $request->input('item_category_id')),
+            'supply_mode' => $request->input('filter_supply_mode', $request->input('supply_mode')),
+        ]);
+
+        $targetQuery = $this->itemQueryFor($request);
+        $targetCount = (clone $targetQuery)->count();
+        $previewItems = (clone $targetQuery)
+            ->with('category:id,code,name')
+            ->orderBy('code')
+            ->limit(12)
+            ->get(['id', 'code', 'name', 'type', 'item_category_id', 'can_buy', 'can_make', 'active']);
+
+        $categories = $this->categoryOptions();
+        $categoryKinds = ItemCategory::kindLabels();
+        $typeLabels = $this->typeLabels();
+        $supplyModes = [
+            'buy' => 'Beli jadi saja',
+            'make' => 'Produksi sendiri saja',
+            'hybrid' => 'Hybrid: beli / produksi',
+            'undefined' => 'Belum ditentukan',
+        ];
+
+        return view('master.items.bulk_update', compact(
+            'categories',
+            'categoryKinds',
+            'previewItems',
+            'supplyModes',
+            'targetCount',
+            'typeLabels',
+        ));
+    }
+
+    /**
      * Bulk update beberapa item sekaligus.
      * Aksi yang didukung: set_category, set_type, set_hpp, set_supply_policy.
      *
@@ -585,9 +633,51 @@ class ItemController extends Controller
      */
     public function bulkUpdate(Request $request)
     {
+        $applyAll = $request->boolean('apply_all');
+
+        if ($applyAll) {
+            $scopeRequest = clone $request;
+            $scopeRequest->merge([
+                'q' => $request->input('filter_q', $request->input('q')),
+                'type' => $request->input('filter_type', $request->input('type')),
+                'category_kind' => $request->input('filter_category_kind', $request->input('category_kind')),
+                'item_category_id' => $request->input('filter_category_id', $request->input('item_category_id')),
+                'supply_mode' => $request->input('filter_supply_mode', $request->input('supply_mode')),
+            ]);
+
+            $scopeRequest->validate([
+                'confirm_scope' => ['accepted'],
+                'q' => ['nullable', 'string', 'max:100'],
+                'type' => ['nullable', Rule::in(array_keys($this->typeLabels()))],
+                'category_kind' => ['nullable', Rule::in(array_keys(ItemCategory::kindLabels()))],
+                'item_category_id' => ['nullable', 'integer', 'exists:item_categories,id'],
+                'supply_mode' => ['nullable', Rule::in(['buy', 'make', 'hybrid', 'undefined'])],
+            ]);
+
+            $scopeIds = $this->itemQueryFor($scopeRequest)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            if ($scopeIds === []) {
+                throw ValidationException::withMessages([
+                    'confirm_scope' => 'Tidak ada item yang cocok dengan filter target.',
+                ]);
+            }
+
+            $request->merge([
+                'item_ids' => $scopeIds,
+                'item_category_id' => $request->input('bulk_item_category_id'),
+                'type' => $request->input('bulk_type'),
+                'unit_cost' => $request->input('bulk_unit_cost'),
+                'notes' => $request->input('bulk_notes'),
+                'can_buy' => $request->input('bulk_can_buy'),
+                'can_make' => $request->input('bulk_can_make'),
+                'default_supply_source' => $request->input('bulk_default_supply_source'),
+            ]);
+        }
+
         $data = $request->validate([
             'action' => ['required', 'string', Rule::in(['set_category', 'set_type', 'set_hpp', 'set_supply_policy'])],
-            'item_ids' => ['required', 'array', 'min:1'],
+            'apply_all' => ['nullable', 'boolean'],
+            'confirm_scope' => [$applyAll ? 'accepted' : 'nullable'],
+            'item_ids' => [$applyAll ? 'nullable' : 'required', 'array', 'min:1'],
             'item_ids.*' => ['integer', 'exists:items,id'],
 
             // Bergantung action:
@@ -773,8 +863,17 @@ class ItemController extends Controller
             'set_supply_policy' => 'metode pasok',
         ];
 
-        return redirect()
-            ->route('master.items.index')
+        $redirect = $applyAll
+            ? redirect()->route('master.items.bulk_update_form', array_filter([
+                'filter_q' => $request->input('filter_q'),
+                'filter_type' => $request->input('filter_type'),
+                'filter_category_kind' => $request->input('filter_category_kind'),
+                'filter_category_id' => $request->input('filter_category_id'),
+                'filter_supply_mode' => $request->input('filter_supply_mode'),
+            ]))
+            : redirect()->route('master.items.index');
+
+        return $redirect
             ->with('success', "Berhasil memperbarui {$labels[$action]} untuk {$count} item.");
     }
 

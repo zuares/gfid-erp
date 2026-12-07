@@ -898,6 +898,7 @@
             </div>
             <div class="item-actions">
                 @if($canManageMasterData)
+                    <a href="{{ route('master.items.bulk_update_form') }}" class="btn item-soft btn-sm"><i class="bi bi-pencil-square"></i>Update massal</a>
                     <a href="{{ route('master.item_categories.index') }}" class="btn item-soft btn-sm"><i class="bi bi-tags"></i>Kategori</a>
                 @endif
                 <button type="button" class="btn item-primary item-add-button item-modal-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addItemModal" aria-haspopup="dialog" aria-controls="addItemModal">

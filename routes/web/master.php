@@ -45,6 +45,9 @@ Route::middleware(['web', 'auth', 'master.items'])->group(function () {
         Route::get('items/suggest', [SupplierController::class, 'suggestItems'])
             ->name('items.suggest');
 
+        Route::get('items/bulk-update', [ItemController::class, 'bulkUpdateForm'])
+            ->name('items.bulk_update_form');
+
         Route::post('items/bulk-update', [ItemController::class, 'bulkUpdate'])
             ->name('items.bulk_update');
 
