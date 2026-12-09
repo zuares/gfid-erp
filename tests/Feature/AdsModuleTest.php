@@ -715,6 +715,98 @@ class AdsModuleTest extends TestCase
         $this->assertSame('upstream connection failed', data_get($run->metadata, 'component_errors.CPC.0.message'));
     }
 
+    public function test_cpc_sync_uses_safe_batches_and_derives_cpc_from_spend_and_clicks(): void
+    {
+        $store = $this->createStore('CPCBATCH');
+        foreach (range(1, 51) as $campaignId) {
+            MarketplaceAdCampaign::create([
+                'store_id' => $store->id,
+                'channel_campaign_id' => (string) $campaignId,
+            ]);
+        }
+        MarketplaceAdCampaign::create([
+            'store_id' => $store->id,
+            'channel_campaign_id' => 'GMS-' . $store->id,
+        ]);
+
+        $seenChunks = [];
+        $api = \Mockery::mock(\App\Services\Marketplace\Ads\ShopeeAdsApiService::class)->makePartial();
+        $api->shouldReceive('getCampaignDailyPerformance')
+            ->twice()
+            ->andReturnUsing(function ($store, array $campaignIds, string $from, string $to) use (&$seenChunks) {
+                $seenChunks[] = $campaignIds;
+
+                return [
+                    'response' => [
+                        'campaign_list' => [[
+                            'campaign_id' => $campaignIds[0],
+                            'metrics_list' => [[
+                                'date' => '2026-07-30',
+                                'impression' => 100,
+                                'clicks' => 4,
+                                'expense' => 1000,
+                                'cpc' => 0,
+                            ]],
+                        ]],
+                    ],
+                ];
+            });
+
+        $service = new \App\Services\Marketplace\Ads\ShopeeAdsSyncService($api);
+        $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
+
+        $this->assertTrue($service->syncCampaignDailyPerformance($store, '2026-07-30', '2026-07-30', $run));
+        $this->assertSame([50, 1], array_map('count', $seenChunks));
+        $this->assertSame(250.0, (float) \App\Models\MarketplaceAdCampaignDaily::where('store_id', $store->id)->firstOrFail()->cpc);
+    }
+
+    public function test_cpc_sync_splits_invalid_multi_campaign_request(): void
+    {
+        $store = $this->createStore('CPCSPLIT');
+        foreach ([101, 102] as $campaignId) {
+            MarketplaceAdCampaign::create([
+                'store_id' => $store->id,
+                'channel_campaign_id' => (string) $campaignId,
+            ]);
+        }
+
+        $calls = 0;
+        $api = \Mockery::mock(\App\Services\Marketplace\Ads\ShopeeAdsApiService::class)->makePartial();
+        $api->shouldReceive('getCampaignDailyPerformance')
+            ->times(3)
+            ->andReturnUsing(function ($store, array $campaignIds) use (&$calls) {
+                $calls++;
+                if (count($campaignIds) > 1) {
+                    return ['error' => 'error_param', 'message' => 'campaign_id_list is invalid'];
+                }
+
+                return [
+                    'response' => [
+                        'campaign_list' => [[
+                            'campaign_id' => $campaignIds[0],
+                            'metrics_list' => [[
+                                'date' => '2026-07-30',
+                                'clicks' => 2,
+                                'expense' => 400,
+                            ]],
+                        ]],
+                    ],
+                ];
+            });
+
+        $service = new \App\Services\Marketplace\Ads\ShopeeAdsSyncService($api);
+        $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
+
+        $this->assertTrue($service->syncCampaignDailyPerformance($store, '2026-07-30', '2026-07-30', $run));
+        $this->assertSame(3, $calls);
+        $this->assertDatabaseCount('marketplace_ad_campaign_dailies', 2);
+        $this->assertDatabaseHas('marketplace_ad_campaign_dailies', [
+            'store_id' => $store->id,
+            'channel_campaign_id' => '101',
+            'cpc' => 200,
+        ]);
+    }
+
     public function test_gms_api_error_is_reported_to_caller()
     {
         $store = $this->createStore('GMSFAIL');

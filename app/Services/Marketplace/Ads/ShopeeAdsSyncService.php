@@ -16,6 +16,13 @@ use Illuminate\Support\Facades\Log;
 
 class ShopeeAdsSyncService
 {
+    /**
+     * Shopee accepts at most 50 campaign IDs for the product campaign
+     * performance endpoint. Keep this in one place so the daily and legacy
+     * sync paths cannot silently drift back to an oversized request.
+     */
+    private const CAMPAIGN_PERFORMANCE_CHUNK_SIZE = 50;
+
     protected ShopeeAdsApiService $api;
 
     public function __construct(ShopeeAdsApiService $api)
@@ -270,112 +277,229 @@ class ShopeeAdsSyncService
 
     public function syncCampaignDailyPerformance(Store $store, string $dateFrom, string $dateTo, MarketplaceAdsSyncRun $run): bool
     {
-        // PENTING: buang pseudo-ID non-numerik (mis. 'GMS-5' milik GMV Max).
-        // Satu ID non-numerik membuat Shopee menolak SELURUH request
-        // ("campaign_id_list is invalid") sehingga data CPC tidak pernah tersimpan.
+        // PENTING: buang pseudo-ID non-numerik (mis. 'GMS-5' milik GMV Max)
+        // dan deduplicate ID sebelum membuat request. Satu ID non-numerik
+        // membuat Shopee menolak seluruh request.
         $campaigns = MarketplaceAdCampaign::where('store_id', $store->id)
             ->pluck('channel_campaign_id')
-            ->filter(fn ($id) => is_numeric($id))
+            ->map(fn ($id) => trim((string) $id))
+            ->filter(fn ($id) => preg_match('/^\d+$/', $id) === 1 && (int) $id > 0)
+            ->unique()
             ->map(fn ($id) => (int) $id)
             ->values()
             ->toArray();
         if (empty($campaigns)) return true;
-        
-        $chunks = array_chunk($campaigns, 100);
+
+        $chunks = array_chunk($campaigns, self::CAMPAIGN_PERFORMANCE_CHUNK_SIZE);
         $hasFailure = false;
-        
+
         foreach ($chunks as $chunk) {
             usleep(250000); // Rate limiter: 0.25 detik
-            $run->total_requests++;
-            try {
-                $res = $this->api->getCampaignDailyPerformance($store, $chunk, Carbon::parse($dateFrom)->format('d-m-Y'), Carbon::parse($dateTo)->format('d-m-Y'));
-            } catch (\App\Exceptions\ShopeeAdsRateLimitException $e) {
-                throw $e;
-            } catch (\Throwable $e) {
+
+            if (! $this->syncCampaignDailyChunk($store, $chunk, $dateFrom, $dateTo, $run)) {
                 $hasFailure = true;
-                $message = \Illuminate\Support\Str::limit($e->getMessage(), 500);
-                $this->recordComponentError($run, 'CPC', 'get_product_campaign_daily_performance', $message, [
-                    'date_from' => $dateFrom,
-                    'date_to' => $dateTo,
-                    'campaign_count' => count($chunk),
-                ]);
-                Log::warning('[ShopeeAdsSync] Exception sync campaign daily', [
-                    'store_id' => $store->id,
-                    'date_from' => $dateFrom,
-                    'date_to' => $dateTo,
-                    'campaign_count' => count($chunk),
-                    'error' => $e->getMessage(),
-                ]);
-                continue;
-            }
-            
-            if (!empty($res['error'])) {
-                $hasFailure = true;
-                $message = (string) ($res['message'] ?? $res['error']);
-                $httpStatus = data_get($res, '_meta.http_status');
-                if ($httpStatus !== null) {
-                    $message .= " (HTTP {$httpStatus})";
-                }
-                $this->recordComponentError($run, 'CPC', 'get_product_campaign_daily_performance', $message, [
-                    'date_from' => $dateFrom,
-                    'date_to' => $dateTo,
-                    'campaign_count' => count($chunk),
-                    'http_status' => $httpStatus,
-                    'error_code' => $res['error'],
-                ]);
-                Log::warning('[ShopeeAdsSync] Error sync campaign daily', [
-                    'store_id' => $store->id,
-                    'date_from' => $dateFrom,
-                    'date_to' => $dateTo,
-                    'campaign_count' => count($chunk),
-                    'error' => $res['error'],
-                    'message' => $message,
-                    'http_status' => $httpStatus,
-                ]);
-                continue;
-            }
-            
-            $list = data_get($res, 'response.campaign_list', []);
-            $run->total_received += count($list);
-            
-            foreach ($list as $camp) {
-                $channelCampaignId = $camp['campaign_id'] ?? null;
-                $adType = $camp['ad_type'] ?? null;
-                // API returns metrics_list instead of daily_performance
-                $dailyList = $camp['metrics_list'] ?? $camp['daily_performance'] ?? [];
-                
-                foreach ($dailyList as $d) {
-                    if (empty($d['date'])) continue;
-                    $date = Carbon::createFromFormat('d-m-Y', $d['date'])->format('Y-m-d');
-                    
-                    MarketplaceAdCampaignDaily::updateOrCreate(
-                        [
-                            'store_id' => $store->id,
-                            'channel_campaign_id' => $channelCampaignId,
-                            'date' => $date,
-                        ],
-                        [
-                            'ad_type'      => $adType,
-                            'impressions'  => $d['impression'] ?? 0,
-                            'clicks'       => $d['clicks'] ?? $d['click'] ?? 0,
-                            'expense'      => $d['expense'] ?? 0,
-                            'broad_order'  => $d['broad_order'] ?? 0,
-                            // broad_order_amount = JUMLAH ITEM TERJUAL (pcs), bukan rupiah
-                            'broad_order_amount'  => $d['broad_order_amount'] ?? 0,
-                            'direct_order_amount' => $d['direct_order_amount'] ?? 0,
-                            'broad_gmv'    => $d['broad_gmv'] ?? 0,
-                            'direct_order' => $d['direct_order'] ?? 0,
-                            'direct_gmv'   => $d['direct_gmv'] ?? (isset($d['expense'], $d['direct_roi']) ? $d['expense'] * $d['direct_roi'] : 0),
-                            'cpc'          => $d['cpc'] ?? null,
-                            'raw_json'     => $d,
-                        ]
-                    );
-                    $run->total_updated++;
-                }
             }
         }
 
         return ! $hasFailure;
+    }
+
+    /**
+     * Sync one CPC request. Invalid-parameter responses are retried with
+     * smaller batches so one stale campaign ID cannot discard the other
+     * campaigns in the same request.
+     */
+    private function syncCampaignDailyChunk(
+        Store $store,
+        array $campaignIds,
+        string $dateFrom,
+        string $dateTo,
+        MarketplaceAdsSyncRun $run
+    ): bool {
+        $run->total_requests++;
+
+        try {
+            $res = $this->api->getCampaignDailyPerformance(
+                $store,
+                $campaignIds,
+                Carbon::parse($dateFrom)->format('d-m-Y'),
+                Carbon::parse($dateTo)->format('d-m-Y')
+            );
+        } catch (\App\Exceptions\ShopeeAdsRateLimitException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            return $this->recordCpcFailure($run, $store, $dateFrom, $dateTo, $campaignIds, $e->getMessage());
+        }
+
+        if (! empty($res['error'])) {
+            if ($this->shouldSplitCpcRequest($res, $campaignIds)) {
+                return $this->splitAndRetryCpcChunk($store, $campaignIds, $dateFrom, $dateTo, $run);
+            }
+
+            $message = (string) ($res['message'] ?? $res['error']);
+            $httpStatus = data_get($res, '_meta.http_status');
+            if ($httpStatus !== null) {
+                $message .= " (HTTP {$httpStatus})";
+            }
+
+            return $this->recordCpcFailure($run, $store, $dateFrom, $dateTo, $campaignIds, $message, [
+                'http_status' => $httpStatus,
+                'error_code' => $res['error'],
+            ]);
+        }
+
+        $list = data_get($res, 'response.campaign_list');
+        if (! is_array($list)) {
+            $response = data_get($res, 'response', []);
+            $list = is_array($response) && array_is_list($response) ? $response : [];
+        }
+
+        $run->total_received += count($list);
+
+        foreach ($list as $camp) {
+            $channelCampaignId = trim((string) ($camp['campaign_id'] ?? ''));
+            if ($channelCampaignId === '') {
+                continue;
+            }
+
+            $adType = $camp['ad_type'] ?? null;
+            // API returns metrics_list instead of daily_performance.
+            $dailyList = $camp['metrics_list'] ?? $camp['daily_performance'] ?? [];
+            if (! is_array($dailyList)) {
+                continue;
+            }
+
+            foreach ($dailyList as $d) {
+                $date = $this->normalizeAdsMetricDate($d['date'] ?? $d['report_date'] ?? null);
+                if ($date === null) {
+                    continue;
+                }
+
+                $clicks = max(0, (int) ($d['clicks'] ?? $d['click'] ?? 0));
+                $expense = max(0, (float) ($d['expense'] ?? $d['spend'] ?? 0));
+                $apiCpc = $d['cpc'] ?? null;
+                // CPC kanonik = spend / clicks. Nilai API hanya dipakai bila
+                // clicks tidak tersedia; beberapa response Shopee mengirim
+                // cpc=0/null walaupun expense dan clicks sudah terisi.
+                $cpc = $clicks > 0
+                    ? round($expense / $clicks, 4)
+                    : (is_numeric($apiCpc) && (float) $apiCpc >= 0 ? round((float) $apiCpc, 4) : null);
+
+                MarketplaceAdCampaignDaily::updateOrCreate(
+                    [
+                        'store_id' => $store->id,
+                        'channel_campaign_id' => $channelCampaignId,
+                        'date' => $date,
+                    ],
+                    [
+                        'ad_type'      => $adType,
+                        'impressions'  => max(0, (int) ($d['impression'] ?? $d['impressions'] ?? 0)),
+                        'clicks'       => $clicks,
+                        'expense'      => $expense,
+                        'broad_order'  => max(0, (int) ($d['broad_order'] ?? 0)),
+                        // broad_order_amount = JUMLAH ITEM TERJUAL (pcs), bukan rupiah
+                        'broad_order_amount'  => max(0, (int) ($d['broad_order_amount'] ?? 0)),
+                        'direct_order_amount' => max(0, (int) ($d['direct_order_amount'] ?? 0)),
+                        'broad_gmv'    => max(0, (float) ($d['broad_gmv'] ?? 0)),
+                        'direct_order' => max(0, (int) ($d['direct_order'] ?? 0)),
+                        'direct_gmv'   => max(0, (float) ($d['direct_gmv'] ?? (isset($d['expense'], $d['direct_roi']) ? $d['expense'] * $d['direct_roi'] : 0))),
+                        'cpc'          => $cpc,
+                        'raw_json'     => $d,
+                    ]
+                );
+                $run->total_updated++;
+            }
+        }
+
+        return true;
+    }
+
+    private function shouldSplitCpcRequest(array $response, array $campaignIds): bool
+    {
+        if (count($campaignIds) <= 1) {
+            return false;
+        }
+
+        $error = strtolower((string) ($response['error'] ?? ''));
+        $message = strtolower((string) ($response['message'] ?? ''));
+
+        return str_contains($error, 'param')
+            || str_contains($error, 'invalid')
+            || str_contains($message, 'campaign_id_list')
+            || str_contains($message, 'campaign id')
+            || str_contains($message, 'invalid parameter');
+    }
+
+    private function splitAndRetryCpcChunk(
+        Store $store,
+        array $campaignIds,
+        string $dateFrom,
+        string $dateTo,
+        MarketplaceAdsSyncRun $run
+    ): bool {
+        $parts = array_chunk($campaignIds, (int) ceil(count($campaignIds) / 2));
+        $hasFailure = false;
+
+        foreach ($parts as $part) {
+            if (! $this->syncCampaignDailyChunk($store, $part, $dateFrom, $dateTo, $run)) {
+                $hasFailure = true;
+            }
+        }
+
+        return ! $hasFailure;
+    }
+
+    private function recordCpcFailure(
+        MarketplaceAdsSyncRun $run,
+        Store $store,
+        string $dateFrom,
+        string $dateTo,
+        array $campaignIds,
+        string $message,
+        array $extra = []
+    ): bool {
+        $message = \Illuminate\Support\Str::limit($message, 500);
+        $this->recordComponentError($run, 'CPC', 'get_product_campaign_daily_performance', $message, array_merge([
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'campaign_count' => count($campaignIds),
+            'campaign_ids_sample' => array_slice($campaignIds, 0, 5),
+        ], $extra));
+        Log::warning('[ShopeeAdsSync] CPC campaign daily sync failed', [
+            'store_id' => $store->id,
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'campaign_count' => count($campaignIds),
+            'error' => $message,
+        ]);
+
+        return false;
+    }
+
+    private function normalizeAdsMetricDate(mixed $value): ?string
+    {
+        if ($value instanceof Carbon) {
+            return $value->toDateString();
+        }
+
+        $value = trim((string) $value);
+        if ($value === '') {
+            return null;
+        }
+
+        foreach (['d-m-Y', 'Y-m-d', 'd/m/Y', 'Y/m/d'] as $format) {
+            try {
+                return Carbon::createFromFormat($format, $value)->toDateString();
+            } catch (\Throwable) {
+                // Coba format API berikutnya.
+            }
+        }
+
+        try {
+            return Carbon::parse($value)->toDateString();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
