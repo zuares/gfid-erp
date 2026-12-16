@@ -806,6 +806,12 @@ if ($navShowBell) {
                                 <span class="text-muted small">({{ ucfirst($navRole ?: 'user') }})</span>
                             </a>
                             <div class="dropdown-menu dropdown-menu-end">
+                                @if (Route::has('profile.edit'))
+                                    <a class="dropdown-item" href="{{ route('profile.edit') }}">
+                                        <i class="bi bi-person-gear me-2" aria-hidden="true"></i>Profil & password
+                                    </a>
+                                    <div class="dropdown-divider"></div>
+                                @endif
                                 <form action="{{ route('logout') }}" method="POST">
                                     @csrf
                                     <button type="submit" class="dropdown-item">

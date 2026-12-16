@@ -16,6 +16,12 @@ Route::post('/admin/logout', [LoginController::class, 'logout'])
     ->middleware('auth')
     ->name('logout');
 
+Route::middleware('auth')->group(function () {
+    Route::get('/profile', [\App\Http\Controllers\ProfileController::class, 'edit'])->name('profile.edit');
+    Route::put('/profile/password', [\App\Http\Controllers\ProfileController::class, 'updatePassword'])
+        ->name('profile.password.update');
+});
+
 Route::middleware('guest')->group(function () {
     $oauthProviders = array_keys((array) config('services.oauth.providers', []));
 
