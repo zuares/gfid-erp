@@ -138,6 +138,9 @@ Route::middleware(['web', 'auth', 'access:inventory'])->group(function () {
             Route::post('/{stockOpname}/reopen', [StockOpnameController::class, 'reopen'])
                 ->middleware('role:owner')
                 ->name('reopen');
+            Route::post('/{stockOpname}/recount', [StockOpnameController::class, 'recount'])
+                ->middleware('role:owner')
+                ->name('recount');
             Route::post('/{stockOpname}/cancel', [\App\Http\Controllers\Inventory\StockOpnameController::class, 'cancel'])
                 ->name('cancel');
 

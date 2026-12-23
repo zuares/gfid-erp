@@ -128,7 +128,8 @@ it('allows only the owner to reopen a reviewed stock opname and keeps counted qu
     $this->actingAs($owner)
         ->get(route('inventory.stock_opnames.show', $opname))
         ->assertOk()
-        ->assertSee('Buka Kembali Counting');
+        ->assertSee('Buka Kembali Counting')
+        ->assertSee('Hitung Ulang dari Stok Terkini');
 
     $this->actingAs($owner)
         ->post(route('inventory.stock_opnames.reopen', $opname))

@@ -5,6 +5,7 @@ namespace App\Services\Inventory;
 use App\Models\InventoryAdjustment;
 use App\Models\InventoryAdjustmentLine;
 use App\Models\InventoryMutation;
+use App\Models\InventoryStock;
 use App\Models\Item;
 use App\Models\ItemCostSnapshot;
 use App\Models\StockOpname;
@@ -590,6 +591,93 @@ class StockOpnameService
         return $adjustment;
     }
 
+    /**
+     * Mulai ulang counting berdasarkan saldo gudang terkini.
+     *
+     * Recount diperlukan bila ada mutasi setelah snapshot awal. Snapshot baru
+     * dibuat sebelum membaca saldo agar mutasi yang masuk selama proses tetap
+     * ditangkap oleh guard finalize berikutnya.
+     */
+    public function recount(StockOpname $opname): StockOpname
+    {
+        $user = Auth::user();
+        if (! $user || (($user->role ?? null) !== 'owner')) {
+            throw new \Illuminate\Auth\Access\AuthorizationException(
+                'Hanya Owner yang boleh melakukan recount stock opname.'
+            );
+        }
+
+        return DB::transaction(function () use ($opname): StockOpname {
+            $opname = StockOpname::query()
+                ->with(['lines.item'])
+                ->whereKey($opname->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($opname->status === StockOpname::STATUS_FINALIZED || $opname->isCancelled()) {
+                throw new \RuntimeException('Stock Opname yang sudah final atau dibatalkan tidak bisa direcount.');
+            }
+
+            $snapshotAt = now();
+            $stockRows = InventoryStock::query()
+                ->where('warehouse_id', $opname->warehouse_id)
+                ->where('qty', '!=', 0)
+                ->get(['item_id', 'qty'])
+                ->keyBy('item_id');
+
+            $existingItemIds = $opname->lines->pluck('item_id')->map(fn ($id) => (int) $id)->all();
+
+            foreach ($opname->lines as $line) {
+                $line->system_qty = (float) ($stockRows->get($line->item_id)?->qty ?? 0);
+                $line->physical_qty = null;
+                $line->difference_qty = 0;
+                $line->is_counted = false;
+                $line->is_auto_zeroed = false;
+                $line->save();
+            }
+
+            $missingItemIds = $stockRows->keys()
+                ->map(fn ($id) => (int) $id)
+                ->reject(fn (int $id) => in_array($id, $existingItemIds, true))
+                ->values();
+
+            if ($missingItemIds->isNotEmpty()) {
+                $items = Item::query()
+                    ->whereIn('id', $missingItemIds->all())
+                    ->get()
+                    ->keyBy('id');
+
+                foreach ($missingItemIds as $itemId) {
+                    $item = $items->get($itemId);
+                    if (! $item) {
+                        continue;
+                    }
+
+                    $unitCost = (float) ($item->hpp ?? 0);
+
+                    StockOpnameLine::create([
+                        'stock_opname_id' => $opname->id,
+                        'item_id' => $itemId,
+                        'system_qty' => (float) $stockRows->get($itemId)->qty,
+                        'physical_qty' => null,
+                        'difference_qty' => 0,
+                        'is_counted' => false,
+                        'is_auto_zeroed' => false,
+                        'unit_cost' => $unitCost > 0 ? $unitCost : null,
+                    ]);
+                }
+            }
+
+            $opname->snapshot_at = $snapshotAt;
+            $opname->status = StockOpname::STATUS_COUNTING;
+            $opname->reviewed_by = null;
+            $opname->reviewed_at = null;
+            $opname->save();
+
+            return $opname->fresh(['warehouse', 'lines.item', 'creator']);
+        });
+    }
+
     // ==========================================================
     // OPENING HELPERS
     // ==========================================================
@@ -739,7 +827,7 @@ class StockOpnameService
         if ($hasLaterMutation) {
             throw new \RuntimeException(
                 'Ada mutasi stok setelah snapshot stock opname. '
-                .'Lakukan recount atau buat stock opname baru sebelum finalize.'
+                .'Gunakan Hitung Ulang dari Stok Terkini atau buat stock opname baru sebelum finalize.'
             );
         }
     }

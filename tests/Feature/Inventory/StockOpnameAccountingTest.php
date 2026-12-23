@@ -220,6 +220,60 @@ it('refuses to finalize when a counted item changed after the snapshot', functio
         ->and($opname->fresh()->status)->toBe(StockOpname::STATUS_REVIEWED);
 });
 
+it('recounts a reviewed stock opname from current warehouse stock', function () {
+    $warehouse = stockOpnameTestWarehouse();
+    $item = stockOpnameTestItem('TEST-ITEM-RECOUNT');
+    $newItem = stockOpnameTestItem('TEST-ITEM-RECOUNT-NEW');
+    $user = User::factory()->create(['employee_code' => 'SO-OWNER-RECOUNT', 'role' => 'owner']);
+    $oldSnapshot = now()->subMinutes(10);
+
+    InventoryStock::create([
+        'warehouse_id' => $warehouse->id,
+        'item_id' => $item->id,
+        'qty' => 12,
+    ]);
+    InventoryStock::create([
+        'warehouse_id' => $warehouse->id,
+        'item_id' => $newItem->id,
+        'qty' => 3,
+    ]);
+
+    $opname = StockOpname::create([
+        'code' => 'SO-TEST-RECOUNT',
+        'date' => $oldSnapshot->toDateString(),
+        'snapshot_at' => $oldSnapshot,
+        'warehouse_id' => $warehouse->id,
+        'type' => StockOpname::TYPE_PERIODIC,
+        'status' => StockOpname::STATUS_REVIEWED,
+        'created_by' => $user->id,
+        'reviewed_by' => $user->id,
+        'reviewed_at' => $oldSnapshot,
+    ]);
+    $line = StockOpnameLine::create([
+        'stock_opname_id' => $opname->id,
+        'item_id' => $item->id,
+        'system_qty' => 5,
+        'physical_qty' => 4,
+        'difference_qty' => -1,
+        'is_counted' => true,
+        'unit_cost' => 100,
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('inventory.stock_opnames.recount', $opname))
+        ->assertRedirect(route('inventory.stock_opnames.edit', $opname));
+
+    $freshOpname = $opname->fresh();
+    expect($freshOpname->status)->toBe(StockOpname::STATUS_COUNTING)
+        ->and($freshOpname->reviewed_by)->toBeNull()
+        ->and($freshOpname->reviewed_at)->toBeNull()
+        ->and($freshOpname->snapshot_at->greaterThan($oldSnapshot))->toBeTrue()
+        ->and((float) $line->fresh()->system_qty)->toBe(12.0)
+        ->and($line->fresh()->physical_qty)->toBeNull()
+        ->and($line->fresh()->is_counted)->toBeFalse()
+        ->and((float) $freshOpname->lines()->where('item_id', $newItem->id)->sole()->system_qty)->toBe(3.0);
+});
+
 it('rolls back finalize when the standalone accounting mapping is missing', function () {
     $warehouse = stockOpnameTestWarehouse();
     $item = stockOpnameTestItem('TEST-ITEM-MAPPING');

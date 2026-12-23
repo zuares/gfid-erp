@@ -118,6 +118,11 @@
         && method_exists($opname, 'canReopen')
         && $opname->canReopen();
 
+    $canRecount = !$isCancelled
+        && !$adjustment
+        && $isOwner
+        && $opname->status === StockOpname::STATUS_REVIEWED;
+
     $canMarkReviewed =
         !$isCancelled &&
         !$adjustment &&
@@ -444,6 +449,14 @@
                       onsubmit="return confirm('Buka kembali counting? Hasil hitung yang sudah ada tetap dipertahankan.');">
                     @csrf
                     <button type="submit" class="btn btn-sm btn-outline-primary">Buka Kembali Counting</button>
+                </form>
+            @endif
+
+            @if($canRecount)
+                <form action="{{ route('inventory.stock_opnames.recount', $opname) }}" method="POST" class="mt-1"
+                      onsubmit="return confirm('Perbarui snapshot ke saldo stok terkini? Hasil hitung fisik lama akan dihapus dan harus dihitung ulang.');">
+                    @csrf
+                    <button type="submit" class="btn btn-sm btn-outline-warning">Hitung Ulang dari Stok Terkini</button>
                 </form>
             @endif
 

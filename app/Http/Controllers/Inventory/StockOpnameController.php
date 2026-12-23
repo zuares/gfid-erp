@@ -971,6 +971,34 @@ class StockOpnameController extends Controller
             ->with('message', 'Stock Opname dibuka kembali untuk counting.');
     }
 
+    /**
+     * Recount dari saldo gudang terbaru setelah snapshot menjadi stale.
+     */
+    public function recount(StockOpname $stockOpname): RedirectResponse
+    {
+        abort_unless(
+            auth()->user()?->isOwner(),
+            403,
+            'Hanya Owner yang boleh melakukan recount stock opname.'
+        );
+
+        try {
+            $this->stockOpnameService->recount($stockOpname);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return redirect()
+                ->route('inventory.stock_opnames.show', $stockOpname)
+                ->with('status', 'error')
+                ->with('message', 'Gagal recount stock opname: '.$e->getMessage());
+        }
+
+        return redirect()
+            ->route('inventory.stock_opnames.edit', $stockOpname)
+            ->with('status', 'success')
+            ->with('message', 'Snapshot stok diperbarui. Silakan hitung ulang fisik sebelum finalize.');
+    }
+
     public function cancel(Request $request, StockOpname $stockOpname): RedirectResponse
     {
         // rules aman:
