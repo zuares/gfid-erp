@@ -753,6 +753,9 @@ body[data-theme="dark"] .sd-grid .sd-kpi { background: #1e293b; border-color: rg
                                 ->filter()
                                 ->unique()
                                 ->values();
+                            // created_at adalah waktu nomor order/resi pertama kali
+                            // dicatat; confirmed_at bisa terjadi setelahnya.
+                            $scanTime = $scan->created_at ?: $scan->confirmed_at;
                         @endphp
                         <div class="sd-order sd-order-group sd-order-card"
                              data-marketplace="{{ $orderMarketplace }}"
@@ -780,8 +783,11 @@ body[data-theme="dark"] .sd-grid .sd-kpi { background: #1e293b; border-color: rg
                                     @endif
                                     <div class="sd-muted">
                                         {{ $scanStatus === 'skip' ? 'Scan dilewati' : ($orderLinked ? 'Tautan marketplace terdeteksi' : 'Order belum tertaut') }}
-                                        @if($scan->confirmed_at)
-                                            · {{ $scan->confirmed_at->format('d M Y H:i') }}
+                                        @if($scanTime)
+                                            · Jam scan: {{ $scanTime->format('d M Y H:i:s') }}
+                                        @endif
+                                        @if($scan->confirmed_at && $scan->confirmed_at->ne($scanTime))
+                                            · Konfirmasi: {{ $scan->confirmed_at->format('d M Y H:i:s') }}
                                         @endif
                                     </div>
                                 </div>

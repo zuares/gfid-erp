@@ -531,6 +531,40 @@ class ShipmentItemFirstWorkflowTest extends TestCase
             ->assertJsonPath('message', 'Nomor order belum diisi.');
     }
 
+    public function test_shipment_detail_shows_the_order_scan_time(): void
+    {
+        [$user, $store, $item] = $this->shipmentContext();
+        $shipment = Shipment::create([
+            'code' => 'SHP-SCAN-TIME-001',
+            'shipment_type' => Shipment::TYPE_MARKETPLACE,
+            'scan_mode' => 'item_first',
+            'store_id' => $store->id,
+            'date' => now()->toDateString(),
+            'status' => 'draft',
+        ]);
+        ShipmentLine::create([
+            'shipment_id' => $shipment->id,
+            'item_id' => $item->id,
+            'qty_scanned' => 1,
+            'allocated_qty' => 1,
+        ]);
+
+        $scanTime = now()->setTime(9, 8, 7);
+        $scan = ShipmentOrderScan::create([
+            'shipment_id' => $shipment->id,
+            'order_no' => 'RESI-SCAN-TIME-001',
+            'status' => 'pending',
+            'source' => 'scanner',
+        ]);
+        $scan->created_at = $scanTime;
+        $scan->save();
+
+        $this->actingAs($user)
+            ->get(route('sales.shipments.show', $shipment))
+            ->assertOk()
+            ->assertSee('Jam scan: '.$scanTime->format('d M Y H:i:s'));
+    }
+
     public function test_order_first_rejects_item_scanned_as_order(): void
     {
         [$user, $store, $item] = $this->shipmentContext();

@@ -1111,6 +1111,7 @@
             return [
                 'id' => (int) ($scan['id'] ?? 0),
                 'code' => strtoupper((string) ($scan['code'] ?? $scan['order_no'] ?? '')),
+                'scannedAt' => $scan['scanned_at'] ?? null,
                 'label' => $scan['label'] ?? 'Pencatatan order',
                 'duplicateCount' => (int) ($scan['duplicate_count'] ?? 0),
                 'platformKey' => $scan['platform_key'] ?? null,
@@ -1870,6 +1871,9 @@
             const missingItemBadge = items.length === 0
                 ? `<span class="sr-missing-item-badge" title="Order belum memiliki item">Belum ada item</span>`
                 : '';
+            const scannedAt = order.scannedAt
+                ? ` · Jam scan: ${esc(order.scannedAt)}`
+                : '';
 
             return `
                 <div class="sr-order ${isActive ? 'active' : ''}" data-order-code="${esc(order.code)}">
@@ -1880,7 +1884,7 @@
                                 ${duplicateBadge}
                                 ${missingItemBadge}
                             </div>
-                            <div class="sr-order-info">${esc(order.label || ('{{ $shipment->shipment_type ?? 'manual' }}' === 'marketplace' ? 'Marketplace' : 'Manual'))}</div>
+                            <div class="sr-order-info">${esc(order.label || ('{{ $shipment->shipment_type ?? 'manual' }}' === 'marketplace' ? 'Marketplace' : 'Manual'))}${scannedAt}</div>
                         </div>
                         <div class="sr-order-qty">${qty}</div>
                         ${deleteOrderButton}
@@ -2355,6 +2359,7 @@
             if (!orderCode) throw new Error('Nomor order tidak tersedia. Scan ulang nomor order tersebut.');
             ensureOrder(orderCode, {
                 label: payload.order?.label || 'Pencatatan order',
+                scannedAt: payload.order?.scanned_at || null,
                 duplicateCount: payload.duplicate ? Math.max(1, Number(payload.duplicate_count || 0)) : Number(payload.duplicate_count || 0),
                 platformKey: payload.order?.platform_key || '',
                 platformLabel: payload.order?.platform_label || '',

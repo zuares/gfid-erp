@@ -1470,6 +1470,7 @@ class ShipmentController extends Controller
                     'id' => $scan->id,
                     'code' => $scan->order_no,
                     'order_no' => $scan->order_no,
+                    'scanned_at' => $scan->created_at?->format('d/m/Y H:i:s'),
                     'status' => $scan->status,
                     'label' => $payload['label'] ?? 'Pencatatan order',
                     'duplicate_count' => (int) ($payload['duplicate_count'] ?? 0),
@@ -1641,6 +1642,7 @@ class ShipmentController extends Controller
             'order' => [
                 'code' => $orderNo,
                 'order_no' => $orderNo,
+                'scanned_at' => $scan->created_at?->format('d/m/Y H:i:s'),
                 'label' => 'Pencatatan order',
                 'linked_source' => data_get($scan->raw_payload, 'linked_source'),
                 'duplicate_count' => (int) data_get($scan->raw_payload, 'duplicate_count', 0),
