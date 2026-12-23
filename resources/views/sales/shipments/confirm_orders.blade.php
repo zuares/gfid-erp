@@ -613,6 +613,21 @@ body[data-theme="dark"] .sd-order-qty-breakdown .sd-order-qty.is-over strong { c
   border-radius: 8px;
   background: #fff;
 }
+.sd-summary-item-list {
+  overflow: hidden;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+  background: #fff;
+}
+.sd-summary-item-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0,1fr) 52px;
+  gap: .75rem;
+  align-items: center;
+  padding: .48rem .7rem;
+  border-bottom: 1px solid #edf1f6;
+}
+.sd-summary-item-row:last-child { border-bottom: 0; }
 .sd-item-list-head {
   border-bottom: 1px solid #dbe3ee;
 }
@@ -849,7 +864,8 @@ body[data-theme="dark"] .sd-marketplace-sku-value {
 @media(max-width:600px){
   .sd-items-head,
   .sd-order-item,
-  .sd-item-row { grid-template-columns: 26px minmax(0,1fr) 44px; gap: .55rem; }
+  .sd-item-row,
+  .sd-summary-item-row { grid-template-columns: 26px minmax(0,1fr) 44px; gap: .55rem; }
   .sd-items-head.sd-has-actions,
   .sd-order-item.sd-has-actions,
   .sd-item-row.sd-has-actions { grid-template-columns: 26px minmax(0,1fr) 44px 28px; }
@@ -891,6 +907,26 @@ body[data-theme="dark"] .sd-marketplace-sku-value {
     $totalLines = (int) $lines->count();
     $itemTypeKey = static fn ($line): string => (string) ($line->item_id ?: ($line->item?->code ?: 'line-' . $line->id));
     $totalItemTypes = (int) $lines->map($itemTypeKey)->filter()->unique()->count();
+    $summaryItems = $lines
+        ->groupBy(function ($line): string {
+            if ((int) $line->item_id > 0) {
+                return 'item:' . (int) $line->item_id;
+            }
+
+            $code = strtoupper(trim((string) ($line->item?->code ?? '')));
+
+            return $code !== '' ? 'code:' . $code : 'line:' . (int) $line->id;
+        })
+        ->map(function ($itemLines): array {
+            $firstLine = $itemLines->first();
+
+            return [
+                'code' => $firstLine?->item?->code ?: '-',
+                'name' => $firstLine?->item?->name ?: 'Nama item belum tersedia',
+                'qty' => (int) $itemLines->sum('qty_scanned'),
+            ];
+        })
+        ->values();
     $pendingOrders = $orderScans->where('status', 'pending')->count();
     $isItemFirst = ($shipment->scan_mode ?? 'item_first') === 'item_first';
     $isDaily = (bool) ($isDaily ?? (($shipment->dispatch_mode ?? 'single') === 'daily'));
@@ -1185,6 +1221,35 @@ body[data-theme="dark"] .sd-marketplace-sku-value {
             <span class="sd-receipt-total-badge"><span>Qty</span><strong>{{ number_format($totalQty, 0, ',', '.') }}</strong></span>
             @if($canSeeCogs)
                 <span class="sd-receipt-total-badge" aria-label="COGS"><strong>Rp{{ number_format($totalCogs, 0, ',', '.') }}</strong></span>
+            @endif
+        </div>
+    </div>
+
+    <div class="sd-card" aria-labelledby="shipment-items-title">
+        <div class="sd-head">
+            <div>
+                <div class="sd-title" id="shipment-items-title">Daftar Item &amp; Qty</div>
+                <div class="sd-muted">Total qty per item dalam shipment ini.</div>
+            </div>
+            <span class="sd-pill">{{ number_format($summaryItems->count(), 0, ',', '.') }} jenis</span>
+        </div>
+        <div class="sd-body">
+            @if($summaryItems->isNotEmpty())
+                <div class="sd-summary-item-list">
+                    <div class="sd-items-head"><span>No</span><span>Item</span><span>Qty</span></div>
+                    @foreach($summaryItems as $summaryItem)
+                        <div class="sd-summary-item-row">
+                            <span class="sd-order-item-num">{{ $loop->iteration }}</span>
+                            <div>
+                                <div class="sd-item-code">{{ $summaryItem['code'] }}</div>
+                                <div class="sd-item-name">{{ $summaryItem['name'] }}</div>
+                            </div>
+                            <span class="sd-item-qty">{{ number_format($summaryItem['qty'], 0, ',', '.') }}</span>
+                        </div>
+                    @endforeach
+                </div>
+            @else
+                <div class="sd-empty">Belum ada item dalam shipment.</div>
             @endif
         </div>
     </div>
