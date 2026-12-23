@@ -987,6 +987,41 @@ class ShipmentItemFirstWorkflowTest extends TestCase
             ->assertSee('Shipment Test Store');
     }
 
+    public function test_shipment_detail_groups_item_batch_by_code_and_sums_quantity(): void
+    {
+        [$user, $store, $item] = $this->shipmentContext();
+        $item->update(['code' => 'GROUPED-ITEM-001']);
+
+        $shipment = Shipment::create([
+            'code' => 'SHP-GROUPED-ITEM-001',
+            'shipment_type' => Shipment::TYPE_MARKETPLACE,
+            'scan_mode' => 'item_first',
+            'store_id' => $store->id,
+            'date' => now()->toDateString(),
+            'status' => 'draft',
+        ]);
+
+        ShipmentLine::create([
+            'shipment_id' => $shipment->id,
+            'item_id' => $item->id,
+            'qty_scanned' => 2,
+            'allocated_qty' => 2,
+        ]);
+        ShipmentLine::create([
+            'shipment_id' => $shipment->id,
+            'item_id' => $item->id,
+            'qty_scanned' => 3,
+            'allocated_qty' => 3,
+        ]);
+
+        $response = $this->actingAs($user)
+            ->get(route('sales.shipments.show', $shipment))
+            ->assertOk();
+
+        $this->assertSame(1, substr_count($response->getContent(), 'data-item-code="GROUPED-ITEM-001"'));
+        $response->assertSee('>5 pcs</span>', false);
+    }
+
     public function test_confirmation_marks_per_order_item_and_quantity_differences_for_review(): void
     {
         [$user, $store, $scannedItem] = $this->shipmentContext();

@@ -1093,7 +1093,14 @@ class ShipmentController extends Controller
         });
 
         $totalQty = (int) $shipment->lines->sum(fn ($l) => (int) ($l->qty_scanned ?? 0));
-        $totalLines = (int) $shipment->lines->count();
+        $totalLines = (int) $shipment->lines
+            ->map(function ($line) {
+                $code = strtoupper(trim((string) ($line->item?->code ?? '')));
+
+                return $code !== '' ? $code : '__item_' . (int) $line->item_id;
+            })
+            ->unique()
+            ->count();
         $totalHpp = $canSeeNominal
         ? (float) $shipment->lines->sum(fn ($l) => (float) ($l->total_hpp ?? 0))
         : 0.0;

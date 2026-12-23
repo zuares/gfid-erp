@@ -887,8 +887,12 @@ body[data-theme="dark"] .sd-grid .sd-kpi { background: #1e293b; border-color: rg
                 <div class="sd-empty">Belum ada item.</div>
             @else
                 @php
-                    $linesGrouped = $shipment->lines
-                        ->groupBy(fn ($l) => $l->item?->category?->name ?: 'Tanpa Kategori')
+                    $itemsGrouped = $shipment->lines
+                        ->groupBy(function ($line) {
+                            $code = strtoupper(trim((string) ($line->item?->code ?? '')));
+
+                            return $code !== '' ? $code : '__item_' . (int) $line->item_id;
+                        })
                         ->sortKeys();
                 @endphp
                 <div class="sd-table-wrap">
@@ -904,40 +908,24 @@ body[data-theme="dark"] .sd-grid .sd-kpi { background: #1e293b; border-color: rg
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach($linesGrouped as $catName => $group)
+                            @foreach($itemsGrouped as $itemKey => $group)
                                 @php
-                                    $gIdx = $loop->index;
-                                    $catQty = (int) $group->sum(fn ($l) => (int)($l->qty_scanned ?? 0));
-                                    $catHpp = (float) $group->sum(fn ($l) => (float)($l->total_hpp ?? 0));
-                                    $catSku = $group->count();
+                                    $firstLine = $group->first();
+                                    $itemCode = trim((string) ($firstLine->item?->code ?? ''));
+                                    $itemQty = (int) $group->sum(fn ($l) => (int) ($l->qty_scanned ?? 0));
+                                    $itemHpp = (float) $group->sum(fn ($l) => (float) ($l->total_hpp ?? 0));
                                 @endphp
-                                <tr class="sd-group" data-group="{{ $gIdx }}" aria-expanded="false">
+                                <tr data-item-code="{{ $itemCode !== '' ? $itemCode : '-' }}">
                                     <td>
-                                        <span class="sd-caret">▶</span>
-                                        <span class="sd-group-cat">{{ $catName }}</span>
-                                        <span class="sd-group-count">{{ $catSku }} SKU</span>
+                                        <div class="sd-code-cell">{{ $itemCode !== '' ? $itemCode : '-' }}</div>
+                                        <div class="sd-name">{{ $firstLine->item?->name ?? '-' }}</div>
                                     </td>
-                                    <td class="sd-r"><span class="sd-badge">{{ number_format($catQty,0,',','.') }} pcs</span></td>
+                                    <td class="sd-r"><span class="sd-badge">{{ number_format($itemQty, 0, ',', '.') }} pcs</span></td>
                                     @if($canSeeNominal)
-                                        <td class="sd-r sd-hide-mobile"></td>
-                                        <td class="sd-r sd-hide-mobile">{{ number_format($catHpp,0,',','.') }}</td>
+                                        <td class="sd-r sd-hide-mobile">{{ number_format((float) ($firstLine->unit_hpp ?? 0), 0, ',', '.') }}</td>
+                                        <td class="sd-r sd-hide-mobile">{{ number_format($itemHpp, 0, ',', '.') }}</td>
                                     @endif
                                 </tr>
-                                @foreach($group as $line)
-                                    <tr class="sd-item-row sd-collapsed" data-group-row="{{ $gIdx }}">
-                                        <td>
-                                            <div class="sd-code-cell">{{ $line->item?->code ?? '-' }}</div>
-                                            <div class="sd-name">{{ $line->item?->name ?? '-' }}</div>
-                                        </td>
-                                        <td class="sd-r">
-                                            <span class="sd-badge">{{ number_format((int)($line->qty_scanned ?? 0),0,',','.') }} pcs</span>
-                                        </td>
-                                        @if($canSeeNominal)
-                                            <td class="sd-r sd-hide-mobile">{{ number_format((float)($line->unit_hpp ?? 0),0,',','.') }}</td>
-                                            <td class="sd-r sd-hide-mobile">{{ number_format((float)($line->total_hpp ?? 0),0,',','.') }}</td>
-                                        @endif
-                                    </tr>
-                                @endforeach
                             @endforeach
                             <tr class="sd-total">
                                 <td class="sd-r">Total</td>
@@ -1042,20 +1030,6 @@ body[data-theme="dark"] .sd-grid .sd-kpi { background: #1e293b; border-color: rg
     });
     if (orderSearch) orderSearch.addEventListener('input', applyOrderFilters);
 
-    /* ── accordion Item Batch per kategori (default tertutup) ── */
-    var batchTable = document.getElementById('sdBatchTable');
-    if (batchTable) {
-        batchTable.querySelectorAll('.sd-group').forEach(function (header) {
-            header.addEventListener('click', function () {
-                var idx = header.dataset.group;
-                var open = header.classList.toggle('is-open');
-                header.setAttribute('aria-expanded', open ? 'true' : 'false');
-                batchTable.querySelectorAll('.sd-item-row[data-group-row="' + idx + '"]').forEach(function (row) {
-                    row.classList.toggle('sd-collapsed', !open);
-                });
-            });
-        });
-    }
 })();
 </script>
 @endsection
