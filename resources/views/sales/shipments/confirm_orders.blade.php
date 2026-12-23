@@ -628,6 +628,23 @@ body[data-theme="dark"] .sd-order-qty-breakdown .sd-order-qty.is-over strong { c
   border-bottom: 1px solid #edf1f6;
 }
 .sd-summary-item-row:last-child { border-bottom: 0; }
+.sd-summary-card > .sd-head {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.sd-summary-card > .sd-head::-webkit-details-marker { display: none; }
+.sd-summary-card > .sd-head::after {
+  content: '\F282';
+  margin-left: .5rem;
+  color: #64748b;
+  font-family: 'bootstrap-icons';
+  font-size: .78rem;
+  transition: transform .15s ease;
+}
+.sd-summary-card[open] > .sd-head::after { transform: rotate(180deg); }
+.sd-summary-head-copy { display: grid; gap: .12rem; min-width: 0; }
+.sd-summary-head-side { display: inline-flex; align-items: center; gap: .35rem; }
 .sd-item-list-head {
   border-bottom: 1px solid #dbe3ee;
 }
@@ -1225,14 +1242,16 @@ body[data-theme="dark"] .sd-marketplace-sku-value {
         </div>
     </div>
 
-    <div class="sd-card" aria-labelledby="shipment-items-title">
-        <div class="sd-head">
-            <div>
-                <div class="sd-title" id="shipment-items-title">Daftar Item &amp; Qty</div>
-                <div class="sd-muted">Total qty per item dalam shipment ini.</div>
-            </div>
-            <span class="sd-pill">{{ number_format($summaryItems->count(), 0, ',', '.') }} jenis</span>
-        </div>
+    <details class="sd-card sd-summary-card" aria-labelledby="shipment-items-title">
+        <summary class="sd-head">
+            <span class="sd-summary-head-copy">
+                <span class="sd-title" id="shipment-items-title">Daftar Item &amp; Qty</span>
+                <span class="sd-muted">Total qty per item dalam shipment ini.</span>
+            </span>
+            <span class="sd-summary-head-side">
+                <span class="sd-pill">{{ number_format($summaryItems->count(), 0, ',', '.') }} jenis</span>
+            </span>
+        </summary>
         <div class="sd-body">
             @if($summaryItems->isNotEmpty())
                 <div class="sd-summary-item-list">
@@ -1252,7 +1271,7 @@ body[data-theme="dark"] .sd-marketplace-sku-value {
                 <div class="sd-empty">Belum ada item dalam shipment.</div>
             @endif
         </div>
-    </div>
+    </details>
 
     @if($shipment->shipment_type === 'marketplace')
         <div class="sd-info-banner" role="status">
