@@ -97,6 +97,22 @@ class MarketplaceAnalyticsController extends Controller
         return $this->json(Cache::remember($key, now()->addSeconds(60), fn () => $report->month($year, $month, $filters)));
     }
 
+    public function annualMonthDetail(Request $request, MarketplaceAnnualReportService $report): JsonResponse
+    {
+        $filters = $this->validateAnalyticsScope($request->validate([
+            'year' => ['required', 'integer', 'min:2000', 'max:'.now()->year],
+            'month' => ['required', 'integer', 'between:1,12'],
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'platform' => ['nullable', 'in:shopee,tiktok'],
+        ]));
+        $year = (int) $filters['year'];
+        $month = (int) $filters['month'];
+        unset($filters['year'], $filters['month']);
+        $key = 'marketplace:analytics:annual-month-detail:v1:'.sha1(json_encode([$year, $month, $filters], JSON_THROW_ON_ERROR));
+
+        return $this->json(Cache::remember($key, now()->addSeconds(60), fn () => $report->monthDetail($year, $month, $filters)));
+    }
+
     public function annualExport(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
     {
         $data = $request->validate([

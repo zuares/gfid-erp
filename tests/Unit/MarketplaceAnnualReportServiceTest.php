@@ -95,4 +95,33 @@ class MarketplaceAnnualReportServiceTest extends TestCase
         $this->assertSame('future', $result['status']);
         $this->assertNull($result['current']);
     }
+
+    public function test_inline_detail_loads_only_the_selected_month_and_keeps_ledger_values(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-24');
+        $analytics = $this->createMock(MarketplaceAnalyticsSummaryService::class);
+        $analytics->expects($this->once())->method('reportSnapshot')
+            ->with(['platform' => 'shopee', 'date_from' => '2026-12-01', 'date_to' => '2026-12-24'])
+            ->willReturn([
+                'gmv' => 100, 'net_profit_after_ads' => 20, 'margin_after_ads' => 20,
+                'ads_data_quality' => ['is_complete' => true, 'extra' => 'unused'],
+                'profit_ledger' => ['cogs' => 40, 'profit_before_ads' => 30, 'ad_cost' => 10, 'is_incomplete' => false, 'extra' => 1],
+            ]);
+        $report = new MarketplaceAnnualReportService($analytics);
+        $result = $report->monthDetail(2026, 12, ['platform' => 'shopee']);
+        $this->assertSame('partial', $result['status']);
+        $this->assertSame(20, $result['current']['net_profit_after_ads']);
+        $this->assertTrue($result['current']['ads_data_quality']['is_complete']);
+        $this->assertArrayNotHasKey('extra', $result['current']['profit_ledger']);
+    }
+
+    public function test_inline_future_month_does_not_query_analytics(): void
+    {
+        CarbonImmutable::setTestNow('2026-02-10');
+        $analytics = $this->createMock(MarketplaceAnalyticsSummaryService::class);
+        $analytics->expects($this->never())->method('reportSnapshot');
+        $result = (new MarketplaceAnnualReportService($analytics))->monthDetail(2026, 3, []);
+        $this->assertSame('future', $result['status']);
+        $this->assertNull($result['current']);
+    }
 }

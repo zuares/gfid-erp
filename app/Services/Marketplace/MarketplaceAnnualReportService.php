@@ -117,6 +117,38 @@ final class MarketplaceAnnualReportService
         ];
     }
 
+    /** Load only the selected month's ledger for the inline report. */
+    public function monthDetail(int $year, int $month, array $scope): array
+    {
+        $start = CarbonImmutable::create($year, $month, 1)->startOfDay();
+        $today = CarbonImmutable::today();
+        if ($start->greaterThan($today)) {
+            return ['month' => $month, 'status' => 'future', 'current' => null];
+        }
+
+        $partial = $start->isSameMonth($today);
+        $end = $partial ? $today : $start->endOfMonth();
+        $snapshot = $this->analytics->reportSnapshot(array_merge($scope, [
+            'date_from' => $start->toDateString(),
+            'date_to' => $end->toDateString(),
+        ]));
+        $current = array_intersect_key($snapshot, array_flip([
+            'gmv', 'placed_order_count', 'order_total', 'marketplace_fees_actual',
+            'affiliate_fees_actual', 'hpp_total', 'gross_profit', 'margin_before_ads',
+            'ad_cost', 'net_profit_after_ads', 'margin_after_ads',
+        ]));
+        $current['ads_data_quality'] = ['is_complete' => (bool) ($snapshot['ads_data_quality']['is_complete'] ?? false)];
+        $current['profit_ledger'] = array_intersect_key($snapshot['profit_ledger'] ?? [], array_flip([
+            'cogs', 'profit_before_ads', 'ad_cost', 'is_incomplete',
+        ]));
+
+        return [
+            'month' => $month,
+            'status' => $partial ? 'partial' : 'complete',
+            'current' => $current,
+        ];
+    }
+
     private function metrics(array $snapshot): array
     {
         return [

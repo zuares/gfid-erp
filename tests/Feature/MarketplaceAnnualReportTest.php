@@ -48,6 +48,9 @@ class MarketplaceAnnualReportTest extends TestCase
         $this->assertEquals($snapshot['hpp_total'], $financial['cogs']);
         $this->assertEquals($snapshot['gross_profit'], $financial['gross_profit']);
         $this->assertEquals($snapshot['net_profit_after_ads'], $financial['profit']);
+        $detail = $report->monthDetail(2024, 2, ['store_id' => $store->id]);
+        $this->assertEquals($snapshot['hpp_total'], $detail['current']['hpp_total']);
+        $this->assertEquals($snapshot['margin_after_ads'], $detail['current']['margin_after_ads']);
     }
 
     public function test_annual_page_and_month_validation(): void
@@ -57,6 +60,8 @@ class MarketplaceAnnualReportTest extends TestCase
             ->assertOk()->assertViewIs('marketplace.analytics_annual')
             ->assertSee('Rincian bulanan')->assertSee('Export Excel');
         $this->actingAs($user)->getJson('/api/marketplace/analytics-annual-month?year=1999&month=13')
+            ->assertUnprocessable()->assertJsonValidationErrors(['year', 'month']);
+        $this->actingAs($user)->getJson('/api/marketplace/analytics-annual-month-detail?year=1999&month=13')
             ->assertUnprocessable()->assertJsonValidationErrors(['year', 'month']);
     }
 
