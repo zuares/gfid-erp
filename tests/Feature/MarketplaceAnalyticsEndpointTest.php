@@ -9,6 +9,7 @@ use App\Models\MarketplaceBooking;
 use App\Models\MarketplaceOrder;
 use App\Models\MarketplaceOrderItem;
 use App\Models\MarketplaceOrderSettlement;
+use App\Models\MarketplaceTikTokFinancialTransaction;
 use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -256,12 +257,14 @@ class MarketplaceAnalyticsEndpointTest extends TestCase
             'active' => true,
         ]);
         MarketplaceOrderItem::create([
+            'marketplace_order_id' => $order->id,
             'order_id' => $order->id,
             'internal_item_id' => $item->id,
             'item_name_snapshot' => $item->name,
             'qty' => 2,
             'line_net_amount' => 150000,
             'hpp_snapshot' => 40000,
+            'data_status' => 'valid',
         ]);
         MarketplaceOrderSettlement::create([
             'store_id' => $store->id,
@@ -271,6 +274,17 @@ class MarketplaceAnalyticsEndpointTest extends TestCase
             'data_status' => 'complete',
             'final_income' => 150000,
             'raw_json' => ['source' => 'tiktok_finance_202501_order_statement_transactions'],
+        ]);
+        MarketplaceTikTokFinancialTransaction::create([
+            'store_id' => $store->id,
+            'external_transaction_id' => 'TT-FEE-KPI-ADS-1',
+            'source' => 'statement_transactions',
+            'transaction_type' => 'GMV_PAYMENT_FOR_TIKTOK_ADS',
+            'amount' => 111000,
+            'currency' => 'IDR',
+            'money_flow' => 'MONEY_OUT',
+            'transaction_created_at' => '2026-09-21 12:00:00',
+            'source_payload' => [],
         ]);
 
         $this->actingAs($user)
@@ -292,7 +306,18 @@ class MarketplaceAnalyticsEndpointTest extends TestCase
             ->assertJsonPath('data.0.bep_acos', 46.67)
             ->assertJsonPath('data.0.bep_roas', 2.14)
             ->assertJsonPath('data.0.target_ad_budget', 47500)
-            ->assertJsonPath('data.0.target_roas', 3.16);
+            ->assertJsonPath('data.0.target_roas', 3.16)
+            ->assertJsonPath('fee_kpis.net_sales', 150000)
+            ->assertJsonPath('fee_kpis.payout', 150000)
+            ->assertJsonPath('fee_kpis.hpp', 80000)
+            ->assertJsonPath('fee_kpis.ad_cost', 111000)
+            ->assertJsonPath('fee_kpis.actual_roas', 1.35)
+            ->assertJsonPath('fee_kpis.actual_acos', 74)
+            ->assertJsonPath('fee_kpis.target_roas', 3.16)
+            ->assertJsonPath('fee_kpis.break_even_roas', 2.14)
+            ->assertJsonPath('fee_kpis.net_profit_after_ads', -41000)
+            ->assertJsonPath('fee_kpis.margin_after_ads', -27.33)
+            ->assertJsonPath('fee_kpis.is_blended_roas', true);
     }
 
     public function test_cash_orders_shipped_tab_includes_ready_to_ship_and_processed_orders(): void

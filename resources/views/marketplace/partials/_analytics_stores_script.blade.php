@@ -102,6 +102,7 @@
         const netProfit = Number(current.net_profit_after_ads ?? current.estimated_net_profit ?? current.estimated_profit ?? 0);
         const previousNetProfit = Number(previous.net_profit_after_ads ?? previous.estimated_net_profit ?? previous.estimated_profit ?? 0);
         const margin = Number(current.margin_after_ads ?? current.estimated_profit_margin ?? 0);
+        const hasMarginBase = Number(current.profit_ledger?.net_sales ?? current.net_order_revenue ?? 0) > 0;
         const previousMargin = Number(previous.margin_after_ads ?? previous.estimated_profit_margin ?? 0);
         const revenueBasis = Number(current.net_order_revenue ?? current.gross_order_revenue ?? current.gmv ?? 0);
         const compareLabel = $('anCompare')?.selectedOptions?.[0]?.textContent?.trim() || 'Periode sebelumnya';
@@ -123,7 +124,9 @@
         const profitChange = comparison(netProfit, previousNetProfit, money);
         const marginChange = comparison(margin, previousMargin, value => `${Number(value || 0).toFixed(1)}%`);
         const audit = current.net_profit_after_ads_audit || {};
-        const auditStatus = audit.status === 'matched' ? 'Rekonsiliasi sesuai' : 'Perlu review';
+        const auditStatus = current.profit_ledger?.is_incomplete
+            ? 'Estimasi perlu pemeriksaan COGS / retur'
+            : (audit.status === 'matched' ? 'Rekonsiliasi sesuai' : 'Perlu review');
         const auditStatusClass = audit.status === 'matched' ? 'is-matched' : 'is-review';
         const adSourceLabels = {
             none: 'Tidak ada biaya iklan',
@@ -165,12 +168,13 @@
 
         target.innerHTML = [
             comparisonKpi({ label: 'Net profit after ads', value: money(netProfit), description: `Estimated payout − HPP − ads · basis ${money(revenueBasis)} net sales`, icon: 'bi-piggy-bank', change: profitChange, extraClass: profitClass }),
-            comparisonKpi({ label: 'Margin after ads', value: `${margin.toFixed(1)}%`, description: 'Net profit after ads ÷ net sales', icon: 'bi-percent', change: marginChange, extraClass: 'an-fee-profit-margin' }),
+            comparisonKpi({ label: 'Margin after ads', value: hasMarginBase ? `${margin.toFixed(1)}%` : '—', description: 'Net profit after ads ÷ net sales', icon: 'bi-percent', change: marginChange, extraClass: 'an-fee-profit-margin' }),
             `<details class="an-fee-profit-audit" open>
                 <summary><span><i class="bi bi-shield-check" aria-hidden="true"></i> Audit perhitungan</span><span class="an-fee-profit-audit-status ${auditStatusClass}">${esc(auditStatus)}</span></summary>
                 <div class="an-fee-profit-audit-grid">${auditRows}</div>
                 <div class="an-fee-profit-audit-foot">
                     <span>Formula: estimated payout − HPP total − total ads</span>
+                    ${current.profit_ledger?.is_incomplete ? `<span>Periksa HPP dan kondisi retur. COGS retur yang belum terverifikasi tetap dibebankan. HPP tidak lengkap: ${esc(current.profit_ledger.missing_cogs_count)} order.</span>` : ''}
                     <span>Basis margin: ${esc(auditMoney(audit.margin_base ?? revenueBasis))} net sales · Ads: ${esc(adSourceLabels[audit.ad_cost_source] || audit.ad_cost_source || 'Tidak diketahui')}</span>
                 </div>
             </details>`,
@@ -595,9 +599,25 @@
             : [{ key: 'flat', label: '', rows }];
         const table = groups.length ? groups.map(group => `<section class="an-cash-group">${renderTable(group.rows, isAll ? group.label : '')}</section>`).join('') : stateMarkup('empty', 'Belum ada order', 'Tidak ada order pada periode ini.');
         sellerFeeDetailCache = new Map();
+        const feeKpis = payload.fee_kpis || {};
+        const ratioDisplay = value => value === null || value === undefined ? '—' : `${n(value).toFixed(2)}x`;
+        const percentDisplay = value => value === null || value === undefined ? '—' : `${n(value).toFixed(1)}%`;
+        const feeKpiSection = `<section class="an-fee-order-kpi-section" aria-label="KPI performa iklan dan profit per order">
+            <div class="an-fee-order-kpi-head"><div><span class="an-fee-analysis-kicker">Decision KPIs</span><strong>KPI iklan &amp; profit</strong><small>ROAS aktual adalah blended pada scope filter: Net Sales ÷ total ads, bukan atribusi per order.</small></div><span class="an-fee-order-kpi-scope">${esc(feeKpis.scope_label || modeLabel)}</span></div>
+            <div class="an-fee-order-kpi-grid">
+                ${cashStat('Net Sales', money(feeKpis.net_sales), 'Basis revenue aktif', 'accent')}
+                ${cashStat('Payout', money(feeKpis.payout), 'Dana cair pada scope aktif', 'settled')}
+                ${cashStat('Ads Spend', money(feeKpis.ad_cost), feeKpis.ad_cost > 0 ? 'Total biaya iklan termasuk PPN' : 'Belum ada biaya iklan', 'fee')}
+                ${cashStat('ROAS Aktual', ratioDisplay(feeKpis.actual_roas), feeKpis.actual_roas === null || feeKpis.actual_roas === undefined ? 'Belum ada ads spend' : 'Blended Net Sales ÷ Ads Spend', 'primary')}
+                ${cashStat('ROAS Target', ratioDisplay(feeKpis.target_roas), `Target margin ${percentDisplay(feeKpis.target_net_margin)}`, 'accent')}
+                ${cashStat('BEP ROAS', ratioDisplay(feeKpis.break_even_roas), 'Batas impas; di bawah ini rugi', 'neutral')}
+                ${cashStat('Net Profit after Ads', feeKpis.is_profit_available ? signedMoney(feeKpis.net_profit_after_ads) : '—', feeKpis.is_profit_available ? `${percentDisplay(feeKpis.margin_after_ads)} margin setelah ads` : 'Perlu payout cair dan HPP lengkap', feeKpis.is_profit_available && feeKpis.net_profit_after_ads >= 0 ? 'settled' : 'fee')}
+                ${cashStat('Margin after Ads', percentDisplay(feeKpis.margin_after_ads), `Target margin ${percentDisplay(feeKpis.target_net_margin)}`, feeKpis.margin_after_ads !== null && feeKpis.margin_after_ads >= 0 ? 'accent' : 'fee')}
+            </div>
+        </section>`;
         const feeProfitGuardrail = `<div class="an-fee-profit-guardrail" role="note"><div><strong>Target margin bersih 15%</strong><small>Margin minimum setelah marketplace cost dan iklan.</small></div><div><strong>Target ROAS</strong><small>ROAS minimum agar target margin 15% tercapai; BEP tetap menunjukkan batas impas.</small></div></div>`;
         const feeOrderTable = rows.length
-            ? `${feeProfitGuardrail}<div class="an-table-wrap"><table class="an-table an-fee-analysis-table an-fee-order-table" aria-label="Beban Seller berdasarkan order"><thead><tr><th>Order &amp; Toko</th><th>Kode Kategori Internal</th><th>Qty Item</th><th>Net Sales</th><th>Dana cair</th><th>COGS</th><th>Gross Profit</th><th>Margin Before Ads</th><th>Target Margin</th><th>Target ROAS</th><th>BEP ACOS</th><th>BEP ROAS</th><th>Beban Seller</th><th>Affiliate / AMS</th><th>Refund / reversal</th><th>Selisih ongkir</th></tr></thead><tbody>${rows.map((row, rowIndex) => {
+            ? `${feeKpiSection}${feeProfitGuardrail}<div class="an-table-wrap"><table class="an-table an-fee-analysis-table an-fee-order-table" aria-label="Beban Seller berdasarkan order"><thead><tr><th>Order &amp; Toko</th><th>Kode Kategori Internal</th><th>Qty Item</th><th>Net Sales</th><th>Dana cair</th><th>COGS</th><th>Gross Profit</th><th>Margin Before Ads</th><th>Target Margin</th><th>Target ROAS</th><th>BEP ACOS</th><th>BEP ROAS</th><th>Beban Seller</th><th>Affiliate / AMS</th><th>Refund / reversal</th><th>Selisih ongkir</th></tr></thead><tbody>${rows.map((row, rowIndex) => {
                 const breakdown = Array.isArray(row.fee_breakdown) ? row.fee_breakdown : [];
                 const affiliateFee = breakdown.filter(item => item.code === 'affiliate_fee' || item.category === 'affiliate').reduce((sum, item) => sum + n(item.amount), 0);
                 const shippingCostFee = breakdown.filter(item => item.code === 'shipping_cost').reduce((sum, item) => sum + n(item.amount), 0);
@@ -618,14 +638,14 @@
                 const cashPayout = n(row.cash_payout);
                 const cogs = n(row.cogs);
                 const grossProfit = Number.isFinite(Number(row.gross_profit)) ? n(row.gross_profit) : cashPayout - cogs;
-                const marginBeforeAdsValue = Number.isFinite(Number(row.margin_before_ads)) ? n(row.margin_before_ads) : (cashPayout > 0 ? (grossProfit / cashPayout) * 100 : null);
+                const marginBeforeAdsValue = row.margin_before_ads == null ? null : n(row.margin_before_ads);
                 const targetNetMarginValue = Number.isFinite(Number(row.target_net_margin)) ? n(row.target_net_margin) : 15;
-                const targetNetMarginAmount = cashPayout > 0 ? cashPayout * (targetNetMarginValue / 100) : 0;
+                const targetNetMarginAmount = netSales > 0 ? netSales * (targetNetMarginValue / 100) : 0;
                 const breakEvenAdBudget = Number.isFinite(Number(row.bep_ad_budget)) ? n(row.bep_ad_budget) : Math.max(0, grossProfit);
-                const bepAcosValue = Number.isFinite(Number(row.bep_acos)) ? n(row.bep_acos) : (cashPayout > 0 ? (breakEvenAdBudget / cashPayout) * 100 : null);
-                const bepRoasValue = Number.isFinite(Number(row.bep_roas)) ? n(row.bep_roas) : (breakEvenAdBudget > 0 ? cashPayout / breakEvenAdBudget : null);
+                const bepAcosValue = Number.isFinite(Number(row.bep_acos)) ? n(row.bep_acos) : (netSales > 0 ? (breakEvenAdBudget / netSales) * 100 : null);
+                const bepRoasValue = Number.isFinite(Number(row.bep_roas)) ? n(row.bep_roas) : (breakEvenAdBudget > 0 ? netSales / breakEvenAdBudget : null);
                 const targetAdBudget = Number.isFinite(Number(row.target_ad_budget)) ? n(row.target_ad_budget) : Math.max(0, grossProfit - targetNetMarginAmount);
-                const targetRoasValue = Number.isFinite(Number(row.target_roas)) ? n(row.target_roas) : (targetAdBudget > 0 ? cashPayout / targetAdBudget : null);
+                const targetRoasValue = Number.isFinite(Number(row.target_roas)) ? n(row.target_roas) : (targetAdBudget > 0 ? netSales / targetAdBudget : null);
                 const internalCategory = String(row.internal_category || (Array.isArray(row.internal_categories) ? row.internal_categories.join(', ') : '') || 'Belum termapping');
                 const internalItemQty = Number(row.internal_item_qty || 0);
                 const refundAmount = n(row.refund);
@@ -648,13 +668,13 @@
         ].filter(Boolean).join('') || (isRefundRow ? '<span>—</span><small class="an-fee-order-percent">Refund belum tersedia</small>' : '—');
                 const sellerNote = logisticsFee > 0 ? `${sellerPercent} · Ongkir · Detail` : `${sellerPercent} · Buka rincian`;
         const grossProfitDisplay = cashPayout !== 0 || cogs > 0 ? signedMoney(grossProfit) : '—';
-        const marginBeforeAdsDisplay = marginBeforeAdsValue !== null && cashPayout > 0 ? `${marginBeforeAdsValue.toFixed(1)}%` : '—';
-        const bepAcosDisplay = bepAcosValue !== null && cashPayout > 0 ? `${bepAcosValue.toFixed(1)}%` : '—';
+        const marginBeforeAdsDisplay = marginBeforeAdsValue !== null && netSales > 0 ? `${marginBeforeAdsValue.toFixed(1)}%` : '—';
+        const bepAcosDisplay = bepAcosValue !== null && netSales > 0 ? `${bepAcosValue.toFixed(1)}%` : '—';
         const bepRoasDisplay = bepRoasValue !== null && bepRoasValue > 0 ? `${bepRoasValue.toFixed(2)}x` : '—';
         const targetRoasDisplay = targetRoasValue !== null && targetRoasValue > 0 ? `${targetRoasValue.toFixed(2)}x` : '—';
-        return `<tr class="${isRefundRow ? 'an-fee-refund-row' : ''}"><td data-label="Order &amp; Toko"><strong class="an-cash-order">${esc(row.channel_order_id)}</strong><span class="an-cash-meta">${esc(row.store_name || 'Tanpa toko')} · Order: ${esc(dateShort(row.ordered_at))}</span><span class="an-cash-meta">Cair: ${esc(row.settlement_time ? dateShort(row.settlement_time) : 'Belum cair')}</span>${refundBadge}</td><td data-label="Kode Kategori Internal"><span class="an-fee-type-name">${esc(internalCategory)}</span></td><td data-label="Qty Item" class="an-fee-analysis-amount">${internalItemQty > 0 ? internalItemQty.toLocaleString('id-ID') : '—'}</td><td data-label="Net Sales" class="an-fee-analysis-amount">${money(netSales)}</td><td data-label="Dana cair" class="an-fee-analysis-amount an-fee-payout-amount">${cashPayout !== 0 ? signedMoney(cashPayout) : '—'}</td><td data-label="COGS" class="an-fee-analysis-amount"><span>${cogs > 0 ? money(cogs) : '—'}</span><small class="an-fee-order-percent">HPP item × qty</small></td><td data-label="Gross Profit" class="an-fee-analysis-amount"><span>${grossProfitDisplay}</span><small class="an-fee-order-percent">Dana cair − COGS</small></td><td data-label="Margin Before Ads" class="an-fee-analysis-amount"><span>${marginBeforeAdsDisplay}</span><small class="an-fee-order-percent">Gross profit / dana cair</small></td><td data-label="Target Margin" class="an-fee-analysis-amount"><span>${targetNetMarginValue.toFixed(1)}%</span><small class="an-fee-order-percent">Minimum bersih</small></td><td data-label="Target ROAS" class="an-fee-analysis-amount"><span>${targetRoasDisplay}</span><small class="an-fee-order-percent">Agar margin 15% tercapai</small></td><td data-label="BEP ACOS" class="an-fee-analysis-amount"><span>${bepAcosDisplay}</span><small class="an-fee-order-percent">Batas iklan / dana cair</small></td><td data-label="BEP ROAS" class="an-fee-analysis-amount"><span>${bepRoasDisplay}</span><small class="an-fee-order-percent">Impas / laba 0%</small></td><td data-label="Beban Seller" class="an-fee-analysis-amount"><button class="an-fee-seller-detail-trigger" type="button" data-open-seller-fee="${sellerDetailKey}" aria-controls="sellerFeeModal" aria-label="Lihat rincian beban Seller untuk order ${esc(row.channel_order_id)}"><span>${money(sellerAmount)}</span><small class="an-fee-order-percent">${sellerNote}</small></button></td><td data-label="Affiliate / AMS" class="an-fee-analysis-amount an-fee-affiliate-amount"><span>${money(affiliateFee)}</span><small class="an-fee-order-percent">${affiliatePercent}</small></td><td data-label="Refund / reversal" class="an-fee-analysis-amount an-fee-refund-amount">${refundDisplay}</td><td data-label="Selisih ongkir" class="an-fee-analysis-amount an-fee-logistics-amount"><span>${logisticsFee > 0 ? money(logisticsFee) : '—'}</span><small class="an-fee-order-percent">${logisticsNote}</small></td></tr>`;
+        return `<tr class="${isRefundRow ? 'an-fee-refund-row' : ''}"><td data-label="Order &amp; Toko"><strong class="an-cash-order">${esc(row.channel_order_id)}</strong><span class="an-cash-meta">${esc(row.store_name || 'Tanpa toko')} · Order: ${esc(dateShort(row.ordered_at))}</span><span class="an-cash-meta">Cair: ${esc(row.settlement_time ? dateShort(row.settlement_time) : 'Belum cair')}</span>${refundBadge}</td><td data-label="Kode Kategori Internal"><span class="an-fee-type-name">${esc(internalCategory)}</span></td><td data-label="Qty Item" class="an-fee-analysis-amount">${internalItemQty > 0 ? internalItemQty.toLocaleString('id-ID') : '—'}</td><td data-label="Net Sales" class="an-fee-analysis-amount">${money(netSales)}</td><td data-label="Dana cair" class="an-fee-analysis-amount an-fee-payout-amount">${cashPayout !== 0 ? signedMoney(cashPayout) : '—'}</td><td data-label="COGS" class="an-fee-analysis-amount"><span>${cogs > 0 ? money(cogs) : '—'}</span><small class="an-fee-order-percent">HPP item × qty</small></td><td data-label="Gross Profit" class="an-fee-analysis-amount"><span>${grossProfitDisplay}</span><small class="an-fee-order-percent">Dana cair − COGS</small></td><td data-label="Margin Before Ads" class="an-fee-analysis-amount"><span>${marginBeforeAdsDisplay}</span><small class="an-fee-order-percent">Gross profit / net sales</small></td><td data-label="Target Margin" class="an-fee-analysis-amount"><span>${targetNetMarginValue.toFixed(1)}%</span><small class="an-fee-order-percent">Minimum bersih</small></td><td data-label="Target ROAS" class="an-fee-analysis-amount"><span>${targetRoasDisplay}</span><small class="an-fee-order-percent">Agar margin 15% tercapai</small></td><td data-label="BEP ACOS" class="an-fee-analysis-amount"><span>${bepAcosDisplay}</span><small class="an-fee-order-percent">Batas iklan / net sales</small></td><td data-label="BEP ROAS" class="an-fee-analysis-amount"><span>${bepRoasDisplay}</span><small class="an-fee-order-percent">Impas / laba 0%</small></td><td data-label="Beban Seller" class="an-fee-analysis-amount"><button class="an-fee-seller-detail-trigger" type="button" data-open-seller-fee="${sellerDetailKey}" aria-controls="sellerFeeModal" aria-label="Lihat rincian beban Seller untuk order ${esc(row.channel_order_id)}"><span>${money(sellerAmount)}</span><small class="an-fee-order-percent">${sellerNote}</small></button></td><td data-label="Affiliate / AMS" class="an-fee-analysis-amount an-fee-affiliate-amount"><span>${money(affiliateFee)}</span><small class="an-fee-order-percent">${affiliatePercent}</small></td><td data-label="Refund / reversal" class="an-fee-analysis-amount an-fee-refund-amount">${refundDisplay}</td><td data-label="Selisih ongkir" class="an-fee-analysis-amount an-fee-logistics-amount"><span>${logisticsFee > 0 ? money(logisticsFee) : '—'}</span><small class="an-fee-order-percent">${logisticsNote}</small></td></tr>`;
             }).join('')}</tbody></table></div>`
-            : stateMarkup('empty', 'Belum ada order', 'Tidak ada order pada periode ini.');
+            : `${feeKpiSection}${stateMarkup('empty', 'Belum ada order', 'Tidak ada order pada periode ini.')}`;
         const body = isFeeFocus
             ? feeOrderTable
             : table;

@@ -229,7 +229,7 @@
         return (rows || []).map(row => ({
             date: row.date,
             rev: n(row.gmv || row.gross_sales),
-            prof: n(row.operating_profit),
+            prof: n(row.estimated_profit ?? row.operating_profit),
         }));
     }
     function loadChartLibrary() {

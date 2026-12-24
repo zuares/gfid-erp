@@ -41,7 +41,7 @@ class MarketplaceAnalyticsController extends Controller
     {
         $filters = $this->summaryFilters($request);
         $cacheKey = $this->cacheKey('summary', $filters);
-        $payload = Cache::remember($cacheKey, now()->addSeconds(45), fn (): array => $analytics->summary($filters));
+        $payload = Cache::remember($cacheKey, now()->addSeconds(25), fn (): array => $analytics->summary($filters));
 
         return $this->json($payload);
     }
@@ -50,7 +50,7 @@ class MarketplaceAnalyticsController extends Controller
     {
         $filters = $this->summaryFilters($request);
         $cacheKey = $this->cacheKey('kpis', $filters);
-        $payload = Cache::remember($cacheKey, now()->addSeconds(45), fn (): array => $analytics->kpis($filters));
+        $payload = Cache::remember($cacheKey, now()->addSeconds(25), fn (): array => $analytics->kpis($filters));
 
         return $this->json($payload);
     }
@@ -59,7 +59,7 @@ class MarketplaceAnalyticsController extends Controller
     {
         $filters = $this->summaryFilters($request);
         $cacheKey = $this->cacheKey('stores', $filters);
-        $payload = Cache::remember($cacheKey, now()->addSeconds(45), fn (): array => [
+        $payload = Cache::remember($cacheKey, now()->addSeconds(25), fn (): array => [
             'stores' => $analytics->stores($filters),
         ]);
 
@@ -186,7 +186,7 @@ class MarketplaceAnalyticsController extends Controller
 
     private function cacheKey(string $scope, array $filters): string
     {
-        return 'marketplace:analytics:'.$scope.':'.sha1(implode('|', [
+        return 'marketplace:analytics:v3:'.$scope.':'.sha1(implode('|', [
             (string) ($filters['store_id'] ?? 'all'),
             (string) ($filters['platform'] ?? 'all'),
             Carbon::parse($filters['date_from'])->toDateString(),

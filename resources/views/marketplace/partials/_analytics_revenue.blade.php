@@ -5,7 +5,7 @@
             <div>
             <div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Financial ledger</div>
             <div class="an-enterprise-title" id="revenueWorkspaceTitle">Omzet, Pencairan &amp; Fee</div>
-            <div class="an-enterprise-sub">Omzet, payout, dan fee per order.</div>
+            <div class="an-enterprise-sub">Ringkasan pencairan dan profit berdasarkan tanggal order.</div>
             </div>
         </div>
         <div class="an-revenue-head-meta">
@@ -14,6 +14,9 @@
         </div>
     </div>
 
+    @include('marketplace.partials._analytics_revenue_daily')
+
+    <div data-revenue-pane="transactions" hidden>
     <div class="an-revenue-panel" id="revenueOrdersPanel" role="tabpanel" tabindex="-1" aria-labelledby="revenueOrdersTabs">
         <div class="an-modal-tabs an-revenue-tabs" id="revenueOrdersTabs" role="tablist" aria-label="Filter status omzet dan pencairan">
             <button class="an-modal-tab active" type="button" role="tab" aria-selected="true" aria-controls="revenueOrdersPanel" tabindex="0" data-revenue-settlement="all"><span class="an-revenue-tab-label"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span>Pesanan</span></span><small data-revenue-tab-kpi>—</small></button>
@@ -32,5 +35,6 @@
             <div class="an-modal-body an-revenue-body" id="revenueOrdersBody" aria-live="polite"><x-gf.state type="loading" title="Memuat data omzet…" /></div>
         </section>
         <div class="an-modal-foot"><button class="an-btn" id="revenueOrdersPrev" type="button" aria-label="Halaman sebelumnya">‹ Sebelumnya</button><div class="an-modal-pagination" aria-live="polite"><div><strong class="an-modal-page" id="revenueOrdersPage">—</strong><small class="an-modal-page-meta" id="revenueOrdersPageMeta">—</small></div></div><button class="an-btn" id="revenueOrdersNext" type="button" aria-label="Halaman berikutnya">Berikutnya ›</button></div>
+    </div>
     </div>
 </section>

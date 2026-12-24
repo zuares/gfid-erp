@@ -6,6 +6,7 @@ use App\Models\MarketplaceOrderSettlement;
 use App\Services\Marketplace\TikTokShop\TikTokWalletAdCostService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -21,6 +22,11 @@ class MarketplaceAnalyticsSummaryService
     private const ESTIMATED_MARKETPLACE_FEE_RATE = 0.21;
 
     private const ADS_VAT_RATE = 0.11;
+
+    /** Read-only memoization for repeated aggregates within one service instance. */
+    private array $cashMemo = [];
+
+    private array $adsFactsMemo = [];
 
     private const SHOPEE_CHANNEL_CODES = ['shopee', 'shp'];
 
@@ -91,85 +97,20 @@ class MarketplaceAnalyticsSummaryService
         $previous = $this->previousRange($filters);
         $previousFilters = array_merge($filters, $previous);
 
-        $currentFinancial = $this->financialAggregate($filters);
-        $previousFinancial = $this->financialAggregate($previousFilters);
-        $currentCash = $this->cashAggregate($filters);
-        $previousCash = $this->cashAggregate($previousFilters);
-        $currentUnsettledCash = $this->cashAggregate($filters, 'unsettled');
-        $previousUnsettledCash = $this->cashAggregate($previousFilters, 'unsettled');
-        $currentUnsettledEstimate = $this->estimatedUnsettledPayout($filters, $currentCash);
-        $previousUnsettledEstimate = $this->estimatedUnsettledPayout($previousFilters, $previousCash);
-        $currentHpp = $this->hppAggregate($filters);
-        $previousHpp = $this->hppAggregate($previousFilters);
-        $currentReturnHpp = $this->returnRefundHppAggregate($filters);
-        $previousReturnHpp = $this->returnRefundHppAggregate($previousFilters);
-        $currentReturns = $this->returnRefundAggregate($filters);
-        $previousReturns = $this->returnRefundAggregate($previousFilters);
-        $currentProductQty = $this->productQuantityAggregate($filters);
-        $previousProductQty = $this->productQuantityAggregate($previousFilters);
-        $currentOperational = $this->operationalAggregate($filters);
-        $previousOperational = $this->operationalAggregate($previousFilters);
-        $currentAds = $this->adsAggregate($filters);
-        $previousAds = $this->adsAggregate($previousFilters);
+        $current = $this->kpiSnapshot($filters);
+        $previousSnapshot = $this->kpiSnapshot($previousFilters);
         $quality = $this->qualitySummary($filters);
-        $current = $this->withRates($this->applyAdCost(array_merge($currentFinancial, $currentCash, [
-            'cash_unsettled_order_count' => $currentUnsettledCash['cash_order_count'],
-            'cash_unsettled_gross_sales' => $currentUnsettledCash['cash_gross_sales'],
-            'cash_unsettled_order_revenue' => $currentUnsettledCash['cash_order_revenue'],
-            'estimated_unsettled_payout' => $currentUnsettledEstimate['payout'],
-            'estimated_unsettled_order_count' => $currentUnsettledEstimate['order_count'],
-            'hpp_total' => $currentHpp['hpp_total'],
-            'hpp_settled' => $currentHpp['hpp_settled'],
-            'hpp_unsettled' => $currentHpp['hpp_unsettled'],
-            'hpp_shipped' => $currentHpp['hpp_shipped'],
-            'hpp_missing_order_count' => $currentHpp['hpp_missing_order_count'],
-            'hpp_estimated' => $currentHpp['hpp_estimated'],
-            'hpp_return_refund' => $currentReturnHpp['total'],
-            'hpp_return_refund_settled' => $currentReturnHpp['settled'],
-            'hpp_return_refund_unsettled' => $currentReturnHpp['unsettled'],
-            'return_refund_count' => $currentReturns['return_refund_count'],
-            'return_refund_order_count' => $currentReturns['return_refund_order_count'],
-            'return_refund_settled_order_count' => $currentReturns['return_refund_settled_order_count'],
-            'return_refund_unsettled_order_count' => $currentReturns['return_refund_unsettled_order_count'],
-            'return_refund_amount' => $currentReturns['return_refund_amount'],
-            'product_qty' => $currentProductQty['total'],
-            'product_qty_settled' => $currentProductQty['settled'],
-            'product_qty_unsettled' => $currentProductQty['unsettled'],
-            'product_qty_return_refund' => $currentProductQty['return_refund'],
-        ], $currentOperational), $currentAds));
-        $previousSnapshot = $this->withRates($this->applyAdCost(array_merge($previousFinancial, $previousCash, [
-            'cash_unsettled_order_count' => $previousUnsettledCash['cash_order_count'],
-            'cash_unsettled_gross_sales' => $previousUnsettledCash['cash_gross_sales'],
-            'cash_unsettled_order_revenue' => $previousUnsettledCash['cash_order_revenue'],
-            'estimated_unsettled_payout' => $previousUnsettledEstimate['payout'],
-            'estimated_unsettled_order_count' => $previousUnsettledEstimate['order_count'],
-            'hpp_total' => $previousHpp['hpp_total'],
-            'hpp_settled' => $previousHpp['hpp_settled'],
-            'hpp_unsettled' => $previousHpp['hpp_unsettled'],
-            'hpp_shipped' => $previousHpp['hpp_shipped'],
-            'hpp_missing_order_count' => $previousHpp['hpp_missing_order_count'],
-            'hpp_estimated' => $previousHpp['hpp_estimated'],
-            'hpp_return_refund' => $previousReturnHpp['total'],
-            'hpp_return_refund_settled' => $previousReturnHpp['settled'],
-            'hpp_return_refund_unsettled' => $previousReturnHpp['unsettled'],
-            'return_refund_count' => $previousReturns['return_refund_count'],
-            'return_refund_order_count' => $previousReturns['return_refund_order_count'],
-            'return_refund_settled_order_count' => $previousReturns['return_refund_settled_order_count'],
-            'return_refund_unsettled_order_count' => $previousReturns['return_refund_unsettled_order_count'],
-            'return_refund_amount' => $previousReturns['return_refund_amount'],
-            'product_qty' => $previousProductQty['total'],
-            'product_qty_settled' => $previousProductQty['settled'],
-            'product_qty_unsettled' => $previousProductQty['unsettled'],
-            'product_qty_return_refund' => $previousProductQty['return_refund'],
-        ], $previousOperational), $previousAds));
+        $currentLedger = ['days' => $current['_profit_ledger_days']];
+        $previousLedger = ['days' => $previousSnapshot['_profit_ledger_days']];
+        unset($current['_profit_ledger_days'], $previousSnapshot['_profit_ledger_days']);
 
         return [
             'filters' => $filters,
             'current' => $current,
             'previous' => $previousSnapshot,
             'changes' => $this->changes($current, $previousSnapshot),
-            'daily' => $this->mergeDaily($this->financialDaily($filters), $this->operationalDaily($filters), $this->adsDaily($filters)),
-            'previous_daily' => $this->mergeDaily($this->financialDaily(array_merge($filters, $previous)), $this->operationalDaily(array_merge($filters, $previous)), $this->adsDaily(array_merge($filters, $previous))),
+            'daily' => $this->applyDailyProfitLedger($this->mergeDaily($this->financialDaily($filters), $this->operationalDaily($filters), $this->adsDaily($filters)), $currentLedger),
+            'previous_daily' => $this->applyDailyProfitLedger($this->mergeDaily($this->financialDaily($previousFilters), $this->operationalDaily($previousFilters), $this->adsDaily($previousFilters)), $previousLedger),
             'stores' => $this->storeSummary($filters),
             'quality' => $quality,
         ];
@@ -186,6 +127,7 @@ class MarketplaceAnalyticsSummaryService
         $previousFilters = array_merge($filters, $previous);
         $current = $this->kpiSnapshot($filters);
         $previousSnapshot = $this->kpiSnapshot($previousFilters);
+        unset($current['_profit_ledger_days'], $previousSnapshot['_profit_ledger_days']);
 
         return [
             'filters' => $filters,
@@ -206,7 +148,26 @@ class MarketplaceAnalyticsSummaryService
         return $this->storeSummary($this->normalizeFilters($filters));
     }
 
+    /**
+     * KPI and full summary share the same short-lived snapshot across requests.
+     * The key uses resolved store IDs so equivalent scopes share work safely.
+     */
     private function kpiSnapshot(array $filters): array
+    {
+        $key = 'marketplace:analytics:snapshot:v3:'.$this->aggregateScopeKey($filters);
+
+        return Cache::remember($key, now()->addSeconds(20), fn (): array => $this->computeKpiSnapshot($filters));
+    }
+
+    private function aggregateScopeKey(array $filters): string
+    {
+        $storeIds = array_map('intval', $filters['store_ids']);
+        sort($storeIds);
+
+        return sha1(json_encode([$filters['date_from'], $filters['date_to'], $storeIds], JSON_THROW_ON_ERROR));
+    }
+
+    private function computeKpiSnapshot(array $filters): array
     {
         $financial = $this->financialAggregate($filters);
         $cash = $this->cashAggregate($filters);
@@ -219,7 +180,7 @@ class MarketplaceAnalyticsSummaryService
         $operational = $this->operationalAggregate($filters);
         $ads = $this->adsAggregate($filters);
 
-        return $this->withRates($this->applyAdCost(array_merge($financial, $cash, [
+        $snapshot = $this->withRates($this->applyAdCost(array_merge($financial, $cash, [
             'cash_unsettled_order_count' => $unsettledCash['cash_order_count'],
             'cash_unsettled_gross_sales' => $unsettledCash['cash_gross_sales'],
             'cash_unsettled_order_revenue' => $unsettledCash['cash_order_revenue'],
@@ -244,6 +205,12 @@ class MarketplaceAnalyticsSummaryService
             'product_qty_unsettled' => $productQty['unsettled'],
             'product_qty_return_refund' => $productQty['return_refund'],
         ], $operational), $ads));
+
+        $ledger = $this->profitLedger($filters, $cash);
+        $snapshot = $this->applyProfitLedger($snapshot, $ledger);
+        $snapshot['_profit_ledger_days'] = $ledger['days'];
+
+        return $snapshot;
     }
 
     public function products(array $filters, int $limit = 100): array
@@ -476,7 +443,7 @@ class MarketplaceAnalyticsSummaryService
             $cogs = round((float) ($internalItemCogsByOrder[(int) $row->id] ?? 0), 2);
             $grossProfit = round($cashPayout - $cogs, 2);
             $targetNetMargin = self::TARGET_NET_MARGIN_RATE * 100;
-            $targetNetMarginAmount = $cashPayout > 0 ? $cashPayout * self::TARGET_NET_MARGIN_RATE : 0.0;
+            $targetNetMarginAmount = $grossSales > 0 ? $grossSales * self::TARGET_NET_MARGIN_RATE : 0.0;
             $breakEvenAdBudget = round(max(0, $grossProfit), 2);
             $targetAdBudget = round(max(0, $grossProfit - $targetNetMarginAmount), 2);
             $statusGroup = $this->cashOrderStatusGroup($row);
@@ -527,13 +494,13 @@ class MarketplaceAnalyticsSummaryService
                 'cash_payout' => $cashPayout,
                 'cogs' => $cogs,
                 'gross_profit' => $grossProfit,
-                'margin_before_ads' => $cashPayout > 0 ? round(($grossProfit / $cashPayout) * 100, 2) : null,
+                'margin_before_ads' => $grossSales > 0 ? round(($grossProfit / $grossSales) * 100, 2) : null,
                 'target_net_margin' => $targetNetMargin,
                 'bep_ad_budget' => $breakEvenAdBudget,
-                'bep_acos' => $cashPayout > 0 ? round(($breakEvenAdBudget / $cashPayout) * 100, 2) : null,
-                'bep_roas' => $breakEvenAdBudget > 0 ? round($cashPayout / $breakEvenAdBudget, 2) : null,
+                'bep_acos' => $grossSales > 0 ? round(($breakEvenAdBudget / $grossSales) * 100, 2) : null,
+                'bep_roas' => $breakEvenAdBudget > 0 ? round($grossSales / $breakEvenAdBudget, 2) : null,
                 'target_ad_budget' => $targetAdBudget,
-                'target_roas' => $targetAdBudget > 0 ? round($cashPayout / $targetAdBudget, 2) : null,
+                'target_roas' => $targetAdBudget > 0 ? round($grossSales / $targetAdBudget, 2) : null,
                 'marketplace_fee' => round($marketplaceFees, 2),
                 'affiliate_fee' => round($affiliateFees, 2),
                 'commission_fee' => round((float) ($row->commission_fee ?? 0), 2),
@@ -552,6 +519,7 @@ class MarketplaceAnalyticsSummaryService
         $feeAnalysis = $perPage >= 50
             ? $this->canonicalFeeAnalysis($filters, $settlement)
             : ['totals' => [], 'types' => [], 'stores' => []];
+        $cashSummary = $this->cashAggregate($filters, $settlement, true);
 
         return [
             'data' => $data,
@@ -561,10 +529,71 @@ class MarketplaceAnalyticsSummaryService
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
             ],
-            'summary' => $this->cashAggregate($filters, $settlement, true),
+            'summary' => $cashSummary,
+            'fee_kpis' => $this->feeOrderKpis($filters, $settlement, $cashSummary),
             'canonical_fee_totals' => $feeAnalysis['totals'],
             'fee_by_type' => $feeAnalysis['types'],
             'fee_by_store' => $feeAnalysis['stores'],
+        ];
+    }
+
+    /**
+     * KPI basis for the Fee by order drill-down. Ads are period/store facts,
+     * so actual ROAS is intentionally blended across the active cash scope;
+     * it must not be presented as per-order attribution.
+     */
+    private function feeOrderKpis(array $filters, string $settlement, array $cashSummary): array
+    {
+        $base = match ($settlement) {
+            'all' => $this->allCashBase($filters)->whereRaw($this->isRevenueStatus()),
+            'unsettled' => $this->unsettledOrdersBase($filters),
+            'shipped', 'warehouse', 'confirm', 'cancelled' => $this->cashStatusBase($filters, $settlement),
+            'return_refund' => $this->returnRefundBase($filters),
+            default => $this->cashBase($filters),
+        };
+        $hppBasis = 0.0;
+        $missingCogs = 0;
+        $base->select('mo.id', 'mo.raw_json as order_raw_json')
+            ->chunkById(250, function ($orders) use (&$hppBasis, &$missingCogs): void {
+                foreach ($this->profitLedgerCogs($orders) as $cost) {
+                    $hppBasis += $cost['amount'];
+                    $missingCogs += (int) $cost['missing'];
+                }
+            }, 'mo.id', 'id');
+        $ads = $this->adsAggregate($filters);
+        $netSales = max(0, (float) ($cashSummary['cash_order_revenue'] ?? 0));
+        $payout = (float) ($cashSummary['cash_payout'] ?? 0);
+        $adCost = max(0, (float) ($ads['ad_cost'] ?? 0));
+        $grossProfit = $payout - $hppBasis;
+        $breakEvenAdBudget = round(max(0, $grossProfit), 2);
+        $targetNetMargin = self::TARGET_NET_MARGIN_RATE * 100;
+        $targetAdBudget = round(max(0, $grossProfit - ($netSales * self::TARGET_NET_MARGIN_RATE)), 2);
+        $netProfitAfterAds = round($grossProfit - $adCost, 2);
+        $profitAvailable = $settlement === 'settled' && $missingCogs === 0;
+
+        return [
+            'scope' => $settlement,
+            'scope_label' => $settlement === 'settled' ? 'Order dengan payout sudah cair' : 'Scope tab aktif',
+            'net_sales' => round($netSales, 2),
+            'payout' => round($payout, 2),
+            'hpp' => round($hppBasis, 2),
+            'ad_cost' => round($adCost, 2),
+            'ad_cost_source' => (string) ($ads['ad_cost_source'] ?? 'none'),
+            'actual_roas' => $adCost > 0 ? round($netSales / $adCost, 2) : null,
+            'actual_acos' => $netSales > 0 ? round(($adCost / $netSales) * 100, 2) : null,
+            'target_net_margin' => round($targetNetMargin, 2),
+            'target_ad_budget' => $profitAvailable ? $targetAdBudget : null,
+            'target_roas' => $profitAvailable && $targetAdBudget > 0 ? round($netSales / $targetAdBudget, 2) : null,
+            'target_acos' => $profitAvailable && $netSales > 0 ? round(($targetAdBudget / $netSales) * 100, 2) : null,
+            'break_even_ad_budget' => $profitAvailable ? $breakEvenAdBudget : null,
+            'break_even_roas' => $profitAvailable && $breakEvenAdBudget > 0 ? round($netSales / $breakEvenAdBudget, 2) : null,
+            'net_profit_after_ads' => $profitAvailable ? $netProfitAfterAds : null,
+            'margin_after_ads' => $profitAvailable && $netSales > 0 ? round(($netProfitAfterAds / $netSales) * 100, 2) : null,
+            'is_profit_available' => $profitAvailable,
+            'basis' => 'net_sales_divided_by_ads_cost',
+            'is_blended_roas' => true,
+            'missing_cogs_count' => $missingCogs,
+            'ads_basis' => 'store_period',
         ];
     }
 
@@ -1181,10 +1210,6 @@ class MarketplaceAnalyticsSummaryService
             'return_refund' => $this->returnRefundBase($filters),
             default => $this->cashBase($filters),
         };
-        $netBase = clone $base;
-        if (in_array($settlement, ['all', 'cancelled'], true)) {
-            $netBase->whereRaw($this->isRevenueStatus());
-        }
         $selectFields = [
             'mo.total_amount',
             'mo.total_paid_customer',
@@ -1194,16 +1219,21 @@ class MarketplaceAnalyticsSummaryService
             'ms.seller_voucher',
             'ms.raw_json as settlement_raw_json',
         ];
-        $grossSales = $base
-            ->select($selectFields)
-            ->orderBy('mo.id')
-            ->lazy(250)
-            ->sum(fn ($row) => $this->cashOrderGrossSalesBeforeSellerDiscount($row));
-        $netSales = $netBase
-            ->select($selectFields)
-            ->orderBy('mo.id')
-            ->lazy(250)
-            ->sum(fn ($row) => $this->cashOrderGrossSales($row));
+        $base->select($selectFields);
+        $needsRevenueCheck = in_array($settlement, ['all', 'cancelled'], true);
+        if ($needsRevenueCheck) {
+            $base->selectRaw('CASE WHEN '.$this->isRevenueStatus().' THEN 1 ELSE 0 END AS revenue_eligible');
+        }
+
+        $grossSales = 0.0;
+        $netSales = 0.0;
+        foreach ($base->orderBy('mo.id')->lazy(250) as $row) {
+            $gross = $this->cashOrderGrossSalesBeforeSellerDiscount($row);
+            $grossSales += $gross;
+            if (! $needsRevenueCheck || $row->revenue_eligible) {
+                $netSales += round(max(0, $gross - $this->cashOrderSellerDiscount($row)), 2);
+            }
+        }
 
         return [
             'gross_sales' => round((float) $grossSales, 2),
@@ -1898,6 +1928,13 @@ class MarketplaceAnalyticsSummaryService
     }
 
     private function cashAggregate(array $filters, string $settlement = 'settled', bool $includePreShipment = false): array
+    {
+        $key = $this->aggregateScopeKey($filters).'|'.$settlement.'|'.(int) $includePreShipment;
+
+        return $this->cashMemo[$key] ??= $this->computeCashAggregate($filters, $settlement, $includePreShipment);
+    }
+
+    private function computeCashAggregate(array $filters, string $settlement, bool $includePreShipment): array
     {
         $fees = collect(self::MARKETPLACE_FEE_FIELDS)
             ->map(fn (string $field) => "COALESCE(ms.{$field}, 0)")
@@ -2985,6 +3022,13 @@ class MarketplaceAnalyticsSummaryService
      */
     private function adsFacts(array $filters): array
     {
+        $key = $this->aggregateScopeKey($filters);
+
+        return $this->adsFactsMemo[$key] ??= $this->computeAdsFacts($filters);
+    }
+
+    private function computeAdsFacts(array $filters): array
+    {
         $apiRows = DB::table('marketplace_ads_dailies')
             ->whereBetween('date', [$filters['date_from'], $filters['date_to']])
             ->whereIn('store_id', $filters['store_ids'])
@@ -3253,14 +3297,18 @@ class MarketplaceAnalyticsSummaryService
 
     private function applyDateAndStoreFilters($query, array $filters, string $alias)
     {
-        $dateExpression = "COALESCE({$alias}.ordered_at, {$alias}.order_date)";
+        $range = [$filters['date_from'].' 00:00:00', $filters['date_to'].' 23:59:59'];
 
+        // Separate the fallback so the store/date indexes remain usable.
         return $query
-            ->whereBetween(DB::raw($dateExpression), [
-                $filters['date_from'].' 00:00:00',
-                $filters['date_to'].' 23:59:59',
-            ])
-            ->whereIn("{$alias}.store_id", $filters['store_ids']);
+            ->whereIn("{$alias}.store_id", $filters['store_ids'])
+            ->where(function ($dates) use ($alias, $range): void {
+                $dates->whereBetween("{$alias}.ordered_at", $range)
+                    ->orWhere(function ($fallback) use ($alias, $range): void {
+                        $fallback->whereNull("{$alias}.ordered_at")
+                            ->whereBetween("{$alias}.order_date", $range);
+                    });
+            });
     }
 
     private function aggregateSelect(bool $includeStore = true): string
@@ -3445,6 +3493,272 @@ class MarketplaceAnalyticsSummaryService
             : 0.0;
 
         return $aggregate;
+    }
+
+    /**
+     * One order-date ledger feeds both the KPI and daily profit. Return requests
+     * alone cannot prove that stock was restored. Keep their original COGS until
+     * a verified inventory disposition is available.
+     */
+    private function profitLedger(array $filters, array $settledCash): array
+    {
+        $days = [];
+        $empty = static fn (): array => [
+            'net_sales' => 0.0, 'cash_payout' => 0.0, 'estimated_unsettled_payout' => 0.0,
+            'cogs' => 0.0, 'cogs_settled' => 0.0, 'cogs_unsettled' => 0.0,
+            'cash_net_sales' => 0.0, 'unsettled_net_sales' => 0.0,
+            'ad_cost' => 0.0, 'return_cogs_pending_review' => 0.0,
+            'return_order_count' => 0, 'recorded_refund' => 0.0,
+            'unresolved_return_count' => 0, 'missing_cogs_count' => 0, 'missing_payout_count' => 0,
+        ];
+        $rates = [];
+        foreach ($filters['store_ids'] as $storeId) {
+            $cash = count($filters['store_ids']) === 1
+                ? $settledCash
+                : $this->cashAggregate(array_merge($filters, ['store_ids' => [$storeId]]));
+            $revenue = (float) $cash['cash_order_revenue'];
+            $rates[$storeId] = $revenue > 0
+                ? max(0, min(1, 1 - (float) $cash['cash_payout'] / $revenue))
+                : self::ESTIMATED_MARKETPLACE_FEE_RATE;
+        }
+
+        $query = $this->applyDateAndStoreFilters(
+            DB::table('marketplace_orders as mo')
+                ->leftJoin('marketplace_order_settlements as ms', 'ms.order_id', '=', 'mo.id')
+                ->leftJoin('marketplace_order_income_estimates as ie', 'ie.marketplace_order_id', '=', 'mo.id')
+                ->whereRaw('NOT '.$this->bookingStubExistsSql()),
+            $filters,
+            'mo'
+        )->select([
+            'mo.id', 'mo.store_id', 'mo.order_status', 'mo.status', 'mo.total_amount',
+            'mo.total_paid_customer', 'mo.subtotal_items', 'mo.raw_json as order_raw_json',
+            'ms.raw_json as settlement_raw_json', 'ms.buyer_payment_amount', 'ms.seller_voucher',
+            'ms.final_income', 'ms.settlement_time', 'ms.drc_adjustable_refund',
+            'ms.return_refund_status', 'ie.estimated_escrow_amount',
+        ])->selectRaw('DATE(COALESCE(mo.ordered_at, mo.order_date)) AS order_day')
+            ->selectRaw('CASE WHEN '.$this->returnRefundExistsSql().' THEN 1 ELSE 0 END AS has_return');
+
+        $query->chunkById(250, function ($orders) use (&$days, $empty, $rates): void {
+            $costs = $this->profitLedgerCogs($orders);
+            foreach ($orders as $order) {
+                $status = strtoupper((string) ($order->order_status ?: $order->status ?: ''));
+                $isReturn = (bool) $order->has_return
+                    || in_array($status, ['TO_RETURN', 'RETURNING', 'RETURNED', 'REFUND', 'REFUNDED'], true);
+                if (in_array($status, ['UNPAID', 'INVOICE_PENDING'], true)) {
+                    continue;
+                }
+                if (in_array($status, ['CANCELLED', 'CANCELED', 'CANCELLED_BEFORE_SHIPPING', 'BATAL', 'IN_CANCEL'], true)
+                    && (! $isReturn || $order->settlement_time === null)) {
+                    continue;
+                }
+                $date = (string) $order->order_day;
+                $days[$date] ??= $empty();
+                $day = &$days[$date];
+                $cost = $costs[$order->id]['amount'] ?? 0;
+                if ($costs[$order->id]['missing'] ?? true) {
+                    $day['missing_cogs_count']++;
+                }
+                $day['cogs'] += $cost;
+                if ($isReturn) {
+                    $day['return_cogs_pending_review'] += $cost;
+                }
+
+                $sales = $this->cashOrderGrossSales($order);
+                $refund = abs((float) ($order->drc_adjustable_refund ?? 0));
+                $netSales = max(0, $sales - ($isReturn ? $refund : 0));
+                $day['net_sales'] += $netSales;
+                if ($isReturn) {
+                    $day['return_order_count']++;
+                    $day['recorded_refund'] += $refund;
+                }
+                $settled = $order->settlement_time !== null && $status !== 'TO_CONFIRM_RECEIVE';
+                $day[$settled ? 'cash_net_sales' : 'unsettled_net_sales'] += $netSales;
+                $day[$settled ? 'cogs_settled' : 'cogs_unsettled'] += $cost;
+                if ($settled && $order->final_income === null) {
+                    $day['missing_payout_count']++;
+                }
+                if ($settled) {
+                    // Preserve signed finance adjustments. A reversal-only statement
+                    // may lack the original payout, so flag it for review.
+                    $day['cash_payout'] += (float) ($order->final_income ?? 0);
+                } elseif ($isReturn) {
+                    if ($order->final_income !== null) {
+                        $day['estimated_unsettled_payout'] += (float) $order->final_income;
+                    }
+                } else {
+                    $day['estimated_unsettled_payout'] += $order->estimated_escrow_amount !== null
+                        ? (float) $order->estimated_escrow_amount
+                        : max(0, $sales * (1 - ($rates[$order->store_id] ?? self::ESTIMATED_MARKETPLACE_FEE_RATE)));
+                }
+                if ($isReturn && (! $settled || (float) ($order->final_income ?? 0) < 0 || $refund <= 0)) {
+                    $day['unresolved_return_count']++;
+                }
+                unset($day);
+            }
+        }, 'mo.id', 'id');
+
+        foreach ($this->adsDaily($filters) as $ad) {
+            $date = (string) $ad['date'];
+            $days[$date] ??= $empty();
+            $days[$date]['ad_cost'] += (float) $ad['ad_cost'];
+        }
+        ksort($days);
+        $total = $empty();
+        foreach ($days as &$day) {
+            foreach ($total as $key => $value) {
+                $day[$key] = round($day[$key], 2);
+                $total[$key] += $day[$key];
+            }
+            $day = $this->finishProfitLedger($day);
+        }
+        unset($day);
+
+        return ['total' => $this->finishProfitLedger($total), 'days' => $days];
+    }
+
+    /** Keep known costs even when another item is missing its snapshot. */
+    private function profitLedgerCogs($orders): array
+    {
+        $ids = $orders->pluck('id')->all();
+        $items = DB::table('marketplace_order_items as oi')
+            ->where(function ($items) use ($ids): void {
+                $items->whereIn('oi.marketplace_order_id', $ids)
+                    ->orWhere(function ($legacy) use ($ids): void {
+                        $legacy->whereNull('oi.marketplace_order_id')->whereIn('oi.order_id', $ids);
+                    });
+            })
+            ->selectRaw('COALESCE(oi.marketplace_order_id, oi.order_id) AS order_key')
+            ->addSelect('oi.data_status', 'oi.qty', 'oi.hpp_snapshot', 'oi.hpp_total_snapshot')
+            ->get()->groupBy('order_key');
+        $result = [];
+        $rawOrders = $orders->filter(fn ($order) => ! $items->has($order->id));
+        $rawItems = $rawOrders->mapWithKeys(function ($order): array {
+            $raw = is_array($order->order_raw_json) ? $order->order_raw_json : json_decode((string) $order->order_raw_json, true);
+            return [$order->id => collect($raw['item_list'] ?? [])->filter(fn ($item) => is_array($item))];
+        });
+        $skus = $rawItems->flatten(1)->map(fn ($item) => $item['model_sku'] ?? $item['item_sku'] ?? null)->filter()->unique();
+        $master = $skus->isEmpty() ? collect() : DB::table('items as i')
+            ->leftJoin('item_cost_snapshots as ics', function ($join): void {
+                $join->on('ics.item_id', '=', 'i.id')->where('ics.is_active', true);
+            })->whereIn('i.code', $skus->all())
+            ->select('i.code', 'ics.unit_cost as active_unit_cost', 'i.base_unit_cost', 'i.hpp')
+            ->get()->keyBy('code');
+        foreach ($orders as $order) {
+            $sum = 0.0;
+            $known = false;
+            $missing = false;
+            if ($items->has($order->id)) {
+                foreach ($items->get($order->id) as $item) {
+                    $qty = max(0, (int) $item->qty);
+                    if ($qty === 0) {
+                        continue;
+                    }
+                    $cost = (float) $item->hpp_total_snapshot > 0
+                        ? (float) $item->hpp_total_snapshot : (float) $item->hpp_snapshot * $qty;
+                    if ($item->data_status !== 'valid' || $cost <= 0) {
+                        $missing = true;
+                        continue;
+                    }
+                    $known = true;
+                    $sum += $cost;
+                }
+            } else {
+                foreach ($rawItems->get($order->id, collect()) as $item) {
+                    $cost = $master->get($item['model_sku'] ?? $item['item_sku'] ?? '');
+                    $unit = (float) ($cost->active_unit_cost ?: $cost->base_unit_cost ?: $cost->hpp ?: 0);
+                    if ($unit <= 0) {
+                        $missing = true;
+                        continue;
+                    }
+                    $known = true;
+                    $sum += $unit * max(1, (int) ($item['model_quantity_purchased'] ?? $item['quantity_purchased'] ?? $item['active_qty'] ?? 1));
+                }
+            }
+            $result[$order->id] = ['amount' => round($sum, 2), 'missing' => ! $known || $missing];
+        }
+        return $result;
+    }
+
+    private function finishProfitLedger(array $ledger): array
+    {
+        $ledger['estimated_payout'] = round($ledger['cash_payout'] + $ledger['estimated_unsettled_payout'], 2);
+        $ledger['profit_before_ads'] = round($ledger['estimated_payout'] - $ledger['cogs'], 2);
+        $ledger['profit_after_ads'] = round($ledger['profit_before_ads'] - $ledger['ad_cost'], 2);
+        $ledger['settled_operating_profit'] = round($ledger['cash_payout'] - $ledger['cogs_settled'] - $ledger['ad_cost'], 2);
+        $ledger['margin_before_ads'] = $ledger['net_sales'] > 0 ? round($ledger['profit_before_ads'] / $ledger['net_sales'] * 100, 2) : null;
+        $ledger['margin_after_ads'] = $ledger['net_sales'] > 0 ? round($ledger['profit_after_ads'] / $ledger['net_sales'] * 100, 2) : null;
+        $ledger['is_incomplete'] = $ledger['missing_cogs_count'] > 0 || $ledger['missing_payout_count'] > 0 || $ledger['unresolved_return_count'] > 0 || $ledger['return_cogs_pending_review'] > 0;
+        return $ledger;
+    }
+
+    private function applyProfitLedger(array $snapshot, array $ledger): array
+    {
+        $total = $ledger['total'];
+        $audit = array_merge($snapshot['net_profit_after_ads_audit'] ?? [], [
+            'basis' => 'order_date_profit_ledger',
+            'settled_payout' => $total['cash_payout'],
+            'estimated_unsettled_payout' => $total['estimated_unsettled_payout'],
+            'estimated_payout' => $total['estimated_payout'],
+            'hpp_total' => $total['cogs'],
+            'hpp_settled' => $total['cogs_settled'],
+            'hpp_unsettled' => $total['cogs_unsettled'],
+            'net_sales' => $total['net_sales'],
+            'ad_cost' => $total['ad_cost'],
+            'calculated_net_profit' => $total['profit_after_ads'],
+            'reported_net_profit' => $total['profit_after_ads'],
+            'difference' => 0,
+            'status' => $total['is_incomplete'] ? 'review' : 'matched',
+            'margin_base' => $total['net_sales'],
+            'calculated_margin' => $total['margin_after_ads'],
+        ]);
+
+        return array_merge($snapshot, [
+            'net_profit_after_ads_audit' => $audit,
+            'profit_ledger' => $total,
+            'cash_payout' => $total['cash_payout'],
+            'cash_order_revenue' => $total['cash_net_sales'],
+            'cash_unsettled_order_revenue' => $total['unsettled_net_sales'],
+            'estimated_unsettled_payout' => $total['estimated_unsettled_payout'],
+            'hpp' => $total['cogs'],
+            'hpp_total' => $total['cogs'],
+            'hpp_settled' => $total['cogs_settled'],
+            'hpp_unsettled' => $total['cogs_unsettled'],
+            'gross_profit' => $total['profit_before_ads'],
+            'operating_profit' => $total['settled_operating_profit'],
+            'operating_profit_basis' => 'settled_payout_less_settled_cogs_and_period_ads',
+            'profit_margin' => $total['margin_after_ads'] ?? 0,
+            'margin_pct' => $total['margin_after_ads'] ?? 0,
+            'estimated_payout' => $total['estimated_payout'],
+            'estimated_gross_profit' => $total['profit_before_ads'],
+            'estimated_profit' => $total['profit_after_ads'],
+            'estimated_net_profit' => $total['profit_after_ads'],
+            'net_profit_after_ads' => $total['profit_after_ads'],
+            'net_order_revenue' => $total['net_sales'],
+            'estimated_profit_margin' => $total['margin_after_ads'],
+            'margin_after_ads' => $total['margin_after_ads'],
+            'margin_before_ads' => $total['margin_before_ads'],
+        ]);
+    }
+
+    private function applyDailyProfitLedger(array $rows, array $ledger): array
+    {
+        $byDate = collect($rows)->keyBy('date');
+        foreach ($ledger['days'] as $date => $day) {
+            $byDate[$date] = array_merge($byDate[$date] ?? ['date' => $date], [
+                'profit_ledger' => $day,
+                'net_sales' => $day['net_sales'],
+                'payout' => $day['estimated_payout'],
+                'hpp' => $day['cogs'],
+                'ad_cost' => $day['ad_cost'],
+                'gross_profit' => $day['profit_before_ads'],
+                'operating_profit' => $day['settled_operating_profit'],
+                'estimated_profit' => $day['profit_after_ads'],
+                'margin_before_ads' => $day['margin_before_ads'],
+                'margin_after_ads' => $day['margin_after_ads'],
+                'margin_pct' => $day['margin_after_ads'],
+            ]);
+        }
+        return $byDate->sortKeys()->values()->all();
     }
 
     private function withEstimatedFee(array $aggregate): array
