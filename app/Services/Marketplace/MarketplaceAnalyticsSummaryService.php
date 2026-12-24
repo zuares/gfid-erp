@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class MarketplaceAnalyticsSummaryService
 {
-    private const ESTIMATED_MARKETPLACE_FEE_RATE = 0.21;
+    private const ESTIMATED_MARKETPLACE_FEE_RATE = 0.25;
 
     private const ADS_VAT_RATE = 0.11;
 
@@ -235,7 +235,7 @@ class MarketplaceAnalyticsSummaryService
      */
     private function kpiSnapshot(array $filters): array
     {
-        $key = 'marketplace:analytics:snapshot:v6:'.$this->aggregateScopeKey($filters);
+        $key = 'marketplace:analytics:snapshot:v8:'.$this->aggregateScopeKey($filters);
 
         return Cache::remember($key, now()->addSeconds(20), fn (): array => $this->computeKpiSnapshot($filters));
     }
@@ -1064,13 +1064,14 @@ class MarketplaceAnalyticsSummaryService
 
     private function cashOrderGrossSales($row): float
     {
-        $grossSales = $this->cashOrderGrossSalesBeforeSellerDiscount($row);
+        $grossSales = $this->cashOrderGrossSalesBeforeSellerDiscount($row, $alreadyDiscounted);
 
-        return round(max(0, $grossSales - $this->cashOrderSellerDiscount($row)), 2);
+        return round(max(0, $grossSales - ($alreadyDiscounted ? 0 : $this->cashOrderSellerDiscount($row))), 2);
     }
 
-    private function cashOrderGrossSalesBeforeSellerDiscount($row): float
+    private function cashOrderGrossSalesBeforeSellerDiscount($row, ?bool &$alreadyDiscounted = null): float
     {
+        $alreadyDiscounted = false;
         $decode = function ($value): array {
             if (is_array($value)) {
                 return $value;
@@ -1094,6 +1095,8 @@ class MarketplaceAnalyticsSummaryService
                 $value = (float) ($source[$key] ?? 0);
                 if ($value > 0) {
                     $grossSales = $value;
+                    // This provider field already includes the seller discount.
+                    $alreadyDiscounted = $key === 'order_discounted_price';
                     break 2;
                 }
             }
@@ -1330,10 +1333,10 @@ class MarketplaceAnalyticsSummaryService
         $grossSales = 0.0;
         $netSales = 0.0;
         foreach ($base->orderBy('mo.id')->lazy(250) as $row) {
-            $gross = $this->cashOrderGrossSalesBeforeSellerDiscount($row);
+            $gross = $this->cashOrderGrossSalesBeforeSellerDiscount($row, $alreadyDiscounted);
             $grossSales += $gross;
             if (! $needsRevenueCheck || $row->revenue_eligible) {
-                $netSales += round(max(0, $gross - $this->cashOrderSellerDiscount($row)), 2);
+                $netSales += round(max(0, $gross - ($alreadyDiscounted ? 0 : $this->cashOrderSellerDiscount($row))), 2);
             }
         }
 
@@ -3617,8 +3620,10 @@ class MarketplaceAnalyticsSummaryService
                         $day['missing_marketplace_fee_count']++;
                     }
                 } elseif ($isReturn) {
-                    if ($order->final_income !== null) {
-                        $day['estimated_unsettled_payout'] += (float) $order->final_income;
+                    // An unsettled final_income can be a stale pre-return amount.
+                    // Do not count it as cash or as a new payout estimate.
+                    if ($order->estimated_escrow_amount !== null) {
+                        $day['estimated_unsettled_payout'] += (float) $order->estimated_escrow_amount;
                     }
                 } else {
                     $day['estimated_unsettled_payout'] += $order->estimated_escrow_amount !== null
@@ -3766,6 +3771,8 @@ class MarketplaceAnalyticsSummaryService
             'profit_margin' => $total['margin_after_ads'] ?? 0,
             'margin_pct' => $total['margin_after_ads'] ?? 0,
             'estimated_payout' => $total['estimated_payout'],
+            'total_deductions_estimate' => round($total['net_sales'] - $total['estimated_payout'], 2),
+            'estimated_unsettled_deductions' => round($total['unsettled_net_sales'] - $total['estimated_unsettled_payout'], 2),
             'estimated_gross_profit' => $total['profit_before_ads'],
             'estimated_profit' => $total['profit_after_ads'],
             'estimated_net_profit' => $total['profit_after_ads'],
@@ -3827,7 +3834,10 @@ class MarketplaceAnalyticsSummaryService
             ? (float) $aggregate['estimated_unsettled_payout']
             : max(0, $unsettledGross * (1 - $feeRate));
         $estimatedPayout = $cashPayout + $estimatedUnsettledPayout;
-        $estimatedFee = max(0, $actualMarketplaceFee + ($unsettledGross - $estimatedUnsettledPayout));
+        // The difference between sales and payout also contains affiliate,
+        // shipping and other adjustments. Estimate marketplace fees separately.
+        $estimatedUnsettledMarketplaceFee = $unsettledGross * $feeRate;
+        $estimatedFee = max(0, $actualMarketplaceFee + $estimatedUnsettledMarketplaceFee);
         // cash/order revenue already comes from isRevenueStatus(), which
         // excludes cancelled and return/refund orders. Keep those exceptions
         // as separate audit metrics; do not subtract them a second time here.
@@ -3849,6 +3859,8 @@ class MarketplaceAnalyticsSummaryService
             'gross_order_revenue' => round($grossOrderRevenue, 2),
             'net_order_revenue' => round($netOrderRevenue, 2),
             'marketplace_fee_estimate_rate' => round($feeRate * 100, 2),
+            'estimated_unsettled_marketplace_fee' => round($estimatedUnsettledMarketplaceFee, 2),
+            'estimated_unsettled_deductions' => round($unsettledGross - $estimatedUnsettledPayout, 2),
             'marketplace_fee_rate_on_gmv' => $gmv > 0
                 ? round(($actualMarketplaceFee / $gmv) * 100, 2)
                 : 0.0,
@@ -3908,7 +3920,7 @@ class MarketplaceAnalyticsSummaryService
      * Resolve pending payout from Shopee income detail when available. Rows
      * without an estimate use their own store's observed net deduction rate
      * (including affiliate and other deductions). With no settled revenue,
-     * the 21% fallback remains an explicit estimate.
+     * the 25% fallback remains an explicit estimate.
      */
     private function estimatedUnsettledPayout(array $filters, array $settledCash): array
     {

@@ -73,8 +73,8 @@ class MarketplaceAnalyticsProfitAuditTest extends TestCase
         MarketplaceOrderSettlement::where('order_id', $order->id)->update(['buyer_payment_amount' => 0, 'settlement_time' => null]);
         $current = app(MarketplaceAnalyticsSummaryService::class)->kpis($this->filters)['current'];
         $this->assertEquals(100000, $current['cash_unsettled_order_revenue']);
-        $this->assertEquals(79000, $current['estimated_unsettled_payout']);
-        $this->assertEquals(39000, $current['estimated_profit']);
+        $this->assertEquals(75000, $current['estimated_unsettled_payout']);
+        $this->assertEquals(35000, $current['estimated_profit']);
     }
 
     public function test_partially_missing_hpp_is_reported_even_when_order_is_marked_ready(): void
@@ -111,6 +111,78 @@ class MarketplaceAnalyticsProfitAuditTest extends TestCase
         $current = app(MarketplaceAnalyticsSummaryService::class)->kpis($this->filters)['current'];
         $this->assertEquals(-500, $current['estimated_unsettled_payout']);
         $this->assertEquals(-40500, $current['estimated_profit']);
+    }
+
+    public function test_discounted_price_is_not_discounted_twice_in_payout_and_profit(): void
+    {
+        $order = $this->orderWithCost($this->store('DISCOUNTED'), 'TO_CONFIRM_RECEIVE', 40000, 0);
+        MarketplaceOrderSettlement::where('order_id', $order->id)->firstOrFail()->update([
+            'seller_voucher' => 10000,
+            'settlement_time' => null,
+            'raw_json' => ['income_details' => [
+                'order_discounted_price' => 90000,
+                'voucher_from_seller' => 10000,
+            ]],
+        ]);
+
+        $result = app(MarketplaceAnalyticsSummaryService::class)->summary($this->filters);
+        $ledger = $result['current']['profit_ledger'];
+        $this->assertEquals(90000, $ledger['net_sales']);
+        $this->assertEquals(67500, $ledger['estimated_unsettled_payout']);
+        $this->assertEquals(27500, $ledger['profit_before_ads']);
+        $this->assertEquals(90000, collect($result['daily'])->sum('net_sales'));
+        $this->assertEquals(27500, $result['current']['estimated_profit']);
+    }
+
+    public function test_seller_voucher_is_deducted_from_undiscounted_price_once(): void
+    {
+        $order = $this->orderWithCost($this->store('GROSS'), 'TO_CONFIRM_RECEIVE', 40000, 0);
+        MarketplaceOrderSettlement::where('order_id', $order->id)->firstOrFail()->update([
+            'seller_voucher' => 10000,
+            'settlement_time' => null,
+            'raw_json' => ['income_details' => [
+                'order_selling_price' => 100000,
+                'voucher_from_seller' => 10000,
+            ]],
+        ]);
+
+        $current = app(MarketplaceAnalyticsSummaryService::class)->kpis($this->filters)['current'];
+        $this->assertEquals(90000, $current['profit_ledger']['net_sales']);
+        $this->assertEquals(67500, $current['estimated_unsettled_payout']);
+        $this->assertEquals(27500, $current['estimated_profit']);
+    }
+
+    public function test_pending_returns_do_not_reuse_stale_settlement_income(): void
+    {
+        $store = $this->store('PENDING-RETURNS');
+        $first = $this->orderWithCost($store, 'RETURNING', 40000, 80000);
+        $second = $this->orderWithCost($store, 'RETURNED', 20000, 50000);
+        MarketplaceOrderSettlement::whereIn('order_id', [$first->id, $second->id])
+            ->update(['settlement_time' => null]);
+        $this->estimate($second, -500);
+
+        $ledger = app(MarketplaceAnalyticsSummaryService::class)->kpis($this->filters)['current']['profit_ledger'];
+        $this->assertEquals(0, $ledger['cash_payout']);
+        $this->assertEquals(-500, $ledger['estimated_unsettled_payout']);
+        $this->assertEquals(-60500, $ledger['profit_before_ads']);
+        $this->assertEquals(2, $ledger['unresolved_return_count']);
+        $this->assertTrue($ledger['is_incomplete']);
+    }
+
+    public function test_marketplace_fee_estimate_is_separate_from_all_payout_deductions(): void
+    {
+        $store = $this->store('FEES');
+        $this->orderWithCost($store, 'COMPLETED', 40000, 80000);
+        $pending = $this->orderWithCost($store, 'TO_CONFIRM_RECEIVE', 40000, 0);
+        $this->estimate($pending, 80000);
+
+        $current = app(MarketplaceAnalyticsSummaryService::class)->kpis($this->filters)['current'];
+        $this->assertEquals(160000, $current['estimated_payout']);
+        $this->assertEquals(40000, $current['total_deductions_estimate']);
+        $this->assertEquals(20000, $current['estimated_unsettled_deductions']);
+        $this->assertEquals(10000, $current['estimated_unsettled_marketplace_fee']);
+        $this->assertEquals(20000, $current['marketplace_fee_estimate']);
+        $this->assertEquals(80000, $current['estimated_profit']);
     }
 
     public function test_booking_only_stub_is_marked_not_applicable_and_excluded_from_profit(): void

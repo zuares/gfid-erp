@@ -51,8 +51,8 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame(3, $current['order_total']);
         $this->assertSame(3, $current['cash_unsettled_order_count']);
         $this->assertSame(1200000.0, (float) $current['cash_unsettled_order_revenue']);
-        $this->assertSame(948000.0, (float) $current['estimated_unsettled_payout']);
-        $this->assertSame(252000.0, (float) $current['marketplace_fee_estimate']);
+        $this->assertSame(900000.0, (float) $current['estimated_unsettled_payout']);
+        $this->assertSame(300000.0, (float) $current['marketplace_fee_estimate']);
         $this->assertSame(1200000.0, (float) $current['gmv']);
         $this->assertSame((float) $current['estimated_profit'], (float) $current['estimated_net_profit']);
         $this->assertSame((float) $current['settled_profit'], (float) $current['realized_net_profit']);
@@ -571,20 +571,20 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
 
         $this->assertSame(40000.0, (float) $current['hpp_total']);
         $this->assertSame(0.0, (float) $current['hpp_shipped']);
-        $this->assertSame(79000.0, (float) $current['estimated_payout']);
-        $this->assertSame(-72000.0, (float) $current['estimated_net_profit']);
+        $this->assertSame(75000.0, (float) $current['estimated_payout']);
+        $this->assertSame(-76000.0, (float) $current['estimated_net_profit']);
         $this->assertSame((float) $current['estimated_profit'], (float) $current['estimated_net_profit']);
         $this->assertSame(111000.0, (float) $current['ad_cost']);
-        $this->assertSame(-72000.0, (float) $current['net_profit_after_ads']);
-        $this->assertSame(-72.0, (float) $current['margin_after_ads']);
+        $this->assertSame(-76000.0, (float) $current['net_profit_after_ads']);
+        $this->assertSame(-76.0, (float) $current['margin_after_ads']);
         $audit = $current['net_profit_after_ads_audit'];
         $this->assertSame('estimated_payout - hpp_total - ad_cost', $audit['formula']);
-        $this->assertSame(79000.0, (float) $audit['estimated_payout']);
+        $this->assertSame(75000.0, (float) $audit['estimated_payout']);
         $this->assertSame(40000.0, (float) $audit['hpp_total']);
         $this->assertSame(100000.0, (float) $audit['ad_cost_before_tax']);
         $this->assertSame(11000.0, (float) $audit['ad_cost_vat']);
         $this->assertSame(111000.0, (float) $audit['ad_cost']);
-        $this->assertSame(-72000.0, (float) $audit['calculated_net_profit']);
+        $this->assertSame(-76000.0, (float) $audit['calculated_net_profit']);
         $this->assertSame(0.0, (float) $audit['difference']);
         $this->assertSame('review', $audit['status']);
         $this->assertSame('estimated', $current['ads_data_quality']['status']);
