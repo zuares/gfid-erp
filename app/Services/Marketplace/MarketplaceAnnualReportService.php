@@ -8,13 +8,21 @@ final class MarketplaceAnnualReportService
 {
     public function __construct(private MarketplaceAnalyticsSummaryService $analytics) {}
 
-    public function financialYear(int $year, array $scope, bool $previous = false): array
+    public function financialYear(int $year, array $scope, bool $previous = false, ?int $month = null): array
     {
         $today = CarbonImmutable::today();
         $start = CarbonImmutable::create($year - ($previous ? 1 : 0), 1, 1)->startOfDay();
         $end = $year === $today->year
             ? ($previous ? $today->subYearNoOverflow() : $today)
             : $start->endOfYear();
+        if ($month !== null) {
+            $monthStart = $start->setMonth($month);
+            if ($monthStart->greaterThan($end)) {
+                return [];
+            }
+            $start = $monthStart;
+            $end = $monthStart->endOfMonth()->lessThan($end) ? $monthStart->endOfMonth() : $end;
+        }
         $months = $this->analytics->reportProfitMonths(array_merge($scope, [
             'date_from' => $start->toDateString(), 'date_to' => $end->toDateString(),
         ]));

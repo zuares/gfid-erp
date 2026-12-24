@@ -11,6 +11,8 @@
     'summary' => null,
     'label' => 'Periode Data',
     'class' => '',
+    'navigationUrl' => null,
+    'initialView' => 'default',
 ])
 
 @php
@@ -21,11 +23,13 @@
         'pickerId' => $pickerId,
         'formId' => $formId,
         'inputIdPrefix' => $inputIdPrefix,
+        'navigationUrl' => $navigationUrl,
+        'initialView' => $initialView,
     ];
 @endphp
 
-<input type="hidden" name="{{ $nameFrom }}" id="{{ $inputIdPrefix }}-from" value="{{ $dateFrom }}" data-gf-date="off">
-<input type="hidden" name="{{ $nameTo }}" id="{{ $inputIdPrefix }}-to" value="{{ $dateTo }}" data-gf-date="off">
+<input type="hidden" name="{{ $nameFrom }}" id="{{ $inputIdPrefix }}-from" value="{{ $dateFrom }}" data-gf-date="off" @disabled($navigationUrl)>
+<input type="hidden" name="{{ $nameTo }}" id="{{ $inputIdPrefix }}-to" value="{{ $dateTo }}" data-gf-date="off" @disabled($navigationUrl)>
 
 <div id="{{ $pickerId }}" class="gf-period-picker {{ $class }}" data-gf-period-picker>
     <button type="button" class="gf-period-trigger" data-gf-period-trigger aria-expanded="false" aria-controls="{{ $pickerId }}-popover">
@@ -47,6 +51,9 @@
                 <button type="button" class="gf-period-option" data-gf-period-view="week">Per Minggu <span class="arrow">›</span></button>
                 <button type="button" class="gf-period-option" data-gf-period-view="month">Per Bulan <span class="arrow">›</span></button>
                 <button type="button" class="gf-period-option" data-gf-period-view="year">Berdasarkan Tahun <span class="arrow">›</span></button>
+                @if($navigationUrl)
+                    <button type="button" class="gf-period-option" data-gf-period-view="range">Rentang tanggal <span class="arrow">›</span></button>
+                @endif
             </div>
 
             <div class="gf-period-panel" data-gf-period-panel="default">
@@ -58,18 +65,27 @@
                     <span>Tentukan rentang tanggal</span>
                 </button>
                 <input id="{{ $inputIdPrefix }}-range" class="gf-period-range-input" type="text" value="{{ $dateFrom }} to {{ $dateTo }}" aria-hidden="true" tabindex="-1" data-gf-date="off">
+                @if($navigationUrl)
+                    <div data-gf-period-range-fallback hidden>
+                        <label>Dari <input type="date" data-gf-date="off" data-fallback-from value="{{ $dateFrom }}"></label>
+                        <label>Sampai <input type="date" data-gf-date="off" data-fallback-to value="{{ $dateTo }}"></label>
+                        <button type="button" data-fallback-apply>Terapkan</button>
+                    </div>
+                @endif
             </div>
 
             <div class="gf-period-panel" data-gf-period-panel="day" hidden>
                 <div class="gf-period-eyebrow">Per Hari</div>
                 <div class="gf-period-title">Pilih hari</div>
                 <div class="gf-period-calendar-wrap"><input id="{{ $inputIdPrefix }}-day" type="text" aria-label="Pilih hari" data-gf-date="off"></div>
+                @if($navigationUrl)<input type="date" data-gf-date="off" data-gf-period-fallback="day" hidden value="{{ $dateFrom }}" aria-label="Pilih hari">@endif
             </div>
 
             <div class="gf-period-panel" data-gf-period-panel="week" hidden>
                 <div class="gf-period-eyebrow">Per Minggu</div>
                 <div class="gf-period-title">Pilih minggu</div>
                 <div class="gf-period-calendar-wrap"><input id="{{ $inputIdPrefix }}-week" type="text" aria-label="Pilih minggu" data-gf-date="off"></div>
+                @if($navigationUrl)<input type="date" data-gf-date="off" data-gf-period-fallback="week" hidden value="{{ $dateFrom }}" aria-label="Pilih tanggal dalam minggu">@endif
             </div>
 
             <div class="gf-period-panel" data-gf-period-panel="month" hidden>
@@ -169,6 +185,29 @@
             .gf-period-grid button:hover, .gf-period-grid button.is-selected { border-color: color-mix(in srgb, var(--gf-period-accent) 42%, transparent); background: color-mix(in srgb, var(--gf-period-accent-soft) 72%, transparent); color: var(--gf-period-accent); transform: translateY(-1px); }
             .gf-period-grid button:disabled { cursor: not-allowed; color: #cbd5e1; background: rgba(148,163,184,.07); }
             .gf-period-picker :focus-visible { outline: 2px solid var(--gf-period-accent); outline-offset: 2px; }
+            .gf-period-picker--analytics { width:100%; --gf-period-accent:#e54832; --gf-period-accent-soft:color-mix(in srgb, #e54832 10%, var(--gf-period-card)); }
+            .gf-period-picker [hidden] { display:none !important; }
+            body[data-theme="dark"] .gf-period-picker--analytics { --gf-period-accent:#ff806c; }
+            .gf-period-picker--analytics .gf-period-trigger { gap:.65rem; padding:.55rem .75rem; }
+            .gf-period-picker--analytics .gf-period-trigger-label,
+            .gf-period-picker--analytics .gf-period-trigger-preset,
+            .gf-period-picker--analytics .gf-period-trigger-summary { font-size:.8rem; }
+            .gf-period-picker--analytics .gf-period-popover { width:min(720px, calc(100vw - 24px)); border-radius:12px; }
+            .gf-period-picker--analytics .gf-period-layout { grid-template-columns: minmax(155px, 39%) minmax(0, 1fr); }
+            .gf-period-picker--analytics .gf-period-menu { padding:.4rem 0; }
+            .gf-period-picker--analytics .gf-period-option.is-selected,
+            .gf-period-picker--analytics .gf-period-option:hover { background:var(--gf-period-soft); color:var(--gf-period-accent); }
+            .gf-period-picker--analytics .gf-period-grid button.is-selected { background:var(--gf-period-card); color:var(--gf-period-accent); border-color:transparent; font-weight:750; }
+            .gf-period-picker--analytics .gf-period-option { min-height:50px; border-radius:0; padding:.65rem 1.2rem; font-size:1rem; font-weight:550; }
+            .gf-period-picker--analytics .gf-period-panel { padding:0; background:var(--gf-period-card); }
+            .gf-period-picker--analytics .gf-period-nav { padding:.8rem 1.2rem; min-height:64px; border-bottom:1px solid var(--gf-period-line); }
+            .gf-period-picker--analytics .gf-period-nav strong { font-size:1.15rem; }
+            .gf-period-picker--analytics .gf-period-grid { margin:0; padding:.7rem; gap:.35rem; }
+            .gf-period-picker--analytics .gf-period-grid button { min-height:86px; border-color:transparent; font-size:1rem; font-weight:550; }
+            .gf-period-picker--analytics .gf-period-grid button:disabled { background:transparent; opacity:.55; }
+            .gf-period-picker--analytics [data-gf-period-panel="default"],
+            .gf-period-picker--analytics [data-gf-period-panel="day"],
+            .gf-period-picker--analytics [data-gf-period-panel="week"] { padding:.8rem; }
             .gf-period-picker .gf-period-trigger { min-height: 44px; }
             .gf-period-option, .gf-period-grid button { min-height: 40px; }
             .gf-period-option:hover, .gf-period-grid button:hover, .gf-period-trigger:hover { transform: none; }
@@ -185,6 +224,10 @@
                 .gf-period-layout { grid-template-columns: 1fr; }
                 .gf-period-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .2rem; border-right: 0; border-bottom: 1px solid rgba(148,163,184,.17); }
                 .gf-period-divider { grid-column: 1 / -1; }
+                .gf-period-picker--analytics .gf-period-layout { grid-template-columns:1fr; }
+                .gf-period-picker--analytics .gf-period-menu { grid-template-columns:repeat(2,minmax(0,1fr)); padding:.3rem; }
+                .gf-period-picker--analytics .gf-period-option { min-height:38px; padding:.4rem .55rem; border-radius:7px; font-size:.75rem; }
+                .gf-period-picker--analytics .gf-period-grid button { min-height:40px; font-size:.85rem; }
             }
             @media (prefers-reduced-motion: reduce) {
                 .gf-period-picker * { transition: none !important; }
@@ -199,7 +242,7 @@
             const config = @json($componentConfig);
             const root = document.getElementById(config.pickerId);
             const form = config.formId ? document.getElementById(config.formId) : root?.closest('form');
-            if (!root || !form || typeof window.flatpickr !== 'function') return;
+            if (!root || (!form && !config.navigationUrl) || (typeof window.flatpickr !== 'function' && !config.navigationUrl)) return;
 
             const fromInput = document.getElementById(config.inputIdPrefix + '-from');
             const toInput = document.getElementById(config.inputIdPrefix + '-to');
@@ -219,11 +262,19 @@
             const yearGrid = root.querySelector('[data-gf-period-year-grid]');
             const yearRange = root.querySelector('[data-gf-period-year-range]');
             const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
-            const locale = window.flatpickr.l10ns?.id || 'default';
+            const locale = window.flatpickr?.l10ns?.id || 'default';
             let monthViewYear = new Date().getFullYear();
             let yearViewStart = Math.floor(new Date().getFullYear() / 10) * 10;
 
             const dateToYmd = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+            const todayDate = () => {
+                if (!config.navigationUrl) return new Date();
+                const parts = new Intl.DateTimeFormat('en-CA', {
+                    timeZone:'Asia/Jakarta', year:'numeric', month:'2-digit', day:'2-digit'
+                }).formatToParts(new Date());
+                const part = type => Number(parts.find(p => p.type === type).value);
+                return new Date(part('year'),part('month') - 1,part('day'));
+            };
             const parseYmd = value => {
                 if (!value) return null;
                 const parts = value.split('-').map(Number);
@@ -249,7 +300,7 @@
                 rangePicker?._flatpickr?.close();
             };
             const setView = view => {
-                panels.forEach(panel => { panel.hidden = panel.dataset.gfPeriodPanel !== view; });
+                panels.forEach(panel => { panel.hidden = panel.dataset.gfPeriodPanel !== (view === 'range' ? 'default' : view); });
                 root.querySelectorAll('[data-gf-period-view]').forEach(option => {
                     const active = option.dataset.gfPeriodView === view;
                     option.classList.toggle('is-selected', active);
@@ -271,6 +322,32 @@
                 });
             };
             const submitPeriod = (from, to, label, view = 'default') => {
+                if (config.navigationUrl) {
+                    const url = new URL(config.navigationUrl, location.href);
+                    url.search = location.search;
+                    const params = url.searchParams;
+                    const platform = document.getElementById('anPlatform') || document.getElementById('annualPlatform');
+                    const store = document.getElementById('anStore') || document.getElementById('annualStore');
+                    [[platform,'platform'],[store,'store_id']].forEach(([field,key]) => {
+                        if (!field) return;
+                        if (field.value) params.set(key,field.value);
+                        else params.delete(key);
+                    });
+                    if (view === 'year') {
+                        params.set('report','annual');
+                        params.set('year',from.slice(0,4));
+                        params.delete('date_from');
+                        params.delete('date_to');
+                    } else {
+                        params.delete('report');
+                        params.delete('year');
+                        params.set('date_from',from);
+                        params.set('date_to',to);
+                        if (!params.has('compare_mode')) params.set('compare_mode','prev_month');
+                    }
+                    location.assign(url.toString());
+                    return;
+                }
                 fromInput.value = from;
                 toInput.value = to;
                 syncSummary(label, from, to);
@@ -279,7 +356,7 @@
                 form.requestSubmit();
             };
             const rangeForPreset = preset => {
-                const end = new Date();
+                const end = todayDate();
                 const start = new Date(end);
                 if (preset === 'yesterday') { start.setDate(start.getDate() - 1); end.setDate(end.getDate() - 1); }
                 else if (preset === 'last-7-days') start.setDate(start.getDate() - 6);
@@ -308,6 +385,7 @@
             };
 
             let settingWeek = false;
+            if (typeof window.flatpickr === 'function') {
             window.flatpickr(rangePicker, {
                 mode: 'range', dateFormat: 'Y-m-d', altInput: false, locale, disableMobile: true,
                 positionElement: rangeAction || trigger, defaultDate: [fromInput.value, toInput.value].filter(Boolean),
@@ -340,6 +418,29 @@
                     submitPeriod(dateToYmd(bounds.start), dateToYmd(bounds.end), 'Per Minggu', 'week');
                 },
             });
+            } else {
+                if (rangeAction) rangeAction.hidden = true;
+                const fallback = root.querySelector('[data-gf-period-range-fallback]');
+                if (fallback) {
+                    fallback.hidden = false;
+                    fallback.querySelector('[data-fallback-apply]').addEventListener('click', () => {
+                        const from = fallback.querySelector('[data-fallback-from]').value;
+                        const to = fallback.querySelector('[data-fallback-to]').value;
+                        if (from && to && from <= to) submitPeriod(from,to,'Rentang tanggal');
+                    });
+                }
+                root.querySelectorAll('[data-gf-period-fallback]').forEach(input => {
+                    input.hidden = false;
+                    input.addEventListener('change', () => {
+                        const date = parseYmd(input.value);
+                        if (!date) return;
+                        if (input.dataset.gfPeriodFallback === 'week') {
+                            const bounds = weekBounds(date);
+                            submitPeriod(dateToYmd(bounds.start),dateToYmd(bounds.end),'Per Minggu','week');
+                        } else submitPeriod(input.value,input.value,'Per Hari','day');
+                    });
+                });
+            }
 
             root.querySelectorAll('[data-gf-period-preset]').forEach(option => {
                 option.addEventListener('click', () => { const range = rangeForPreset(option.dataset.gfPeriodPreset); submitPeriod(range[0], range[1], option.dataset.gfPeriodLabel); });
@@ -356,10 +457,17 @@
                     button.type = 'button'; button.textContent = name;
                     const from = dateToYmd(new Date(year, month, 1));
                     const to = dateToYmd(new Date(year, month + 1, 0));
-                    const selected = fromInput.value === from && toInput.value === to;
+                    const selected = fromInput.value === from && (toInput.value === to ||
+                        (config.navigationUrl && toInput.value === dateToYmd(new Date())));
                     button.className = selected ? 'is-selected' : '';
                     button.setAttribute('aria-pressed', String(selected));
-                    button.addEventListener('click', () => submitPeriod(dateToYmd(new Date(year, month, 1)), dateToYmd(new Date(year, month + 1, 0)), 'Per Bulan', 'month'));
+                    const now = todayDate();
+                    button.disabled = !!config.navigationUrl && (year < 2000 || year > now.getFullYear() || (year === now.getFullYear() && month > now.getMonth()));
+                    button.addEventListener('click', () => {
+                        const end = new Date(year, month + 1, 0);
+                        const to = config.navigationUrl && dateToYmd(end) > dateToYmd(now) ? dateToYmd(now) : dateToYmd(end);
+                        submitPeriod(dateToYmd(new Date(year, month, 1)), to, 'Per Bulan', 'month');
+                    });
                     monthGrid.appendChild(button);
                 });
             };
@@ -367,7 +475,7 @@
                 yearViewStart = start;
                 yearRange.textContent = start + ' – ' + (start + 9);
                 yearGrid.replaceChildren();
-                const currentYear = new Date().getFullYear();
+                const currentYear = todayDate().getFullYear();
                 for (let year = start; year <= start + 9; year += 1) {
                     const button = document.createElement('button');
                     button.type = 'button'; button.textContent = String(year); button.disabled = year > currentYear;
@@ -390,7 +498,7 @@
                 popover.hidden = !willOpen;
                 trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
                 if (!willOpen) rangePicker._flatpickr?.close();
-                else { setView('default'); positionPopover(); }
+                else { setView(config.initialView || 'default'); positionPopover(); }
             });
             rangeAction?.addEventListener('click', () => rangePicker._flatpickr?.open());
             document.addEventListener('click', event => {

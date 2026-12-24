@@ -213,20 +213,18 @@ class MarketplaceAnalyticsSummaryService
                 'payout' => 0.0, 'fees' => 0.0, 'marketplace_fees' => 0.0, 'affiliate_fees' => 0.0, 'profit' => null,
             ];
         }
-        $units = $this->operationalBase($filters)
-            ->join('marketplace_order_items as oi', function ($join) {
-                $join->on('oi.marketplace_order_id', '=', 'mo.id')
-                    ->orOn(function ($legacy) {
-                        $legacy->on('oi.order_id', '=', 'mo.id')->whereNull('oi.marketplace_order_id');
-                    });
-            })
-            ->whereRaw($this->isRevenueStatus())
-            ->where('oi.data_status', 'valid')
-            ->selectRaw("{$month} AS month_key, SUM(CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END) AS sold")
-            ->groupByRaw($month)->get();
-        foreach ($units as $row) {
-            if (isset($totals[$row->month_key])) {
-                $totals[$row->month_key]['sold'] = (int) $row->sold;
+        foreach (['marketplace_order_id', 'order_id'] as $key) {
+            $units = $this->operationalBase($filters)
+                ->join('marketplace_order_items as oi', 'oi.'.$key, '=', 'mo.id')
+                ->when($key === 'order_id', fn ($query) => $query->whereNull('oi.marketplace_order_id'))
+                ->whereRaw($this->isRevenueStatus())
+                ->where('oi.data_status', 'valid')
+                ->selectRaw("{$month} AS month_key, SUM(CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END) AS sold")
+                ->groupByRaw($month)->get();
+            foreach ($units as $row) {
+                if (isset($totals[$row->month_key])) {
+                    $totals[$row->month_key]['sold'] += (int) $row->sold;
+                }
             }
         }
         $this->operationalBase($filters)
@@ -234,13 +232,12 @@ class MarketplaceAnalyticsSummaryService
             ->whereNotNull('mo.raw_json')
             ->whereNotExists(function ($query) {
                 $query->selectRaw('1')->from('marketplace_order_items as oi')
-                    ->where('oi.data_status', 'valid')
-                    ->where(function ($link) {
-                        $link->whereColumn('oi.marketplace_order_id', 'mo.id')
-                            ->orWhere(function ($legacy) {
-                                $legacy->whereNull('oi.marketplace_order_id')->whereColumn('oi.order_id', 'mo.id');
-                            });
-                    });
+                    ->where('oi.data_status', 'valid')->whereColumn('oi.marketplace_order_id', 'mo.id');
+            })
+            ->whereNotExists(function ($query) {
+                $query->selectRaw('1')->from('marketplace_order_items as oi')
+                    ->where('oi.data_status', 'valid')->whereNull('oi.marketplace_order_id')
+                    ->whereColumn('oi.order_id', 'mo.id');
             })
             ->select(['mo.id as id', 'mo.raw_json'])
             ->selectRaw("{$month} AS period_key")

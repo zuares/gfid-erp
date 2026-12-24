@@ -56,15 +56,17 @@ class MarketplaceAnalyticsController extends Controller
         $filters = $this->validateAnalyticsScope($request->validate([
             'year' => ['required', 'integer', 'min:2000', 'max:'.now()->year],
             'previous' => ['nullable', 'boolean'],
+            'month' => ['nullable', 'integer', 'between:1,12'],
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
             'platform' => ['nullable', 'in:shopee,tiktok'],
         ]));
         $year = (int) $filters['year'];
         $previous = (bool) ($filters['previous'] ?? false);
-        unset($filters['year'], $filters['previous']);
-        $key = 'marketplace:analytics:annual-financials:v1:'.sha1(json_encode([$year, $previous, $filters], JSON_THROW_ON_ERROR));
+        $month = isset($filters['month']) ? (int) $filters['month'] : null;
+        unset($filters['year'], $filters['previous'], $filters['month']);
+        $key = 'marketplace:analytics:annual-financials:v2:'.sha1(json_encode([$year, $previous, $month, $filters], JSON_THROW_ON_ERROR));
 
-        return $this->json(['months' => Cache::remember($key, now()->addMinutes(5), fn () => $report->financialYear($year, $filters, $previous))]);
+        return $this->json(['months' => Cache::remember($key, now()->addMinutes(5), fn () => $report->financialYear($year, $filters, $previous, $month))]);
     }
 
     public function annualYear(Request $request, MarketplaceAnnualReportService $report): JsonResponse

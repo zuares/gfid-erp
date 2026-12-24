@@ -41,6 +41,9 @@ class MarketplaceAnnualReportTest extends TestCase
         $snapshot = $analytics->reportSnapshot(['store_id' => $store->id, 'date_from' => '2024-02-01', 'date_to' => '2024-02-29']);
         $row = $report->year(2024, ['store_id' => $store->id])[1]['current'];
         $financial = $report->financialYear(2024, ['store_id' => $store->id])['2024-02'];
+        $this->assertEquals($financial, $report->financialYear(2024, ['store_id' => $store->id], false, 2)['2024-02']);
+        $this->assertEquals($financial, $report->financialYear(2025, ['store_id' => $store->id], true, 2)['2024-02']);
+        $this->assertSame([], $report->financialYear(2024, ['store_id' => $store->id], false, 3));
         $this->assertEquals($snapshot['gmv'], $row['gmv']);
         $this->assertEquals($snapshot['placed_order_count'], $row['orders']);
         $this->assertSame(1, $row['sold']);
@@ -72,6 +75,8 @@ class MarketplaceAnnualReportTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors(['year', 'month']);
         $this->actingAs($user)->getJson('/api/marketplace/analytics-annual-month-detail?year=1999&month=13')
             ->assertUnprocessable()->assertJsonValidationErrors(['year', 'month']);
+        $this->actingAs($user)->getJson('/api/marketplace/analytics-annual-financials?year=2024&month=13')
+            ->assertUnprocessable()->assertJsonValidationErrors(['month']);
     }
 
     public function test_sold_units_use_valid_items_and_fall_back_to_raw_order_items(): void

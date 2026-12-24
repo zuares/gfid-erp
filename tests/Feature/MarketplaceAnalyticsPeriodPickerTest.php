@@ -16,17 +16,17 @@ class MarketplaceAnalyticsPeriodPickerTest extends TestCase
 
         $this->actingAs($user)->get('/marketplace/analytics?date_from=2024-02-01&date_to=2024-02-29')
             ->assertOk()
-            ->assertSee('data-analytics-period', false)
-            ->assertSee('data-mode="monthly"', false)
+            ->assertSee('id="analytics-period-picker"', false)
+            ->assertSee('data-gf-period-view="month"', false)
             ->assertSee('Februari 2024')
-            ->assertSee('Gunakan rentang tanggal')
+            ->assertSee('Tentukan rentang tanggal')
             ->assertDontSee('data-report-annual', false);
 
         $this->actingAs($user)->get('/marketplace/analytics?report=annual&year=2024')
             ->assertOk()
-            ->assertSee('data-analytics-period', false)
-            ->assertSee('data-mode="annual"', false)
-            ->assertSee('Tahunan · 2024')
+            ->assertSee('id="analytics-period-picker"', false)
+            ->assertSee('data-gf-period-view="year"', false)
+            ->assertSee('Berdasarkan Tahun')
             ->assertSee('Rincian bulanan')
             ->assertDontSee('data-report-monthly', false);
     }

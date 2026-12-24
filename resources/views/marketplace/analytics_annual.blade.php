@@ -384,7 +384,7 @@
         monthDetails.set(month,{state:'loading'});
         updateMonthPanels(month);
         try {
-            const payload = await requestReport(@json(url('/api/marketplace/analytics-annual-month-detail')),{month});
+            const payload = await requestReport(@json('/api/marketplace/analytics-annual-month-detail'),{month});
             if (!Array.isArray(payload.days)) throw new Error('Invalid daily report');
             monthDetails.set(month,{state:'ready',days:payload.days});
         } catch (error) {
@@ -416,9 +416,9 @@
             const monthLabel = c
                 ? '<button type="button" class="annual-month-toggle" id="annualMonthToggle' + r.month + '" data-month-toggle="' + r.month + '" aria-expanded="' + (openMonth === r.month) + '" aria-controls="annualMonthPanel' + r.month + '"><i class="bi bi-chevron-down" aria-hidden="true"></i>' + months[i] + '</button>'
                 : months[i];
-            return '<tr><th scope="row">' + monthLabel + (status ? '<small class="annual-note d-block">' + status + '</small>' : '') +
+            return '<tr data-report-month="' + r.month + '"><th scope="row">' + monthLabel + (status ? '<small class="annual-note d-block">' + status + '</small>' : '') +
                 (c?.incomplete && profitState === 'ready' ? '<small class="annual-note d-block">Ledger sementara</small>' : '') + '</th>' +
-                reportCells(c,profitState === 'ready') + monthCell('MoM', growthCell(c ? growth(c.gmv,prior) : null)) +
+                reportCells(c,profitState === 'ready' || c?.net_sales != null) + monthCell('MoM', growthCell(c ? growth(c.gmv,prior) : null)) +
                 monthCell('YoY', growthCell(c ? growth(c.gmv,r.previous?.gmv) : null)) +
                 '</tr>' + (c ? '<tr class="annual-detail-row" id="annualMonthPanel' + r.month + '" hidden><td colspan="12"><div class="annual-detail-panel" role="region" aria-labelledby="annualMonthToggle' + r.month + '"></div></td></tr>' : '');
         }).join('');
@@ -454,16 +454,27 @@
         const params = new URLSearchParams({year,...extra});
         if (scope.platform) params.set('platform',scope.platform);
         if (scope.store_id) params.set('store_id',scope.store_id);
-        const response = await fetch(endpoint + '?' + params, {headers:{Accept:'application/json'},credentials:'same-origin'});
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        return response.json();
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 60000);
+        try {
+            const response = await fetch(endpoint + '?' + params, {
+                headers:{Accept:'application/json'}, credentials:'same-origin', signal:controller.signal
+            });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            if (response.redirected || !response.headers.get('content-type')?.includes('application/json')) {
+                throw new Error('Sesi berakhir atau respons laporan tidak valid');
+            }
+            return await response.json();
+        } finally {
+            clearTimeout(timeout);
+        }
     }
     async function loadRows() {
         el('annualRetry').disabled = true;
         rows.forEach(r => r.status = 'loading');
         render();
         try {
-            const payload = await requestReport(@json(url('/api/marketplace/analytics-annual-year')));
+            const payload = await requestReport(@json('/api/marketplace/analytics-annual-year'));
             if (!Array.isArray(payload.rows) || payload.rows.length !== 12) throw new Error('Invalid report');
             payload.rows.forEach((r,i) => Object.assign(rows[i],r));
         } catch (error) {
@@ -474,57 +485,85 @@
         render();
         if (ready() && profitState === 'idle') loadFinancials();
     }
+    const loadedFinancialMonths = new Set();
+    const loadedPreviousMonths = new Set();
+    let previousLoading = false;
+    function updateFinancialRow(row) {
+        const target = el('annualRows').querySelector('[data-report-month="' + row.month + '"]');
+        if (!target) return;
+        const holder = document.createElement('tr');
+        holder.innerHTML = reportCells(row.current,true);
+        const cells = target.querySelectorAll(':scope > td');
+        for (let index = 5; index <= 8; index++) {
+            if (cells[index] && holder.children[index]) cells[index].replaceWith(holder.children[index].cloneNode(true));
+        }
+    }
+    async function fetchFinancialMonths(previous = false) {
+        const loaded = previous ? loadedPreviousMonths : loadedFinancialMonths;
+        const pending = rows.filter(r => r.current && !loaded.has(r.month));
+        let index = 0;
+        let failures = 0;
+        const worker = async () => {
+            while (index < pending.length) {
+                const row = pending[index++];
+                try {
+                    const payload = await requestReport(@json('/api/marketplace/analytics-annual-financials'),
+                        {month:row.month,...(previous ? {previous:1} : {})});
+                    if (!payload.months || typeof payload.months !== 'object') throw new Error('Invalid financial report');
+                    const key = String(year - (previous ? 1 : 0)) + row.date_from.slice(4,7);
+                    const empty = {net_sales:0,cogs:0,gross_profit:0,ads:0,profit:0};
+                    const value = payload.months[key] || empty;
+                    if (previous) {
+                        Object.assign(row.previous,value);
+                        previousFinancials[key] = value;
+                    } else {
+                        Object.assign(row.current,value);
+                        currentFinancials[key] = value;
+                        updateFinancialRow(row);
+                    }
+                    loaded.add(row.month);
+                } catch (error) {
+                    failures++;
+                    console.error('Annual financial month failed',row.month,error);
+                }
+                if (!previous) {
+                    el('annualProfitStatus').textContent = 'Memuat ledger ' + loaded.size + '/' + rows.filter(r => r.current).length + ' bulan…';
+                }
+            }
+        };
+        await Promise.all([worker(),worker()]);
+        return failures;
+    }
     async function loadFinancials() {
         if (!ready() || profitState === 'loading' || profitState === 'ready') return;
         profitState = 'loading';
-        el('annualProfitStatus').textContent = 'Memuat ledger tahun terpilih dan pembanding…';
+        currentFinancials = currentFinancials || {};
         render();
-        try {
-            const endpoint = @json(url('/api/marketplace/analytics-annual-financials'));
-            currentFinancials = (await requestReport(endpoint)).months;
-            if (!currentFinancials) throw new Error('Invalid financial report');
-            rows.forEach(r => {
-                if (!r.current) return;
-                const month = r.date_from.slice(0,7);
-                const empty = {net_sales:0,cogs:0,gross_profit:0,ads:0,profit:0};
-                Object.assign(r.current,currentFinancials[month] || empty);
-            });
-            profitState = 'ready';
-            el('annualChartProfitOption').disabled = false;
-            const incomplete = financialTotals(currentFinancials).incomplete;
-            el('annualProfitStatus').textContent = incomplete
-                ? 'Ledger dimuat. Sebagian data COGS, pencairan, retur, atau iklan masih perlu ditinjau. Profit bersifat sementara.'
+        const failures = await fetchFinancialMonths();
+        profitState = failures ? 'error' : 'ready';
+        el('annualChartProfitOption').disabled = profitState !== 'ready';
+        el('annualProfitStatus').textContent = failures
+            ? 'Sebagian ledger gagal dimuat. Tekan tombol untuk mencoba lagi.'
+            : financialTotals(currentFinancials).incomplete
+                ? 'Ledger dimuat. Sebagian data COGS, pencairan, retur, atau iklan masih perlu ditinjau.'
                 : 'Ledger dimuat. Margin memakai penjualan neto ledger sebagai dasar.';
-            render();
-            try {
-                previousFinancials = (await requestReport(endpoint,{previous:1})).months;
-                if (!previousFinancials) throw new Error('Invalid comparison report');
-                rows.forEach(r => {
-                    if (!r.previous || !r.date_from) return;
-                    const month = String(year - 1) + r.date_from.slice(4,7);
-                    const empty = {net_sales:0,cogs:0,gross_profit:0,ads:0,profit:0};
-                    Object.assign(r.previous,previousFinancials[month] || empty);
-                });
-            } catch (comparisonError) {
-                previousFinancials = null;
-                console.error('Annual financial comparison failed',comparisonError);
-                el('annualProfitStatus').textContent += ' Pembanding tahun lalu belum tersedia.';
-            }
-        } catch (error) {
-            console.error('Annual financials failed',error);
-            profitState = 'error';
-            el('annualProfitStatus').textContent = 'Rincian belum berhasil dimuat. Tekan tombol untuk mencoba lagi.';
-        }
-        if (profitState === 'ready') {
-            renderFinancials();
-            renderChart();
-        } else {
-            render();
-        }
+        render();
+        if (profitState === 'ready') loadPreviousIfNeeded();
+    }
+    async function loadPreviousIfNeeded() {
+        if (profitState !== 'ready' || previousLoading || !el('annualCompare').checked || el('annualMetric').value !== 'profit') return;
+        if (loadedPreviousMonths.size === rows.filter(r => r.current).length) return;
+        previousLoading = true;
+        previousFinancials = previousFinancials || {};
+        const failures = await fetchFinancialMonths(true);
+        previousLoading = false;
+        if (failures) el('annualProfitStatus').textContent += ' Pembanding profit belum lengkap.';
+        renderFinancials();
+        renderChart();
     }
     el('annualPlatform').addEventListener('change', () => { el('annualStore').value = ''; });
-    el('annualMetric').addEventListener('change',renderChart);
-    el('annualCompare').addEventListener('change',renderChart);
+    el('annualMetric').addEventListener('change', () => { renderChart(); loadPreviousIfNeeded(); });
+    el('annualCompare').addEventListener('change', () => { renderChart(); loadPreviousIfNeeded(); });
     el('annualRetry').addEventListener('click',loadRows);
     el('annualProfitLoad').addEventListener('click',loadFinancials);
     el('annualRows').addEventListener('click', event => {
