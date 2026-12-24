@@ -1906,7 +1906,8 @@
     .an-revenue-workspace [hidden] { display:none !important; }
     .an-revenue-views, .an-revenue-views > section, .an-revenue-daily-table { min-width:0; max-width:100%; }
     .an-revenue-views { display:grid; gap:var(--gf-space-section, 16px); padding:1rem; border:1px solid var(--gf-color-line, #e4e7ec); border-top:0; border-radius:0 0 var(--gf-radius-card, 16px) var(--gf-radius-card, 16px); background:var(--gf-color-surface, var(--card, #fff)); }
-    .an-revenue-daily-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.65rem; }
+    .an-revenue-daily-kpis { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.65rem; }
+    .an-revenue-profit-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:.8rem; }
     .an-revenue-daily-kpi { display:grid; gap:.3rem; padding:.8rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:var(--gf-radius-control,10px); background:var(--gf-color-surface-muted,#f8fafc); }
     .an-revenue-daily-kpi span, .an-revenue-daily-kpi small, .an-revenue-daily-head p, .an-revenue-daily-note, .an-revenue-cell-note { color:var(--gf-color-muted,#667085); font-size:.72rem; }
     .an-revenue-daily-kpi strong { color:var(--gf-color-content,#101828); font-size:1rem; font-variant-numeric:tabular-nums; }

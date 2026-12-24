@@ -235,7 +235,7 @@ class MarketplaceAnalyticsSummaryService
      */
     private function kpiSnapshot(array $filters): array
     {
-        $key = 'marketplace:analytics:snapshot:v5:'.$this->aggregateScopeKey($filters);
+        $key = 'marketplace:analytics:snapshot:v6:'.$this->aggregateScopeKey($filters);
 
         return Cache::remember($key, now()->addSeconds(20), fn (): array => $this->computeKpiSnapshot($filters));
     }
@@ -3520,6 +3520,8 @@ class MarketplaceAnalyticsSummaryService
         $days = [];
         $empty = static fn (): array => [
             'net_sales' => 0.0, 'cash_payout' => 0.0, 'estimated_unsettled_payout' => 0.0,
+            'marketplace_fees_settled' => 0.0, 'marketplace_fee_order_count' => 0,
+            'missing_marketplace_fee_count' => 0, 'net_payout_order_count' => 0,
             'cogs' => 0.0, 'cogs_settled' => 0.0, 'cogs_unsettled' => 0.0,
             'cash_net_sales' => 0.0, 'unsettled_net_sales' => 0.0,
             'ad_cost' => 0.0, 'return_cogs_pending_review' => 0.0,
@@ -3550,7 +3552,8 @@ class MarketplaceAnalyticsSummaryService
             'ms.raw_json as settlement_raw_json', 'ms.buyer_payment_amount', 'ms.seller_voucher',
             'ms.final_income', 'ms.settlement_time', 'ms.drc_adjustable_refund',
             'ms.return_refund_status', 'ie.estimated_escrow_amount',
-        ])->selectRaw('DATE(COALESCE(mo.ordered_at, mo.order_date)) AS order_day')
+        ])->addSelect(array_map(fn (string $field): string => 'ms.'.$field, self::MARKETPLACE_FEE_FIELDS))
+            ->selectRaw('DATE(COALESCE(mo.ordered_at, mo.order_date)) AS order_day')
             ->selectRaw('CASE WHEN '.$this->returnRefundExistsSql().' THEN 1 ELSE 0 END AS has_return');
 
         $query->chunkById(250, function ($orders) use (&$days, $empty, $rates): void {
@@ -3596,6 +3599,23 @@ class MarketplaceAnalyticsSummaryService
                     // Preserve signed finance adjustments. A reversal-only statement
                     // may lack the original payout, so flag it for review.
                     $day['cash_payout'] += (float) ($order->final_income ?? 0);
+                    if ($order->final_income !== null) {
+                        $day['net_payout_order_count']++;
+                    }
+                    $fees = array_map(fn (string $field) => $order->{$field} ?? null, self::MARKETPLACE_FEE_FIELDS);
+                    // Settlement columns default to zero, so zero alone cannot
+                    // establish that the provider supplied a fee breakdown.
+                    $rawFees = $this->decodeAnalyticsPayload($order->settlement_raw_json);
+                    $hasFee = count(array_filter($fees, fn ($fee): bool => (float) $fee !== 0.0)) > 0;
+                    foreach (self::MARKETPLACE_FEE_FIELDS as $field) {
+                        $hasFee = $hasFee || (array_key_exists($field, $rawFees) && is_numeric($rawFees[$field]));
+                    }
+                    if ($hasFee) {
+                        $day['marketplace_fees_settled'] += array_sum(array_map('floatval', $fees));
+                        $day['marketplace_fee_order_count']++;
+                    } else {
+                        $day['missing_marketplace_fee_count']++;
+                    }
                 } elseif ($isReturn) {
                     if ($order->final_income !== null) {
                         $day['estimated_unsettled_payout'] += (float) $order->final_income;
@@ -3696,6 +3716,8 @@ class MarketplaceAnalyticsSummaryService
 
     private function finishProfitLedger(array $ledger): array
     {
+        // Settlement final_income is already net of marketplace deductions.
+        $ledger['net_payout'] = $ledger['cash_payout'];
         $ledger['estimated_payout'] = round($ledger['cash_payout'] + $ledger['estimated_unsettled_payout'], 2);
         $ledger['profit_before_ads'] = round($ledger['estimated_payout'] - $ledger['cogs'], 2);
         $ledger['profit_after_ads'] = round($ledger['profit_before_ads'] - $ledger['ad_cost'], 2);

@@ -3,6 +3,9 @@
     const revenueDateLabel = date => dateShort(date + ' 12:00:00');
     const revenueMargin = value => value == null ? '—' : Number(value).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%';
     const revenueProfit = value => signedMoney(Number(value || 0));
+    const revenueNetPayout = item => item.net_payout_order_count > 0 ? money(item.net_payout) : '—';
+    const revenueMarketplaceFee = item => item.marketplace_fee_order_count > 0
+        ? money(item.marketplace_fees_settled) + (item.missing_marketplace_fee_count > 0 ? '*' : '') : '—';
     const revenueTable = (headers, rows, total = '') => `<div class="an-table-wrap an-revenue-daily-table"><table class="an-table"><thead><tr>${headers.map(label => `<th scope="col">${esc(label)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>${total ? `<tfoot>${total}</tfoot>` : ''}</table></div>`;
     const revenueRow = (headers, cells, className = '') => `<tr class="${className}">${cells.map((cell, index) => `<td data-label="${esc(headers[index])}">${cell}</td>`).join('')}</tr>`;
     function renderRevenueDaily() {
@@ -13,6 +16,7 @@
         if (revenueDailyState !== 'ready' || !Array.isArray(summary?.daily)) {
             const loading = revenueDailyState === 'loading';
             $('revenueDailyKpis').innerHTML = '';
+            $('revenueProfitKpis').innerHTML = '';
             targets.forEach(target => { target.innerHTML = stateMarkup(loading ? 'loading' : 'error', loading ? 'Memuat ringkasan harian…' : 'Ringkasan harian gagal dimuat', loading ? '' : 'Gunakan Refresh data untuk mencoba lagi.'); });
             return;
         }
@@ -20,31 +24,38 @@
         const rows = summary.daily.filter(row => row.profit_ledger).sort((a, b) => b.date.localeCompare(a.date));
         if (!ledger || !rows.length) {
             $('revenueDailyKpis').innerHTML = '';
+            $('revenueProfitKpis').innerHTML = '';
             targets.forEach(target => { target.innerHTML = stateMarkup('empty', 'Belum ada data pada periode ini'); });
             return;
         }
         const quality = ledger.ads_data_quality;
         const kpi = (label, value, note, tone) => `<article class="an-revenue-daily-kpi ${tone}"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(note)}</small></article>`;
         $('revenueDailyKpis').innerHTML = [
-            kpi('Sudah cair', money(ledger.cash_payout), 'Payout tercatat', 'is-success'),
+            kpi('Net payout cair', revenueNetPayout(ledger), 'Payout bersih tercatat', 'is-success'),
+            kpi('Fee marketplace cair', revenueMarketplaceFee(ledger), 'Fee tercatat pada order cair', ''),
             kpi('Belum cair', money(ledger.estimated_unsettled_payout), 'Estimasi payout', 'is-warning'),
             kpi('Profit before ads', revenueProfit(ledger.profit_before_ads), revenueMargin(ledger.margin_before_ads) + ' margin', ''),
             kpi('Profit after ads', adsMoney(ledger.profit_after_ads, quality, revenueProfit), adsMargin(ledger.margin_after_ads, quality) + ' margin · ' + adsQualityLabel(quality), quality?.has_data ? (ledger.profit_after_ads < 0 ? 'is-danger' : 'is-success') : ''),
         ].join('');
         const notice = ledger.is_incomplete ? '<p class="an-revenue-daily-note" role="note"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> Data iklan atau komponen profit perlu diperiksa. Profit setelah iklan masih sementara. Periksa HPP, payout, dan retur.</p>' : '';
-        const headers = ['Tanggal order', 'Sudah cair', 'Belum cair*', 'Est. profit after ads'];
+        const headers = ['Tanggal order', 'Fee marketplace cair', 'Net payout cair', 'Belum cair (estimasi)', 'Est. profit after ads'];
         const cells = (date, item, link) => [
             link ? `<button class="an-revenue-date-link" type="button" data-revenue-date="${esc(date)}" aria-label="Lihat breakdown ${esc(revenueDateLabel(date))}">${esc(revenueDateLabel(date))} <i class="bi bi-chevron-right" aria-hidden="true"></i></button>` : '<strong>Total</strong>',
-            esc(money(item.cash_payout)), esc(money(item.estimated_unsettled_payout)),
+            esc(revenueMarketplaceFee(item)), esc(revenueNetPayout(item)), esc(money(item.estimated_unsettled_payout)),
             `<strong class="${item.ads_data_quality?.has_data ? (item.profit_after_ads < 0 ? 'an-revenue-loss' : 'an-revenue-profit') : ''}">${esc(adsMoney(item.profit_after_ads, item.ads_data_quality, revenueProfit))}</strong><small class="an-revenue-cell-note">${esc(adsMargin(item.margin_after_ads, item.ads_data_quality))} · ${esc(adsQualityLabel(item.ads_data_quality))}</small>`,
         ];
         dailyTarget.innerHTML = notice + revenueTable(headers,
             rows.map(row => revenueRow(headers, cells(row.date, row.profit_ledger, true))),
-            revenueRow(headers, cells('', ledger, false))) + '<p class="an-revenue-daily-note">* Belum cair berupa estimasi. Klik tanggal untuk melihat breakdown profit.</p>';
+            revenueRow(headers, cells('', ledger, false))) + '<p class="an-revenue-daily-note">Fee marketplace mencakup order cair dengan rincian tersedia. * menandai fee yang belum lengkap. Net payout sudah memperhitungkan potongan platform. Klik tanggal untuk breakdown profit.</p>';
         const selected = revenueSelectedDate ? rows.filter(row => row.date === revenueSelectedDate) : rows;
+        const selectedLedger = revenueSelectedDate ? selected[0]?.profit_ledger : ledger;
+        $('revenueProfitKpis').innerHTML = selectedLedger ? [
+            kpi('Fee marketplace cair', revenueMarketplaceFee(selectedLedger), 'Fee tercatat pada order cair', ''),
+            kpi('Net payout cair', revenueNetPayout(selectedLedger), 'Payout bersih tercatat', 'is-success'),
+        ].join('') : '';
         $('revenueProfitClearDate').hidden = !revenueSelectedDate;
-        const profitHeaders = ['Tanggal', 'Net Sales', 'COGS', 'Iklan', 'Profit before ads', 'Margin before', 'Profit after ads', 'Margin after'];
-        const profitCells = (label, item) => [label, esc(money(item.net_sales)), esc(money(item.cogs)), esc(adsMoney(item.ad_cost, item.ads_data_quality)) + `<small class="an-revenue-cell-note">${esc(adsQualityLabel(item.ads_data_quality))}</small>`, esc(revenueProfit(item.profit_before_ads)), esc(revenueMargin(item.margin_before_ads)), esc(adsMoney(item.profit_after_ads, item.ads_data_quality, revenueProfit)), esc(adsMargin(item.margin_after_ads, item.ads_data_quality))];
+        const profitHeaders = ['Tanggal', 'Net Sales', 'Fee marketplace cair', 'Net payout cair', 'COGS', 'Iklan', 'Profit before ads', 'Margin before', 'Profit after ads', 'Margin after'];
+        const profitCells = (label, item) => [label, esc(money(item.net_sales)), esc(revenueMarketplaceFee(item)), esc(revenueNetPayout(item)), esc(money(item.cogs)), esc(adsMoney(item.ad_cost, item.ads_data_quality)) + `<small class="an-revenue-cell-note">${esc(adsQualityLabel(item.ads_data_quality))}</small>`, esc(revenueProfit(item.profit_before_ads)), esc(revenueMargin(item.margin_before_ads)), esc(adsMoney(item.profit_after_ads, item.ads_data_quality, revenueProfit)), esc(adsMargin(item.margin_after_ads, item.ads_data_quality))];
         $('revenueProfitTable').innerHTML = selected.length ? notice + revenueTable(profitHeaders,
             selected.map(row => revenueRow(profitHeaders, profitCells(esc(revenueDateLabel(row.date)), row.profit_ledger))),
             revenueSelectedDate ? '' : revenueRow(profitHeaders, profitCells('<strong>Total</strong>', ledger))) : stateMarkup('empty', 'Tanggal tidak tersedia');

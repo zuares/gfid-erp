@@ -341,7 +341,7 @@ class MarketplaceAnalyticsController extends Controller
 
     private function cacheKey(string $scope, array $filters): string
     {
-        return 'marketplace:analytics:v5:'.$scope.':'.sha1(implode('|', [
+        return 'marketplace:analytics:v6:'.$scope.':'.sha1(implode('|', [
             (string) ($filters['store_id'] ?? 'all'),
             (string) ($filters['platform'] ?? 'all'),
             Carbon::parse($filters['date_from'])->toDateString(),

@@ -41,6 +41,7 @@ class MarketplaceProfitLedgerTest extends TestCase
                 'store_id' => $store->id, 'order_id' => $order->id,
                 'channel_order_id' => $fixture['id'], 'settlement_time' => '2026-12-24 10:00:00',
                 'final_income' => $fixture['payout'], 'drc_adjustable_refund' => $fixture['refund'],
+                'commission_fee' => 8000, 'service_fee' => 2000, 'affiliate_fee' => 3000,
                 'data_status' => 'complete',
             ]);
         }
@@ -55,6 +56,13 @@ class MarketplaceProfitLedgerTest extends TestCase
 
         $this->assertEquals(160000, $ledger['net_sales']);
         $this->assertEquals(50000, $ledger['cogs']);
+        $this->assertEquals(20000, $ledger['marketplace_fees_settled']);
+        $this->assertEquals(130000, $ledger['net_payout']);
+        $this->assertEquals(2, $ledger['marketplace_fee_order_count']);
+        $daily = collect($summary['daily'])->keyBy('date');
+        $this->assertEquals(10000, $daily['2026-12-20']['profit_ledger']['marketplace_fees_settled']);
+        $this->assertEquals(80000, $daily['2026-12-20']['profit_ledger']['net_payout']);
+        $this->assertEquals(50000, $daily['2026-12-21']['profit_ledger']['net_payout']);
         $this->assertEquals(30000, $ledger['return_cogs_pending_review']);
         $this->assertEquals(1, $ledger['return_order_count']);
         $this->assertEquals(40000, $ledger['recorded_refund']);
@@ -76,6 +84,7 @@ class MarketplaceProfitLedgerTest extends TestCase
             ->assertOk()
             ->assertSee('data-revenue-pane="daily"', false)
             ->assertSee('data-revenue-pane="profit"', false)
+            ->assertSee('id="revenueProfitKpis"', false)
             ->assertSee('data-revenue-pane="returns"', false)
             ->assertSee('data-revenue-pane="transactions"', false);
     }
@@ -102,6 +111,8 @@ class MarketplaceProfitLedgerTest extends TestCase
             ->assertOk()->json('current.profit_ledger');
         $this->assertEquals(10000, $ledger['cogs']);
         $this->assertEquals(1, $ledger['missing_cogs_count']);
+        $this->assertEquals(0, $ledger['marketplace_fee_order_count']);
+        $this->assertEquals(0, $ledger['net_payout_order_count']);
         $this->assertTrue($ledger['is_incomplete']);
         $this->actingAs($user)->getJson('/api/marketplace/analytics-cash-orders?'.$query.'&settlement=unsettled')
             ->assertOk()->assertJsonPath('fee_kpis.is_profit_available', false)

@@ -8,9 +8,10 @@
     </section>
     <section data-revenue-pane="profit" aria-label="Breakdown profit" hidden>
         <div class="an-revenue-daily-head">
-            <div><h3>Breakdown profit</h3><p>Margin menggunakan Net Sales. Iklan mengikuti tanggal biaya.</p></div>
+            <div><h3>Breakdown profit</h3><p>Net payout cair sudah memperhitungkan potongan platform. Margin menggunakan Net Sales.</p></div>
             <button class="an-btn" type="button" id="revenueProfitClearDate" hidden>Tampilkan semua tanggal</button>
         </div>
+        <div id="revenueProfitKpis" class="an-revenue-daily-kpis an-revenue-profit-kpis" aria-live="polite"></div>
         <div id="revenueProfitTable" aria-live="polite"></div>
     </section>
     <section data-revenue-pane="returns" aria-label="Retur dan refund" hidden>
