@@ -51,6 +51,36 @@ class MarketplaceAnalyticsController extends Controller
         return view('marketplace.analytics', compact('filters'));
     }
 
+    public function annualFinancials(Request $request, MarketplaceAnnualReportService $report): JsonResponse
+    {
+        $filters = $this->validateAnalyticsScope($request->validate([
+            'year' => ['required', 'integer', 'min:2000', 'max:'.now()->year],
+            'previous' => ['nullable', 'boolean'],
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'platform' => ['nullable', 'in:shopee,tiktok'],
+        ]));
+        $year = (int) $filters['year'];
+        $previous = (bool) ($filters['previous'] ?? false);
+        unset($filters['year'], $filters['previous']);
+        $key = 'marketplace:analytics:annual-financials:v1:'.sha1(json_encode([$year, $previous, $filters], JSON_THROW_ON_ERROR));
+
+        return $this->json(['months' => Cache::remember($key, now()->addMinutes(5), fn () => $report->financialYear($year, $filters, $previous))]);
+    }
+
+    public function annualYear(Request $request, MarketplaceAnnualReportService $report): JsonResponse
+    {
+        $filters = $this->validateAnalyticsScope($request->validate([
+            'year' => ['required', 'integer', 'min:2000', 'max:'.now()->year],
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'platform' => ['nullable', 'in:shopee,tiktok'],
+        ]));
+        $year = (int) $filters['year'];
+        unset($filters['year']);
+        $key = 'marketplace:analytics:annual-overview:v1:'.sha1(json_encode([$year, $filters], JSON_THROW_ON_ERROR));
+
+        return $this->json(['rows' => Cache::remember($key, now()->addSeconds(60), fn () => $report->year($year, $filters))]);
+    }
+
     public function annualMonth(Request $request, MarketplaceAnnualReportService $report): JsonResponse
     {
         $filters = $this->validateAnalyticsScope($request->validate([
@@ -82,7 +112,7 @@ class MarketplaceAnalyticsController extends Controller
             'rows.*.current' => ['nullable', 'array'],
             'rows.*.previous' => ['nullable', 'array'],
             ...collect(['current', 'previous'])->flatMap(fn ($period) =>
-                collect(['gmv', 'orders', 'payout', 'fees', 'profit'])->mapWithKeys(
+                collect(['gmv', 'orders', 'payout', 'fees', 'profit', 'net_sales', 'cogs', 'gross_profit', 'ads'])->mapWithKeys(
                     fn ($metric) => ["rows.*.{$period}.{$metric}" => ['nullable', 'numeric']]
                 )
             )->all(),
@@ -92,10 +122,12 @@ class MarketplaceAnalyticsController extends Controller
             $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
             $sheet = $book->getActiveSheet();
             $sheet->setTitle('Laporan Tahunan');
-            $sheet->fromArray(['Bulan', 'Status', 'Omzet', 'Order', 'Payout', 'Fee', 'Laba operasional', 'MoM omzet (%)', 'YoY omzet (%)'], null, 'A1');
+            $sheet->fromArray(['Bulan', 'Status', 'Omzet', 'Order', 'Payout', 'Fee', 'Fee / GMV (%)', 'COGS', 'Gross profit', 'Margin before ads (%)', 'Ads', 'Profit setelah iklan', 'Margin after ads (%)', 'MoM omzet (%)', 'YoY omzet (%)'], null, 'A1');
             $months = [1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
             usort($rows, fn ($a, $b) => $a['month'] <=> $b['month']);
-            $totals = array_fill_keys(['gmv', 'orders', 'payout', 'fees', 'profit'], 0);
+            $totals = array_fill_keys(['gmv', 'orders', 'payout', 'fees', 'net_sales', 'cogs', 'gross_profit', 'ads', 'profit'], 0);
+            $financialsLoaded = collect($rows)->contains(fn ($row) => isset($row['current']['cogs']));
+            $rate = fn ($amount, $base) => $base > 0 ? round($amount / $base * 100, 2) : null;
             $previousTotal = 0;
             $last = null;
             $rowNumber = 2;
@@ -107,7 +139,11 @@ class MarketplaceAnalyticsController extends Controller
                 $sheet->fromArray([
                     $months[$row['month']], ['complete' => 'Selesai', 'partial' => 'Berjalan', 'future' => 'Belum mulai'][$row['status']],
                     $current['gmv'] ?? null, $current['orders'] ?? null, $current['payout'] ?? null,
-                    $current['fees'] ?? null, $current['profit'] ?? null,
+                    $current['fees'] ?? null, $rate($current['fees'] ?? 0, $current['gmv'] ?? 0),
+                    $current['cogs'] ?? null, $current['gross_profit'] ?? null,
+                    $financialsLoaded ? $rate($current['gross_profit'] ?? 0, $current['net_sales'] ?? 0) : null,
+                    $current['ads'] ?? null, $current['profit'] ?? null,
+                    $financialsLoaded ? $rate($current['profit'] ?? 0, $current['net_sales'] ?? 0) : null,
                     $growth($row['previous_month_gmv'] ?? $last), $growth($previous['gmv'] ?? null),
                 ], null, 'A'.$rowNumber++);
                 if ($current !== null) {
@@ -118,10 +154,17 @@ class MarketplaceAnalyticsController extends Controller
                 }
                 $last = $current['gmv'] ?? null;
             }
-            $sheet->fromArray(['TOTAL', '', ...array_values($totals), null, $previousTotal != 0 ? round(($totals['gmv'] - $previousTotal) / abs($previousTotal) * 100, 2) : null], null, 'A'.$rowNumber);
-            $sheet->getStyle('A1:I1')->getFont()->setBold(true);
-            $sheet->getStyle("A{$rowNumber}:I{$rowNumber}")->getFont()->setBold(true);
-            foreach (range('A', 'I') as $column) {
+            $sheet->fromArray([
+                'TOTAL', '', $totals['gmv'], $totals['orders'], $totals['payout'], $totals['fees'], $rate($totals['fees'], $totals['gmv']),
+                $financialsLoaded ? $totals['cogs'] : null, $financialsLoaded ? $totals['gross_profit'] : null,
+                $financialsLoaded ? $rate($totals['gross_profit'], $totals['net_sales']) : null,
+                $financialsLoaded ? $totals['ads'] : null, $financialsLoaded ? $totals['profit'] : null,
+                $financialsLoaded ? $rate($totals['profit'], $totals['net_sales']) : null, null,
+                $previousTotal != 0 ? round(($totals['gmv'] - $previousTotal) / abs($previousTotal) * 100, 2) : null,
+            ], null, 'A'.$rowNumber);
+            $sheet->getStyle('A1:O1')->getFont()->setBold(true);
+            $sheet->getStyle("A{$rowNumber}:O{$rowNumber}")->getFont()->setBold(true);
+            foreach (range('A', 'O') as $column) {
                 $sheet->getColumnDimension($column)->setAutoSize(true);
             }
             $sheet->freezePane('C2');

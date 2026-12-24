@@ -149,6 +149,77 @@ class MarketplaceAnalyticsSummaryService
     }
 
     /**
+     * Monthly sales and settled cash totals for the annual overview.
+     * Avoids the item, ads, returns and profit-ledger work in a full KPI snapshot.
+     */
+    public function reportMonthlyTotals(array $filters, bool $includeCash = true): array
+    {
+        $filters = $this->normalizeFilters($filters);
+        $month = 'SUBSTR(COALESCE(mo.ordered_at, mo.order_date), 1, 7)';
+        $orders = $this->operationalBase($filters)
+            ->selectRaw("{$month} AS month_key, COUNT(DISTINCT mo.id) AS orders")
+            ->selectRaw('SUM(CASE WHEN '.$this->isRevenueStatus().' THEN '.$this->orderValueExpression().' ELSE 0 END) AS gmv')
+            ->groupByRaw($month)->get();
+        $totals = [];
+        foreach ($orders as $row) {
+            $totals[$row->month_key] = [
+                'gmv' => round((float) $row->gmv, 2), 'orders' => (int) $row->orders,
+                'payout' => 0.0, 'fees' => 0.0, 'marketplace_fees' => 0.0, 'affiliate_fees' => 0.0, 'profit' => null,
+            ];
+        }
+        if (!$includeCash) {
+            return $totals;
+        }
+
+        $feeSum = fn ($fields) => implode(' + ', array_map(fn ($field) => "COALESCE(ms.{$field}, 0)", $fields));
+        $marketplaceFees = $feeSum(self::MARKETPLACE_FEE_FIELDS);
+        $affiliateFees = $feeSum(self::AFFILIATE_FEE_FIELDS);
+        $cash = $this->cashBase($filters)
+            ->selectRaw("{$month} AS month_key, SUM(COALESCE(ms.final_income, 0)) AS payout")
+            ->selectRaw("SUM({$marketplaceFees}) AS marketplace_fees, SUM({$affiliateFees}) AS affiliate_fees")
+            ->groupByRaw($month)->get();
+        foreach ($cash as $row) {
+            $totals[$row->month_key] ??= ['gmv' => 0.0, 'orders' => 0, 'payout' => 0.0, 'fees' => 0.0, 'profit' => null];
+            $totals[$row->month_key]['payout'] = round((float) $row->payout, 2);
+            $totals[$row->month_key]['marketplace_fees'] = round((float) $row->marketplace_fees, 2);
+            $totals[$row->month_key]['affiliate_fees'] = round((float) $row->affiliate_fees, 2);
+            $totals[$row->month_key]['fees'] = $totals[$row->month_key]['marketplace_fees'] + $totals[$row->month_key]['affiliate_fees'];
+        }
+
+        return $totals;
+    }
+
+    /** Group the same order-date profit ledger used by monthly analytics. */
+    public function reportProfitMonths(array $filters): array
+    {
+        $filters = $this->normalizeFilters($filters);
+        $ledger = $this->profitLedger($filters, $this->cashAggregate($filters));
+        // Without ads coverage data, keep the financial figures marked provisional.
+        $quality = method_exists($this, 'adsQuality') ? $this->adsQuality($filters) : ['days' => []];
+        $months = [];
+        foreach ($ledger['days'] as $date => $day) {
+            $key = substr($date, 0, 7);
+            $months[$key] ??= [
+                'net_sales' => 0, 'cogs' => 0, 'estimated_payout' => 0, 'ad_cost' => 0,
+                'missing_cogs_count' => 0, 'missing_payout_count' => 0,
+                'unresolved_return_count' => 0, 'return_cogs_pending_review' => 0,
+                'incomplete_days' => 0,
+            ];
+            foreach (array_keys($months[$key]) as $field) {
+                if ($field === 'incomplete_days') {
+                    continue;
+                }
+                $months[$key][$field] += $day[$field] ?? 0;
+            }
+            if (($day['is_incomplete'] ?? false) || ! ($quality['days'][$date]['is_complete'] ?? false)) {
+                $months[$key]['incomplete_days']++;
+            }
+        }
+
+        return $months;
+    }
+
+    /**
      * Lightweight store ledger payload used by the portfolio view. Keeping
      * this separate from the full summary prevents the store ranking from
      * waiting on daily charts, returns, and other detail aggregates.

@@ -8,6 +8,71 @@ final class MarketplaceAnnualReportService
 {
     public function __construct(private MarketplaceAnalyticsSummaryService $analytics) {}
 
+    public function financialYear(int $year, array $scope, bool $previous = false): array
+    {
+        $today = CarbonImmutable::today();
+        $start = CarbonImmutable::create($year - ($previous ? 1 : 0), 1, 1)->startOfDay();
+        $end = $year === $today->year
+            ? ($previous ? $today->subYearNoOverflow() : $today)
+            : $start->endOfYear();
+        $months = $this->analytics->reportProfitMonths(array_merge($scope, [
+            'date_from' => $start->toDateString(), 'date_to' => $end->toDateString(),
+        ]));
+
+        return collect($months)->map(function (array $ledger): array {
+            $gross = round($ledger['estimated_payout'] - $ledger['cogs'], 2);
+            $profit = round($gross - $ledger['ad_cost'], 2);
+
+            return [
+                'net_sales' => $ledger['net_sales'], 'cogs' => $ledger['cogs'],
+                'gross_profit' => $gross, 'ads' => $ledger['ad_cost'], 'profit' => $profit,
+                'incomplete' => $ledger['incomplete_days'] > 0,
+            ];
+        })->all();
+    }
+
+    /** Load the overview with grouped queries. Profit is calculated separately on demand. */
+    public function year(int $year, array $scope): array
+    {
+        $today = CarbonImmutable::today();
+        $start = CarbonImmutable::create($year, 1, 1)->startOfDay();
+        $end = $year === $today->year ? $today : $start->endOfYear();
+        $previousEnd = $year === $today->year
+            ? $end->subYearNoOverflow()
+            : $start->subYearNoOverflow()->endOfYear();
+        $range = fn (CarbonImmutable $from, CarbonImmutable $to) => array_merge($scope, [
+            'date_from' => $from->toDateString(), 'date_to' => $to->toDateString(),
+        ]);
+        $current = $this->analytics->reportMonthlyTotals($range($start->subMonthNoOverflow(), $end));
+        $previous = $this->analytics->reportMonthlyTotals($range($start->subYearNoOverflow(), $previousEnd));
+        $partialPreviousGmv = null;
+        if ($year === $today->year) {
+            $priorStart = $today->startOfMonth()->subMonthNoOverflow();
+            $priorEnd = $priorStart->addDays(min($today->day, $priorStart->daysInMonth) - 1);
+            $partialPreviousGmv = $this->analytics->reportMonthlyTotals($range($priorStart, $priorEnd), false)[$priorStart->format('Y-m')]['gmv'] ?? 0;
+        }
+        $empty = ['gmv' => 0.0, 'orders' => 0, 'payout' => 0.0, 'fees' => 0.0, 'marketplace_fees' => 0.0, 'affiliate_fees' => 0.0, 'profit' => null];
+        $rows = [];
+        for ($month = 1; $month <= 12; $month++) {
+            $date = $start->addMonthsNoOverflow($month - 1);
+            if ($date->greaterThan($end)) {
+                $rows[] = ['month' => $month, 'status' => 'future', 'current' => null, 'previous' => null];
+                continue;
+            }
+            $partial = $date->isSameMonth($today);
+            $rows[] = [
+                'month' => $month, 'status' => $partial ? 'partial' : 'complete',
+                'date_from' => $date->toDateString(),
+                'date_to' => ($partial ? $end : $date->endOfMonth())->toDateString(),
+                'current' => $current[$date->format('Y-m')] ?? $empty,
+                'previous' => $previous[$date->subYearNoOverflow()->format('Y-m')] ?? $empty,
+                'previous_month_gmv' => $partial ? $partialPreviousGmv : ($current[$date->subMonthNoOverflow()->format('Y-m')]['gmv'] ?? 0),
+            ];
+        }
+
+        return $rows;
+    }
+
     public function month(int $year, int $month, array $scope): array
     {
         $today = CarbonImmutable::today();

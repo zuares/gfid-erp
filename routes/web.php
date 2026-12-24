@@ -230,6 +230,8 @@ Route::middleware(['auth', 'access:marketplace'])->prefix('api/marketplace')->gr
     Route::get('/analytics-summary', [MarketplaceAnalyticsController::class, 'summary']);
     Route::get('/analytics-kpis', [MarketplaceAnalyticsController::class, 'kpis']);
     Route::get('/analytics-annual-month', [MarketplaceAnalyticsController::class, 'annualMonth']);
+    Route::get('/analytics-annual-year', [MarketplaceAnalyticsController::class, 'annualYear']);
+    Route::get('/analytics-annual-financials', [MarketplaceAnalyticsController::class, 'annualFinancials']);
     Route::post('/analytics-annual-export', [MarketplaceAnalyticsController::class, 'annualExport'])->name('marketplace.analytics.annual-export');
     Route::get('/analytics-stores', [MarketplaceAnalyticsController::class, 'stores']);
     Route::get('/analytics-products', [MarketplaceAnalyticsController::class, 'products']);

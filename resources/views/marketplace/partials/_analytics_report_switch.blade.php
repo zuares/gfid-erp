@@ -19,7 +19,7 @@
     .an-report-switch-links { display:inline-flex; padding:3px; border:1px solid var(--gf-color-line,#e2e8f0); border-radius:12px; background:var(--gf-color-surface-muted,#f1f5f9); }
     .an-report-switch-links a { padding:.45rem 1rem; border-radius:9px; color:var(--gf-color-content,#334155); text-decoration:none; font-size:.85rem; font-weight:700; }
     .an-report-switch-links a[aria-current] { background:var(--gf-color-surface,#fff); color:var(--gf-color-brand-strong,#4142bb); box-shadow:0 1px 4px #0002; }
-    body[data-theme="dark"] .an-report-switch-links a[aria-current] { color:#c7d2fe; background:#26334a; }
+    :is(html[data-theme="dark"] body, body[data-theme="dark"]) .an-report-switch-links a[aria-current] { color:#c7d2fe; background:#26334a; }
     .an-report-switch-links a:focus-visible { outline:2px solid var(--gf-color-brand,#5b5ce2); outline-offset:2px; }
 </style>
 @if(!$annualActive)

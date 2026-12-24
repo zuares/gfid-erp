@@ -3,12 +3,52 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Models\Channel;
+use App\Models\MarketplaceOrder;
+use App\Models\MarketplaceOrderItem;
+use App\Models\MarketplaceOrderSettlement;
+use App\Models\Store;
+use App\Services\Marketplace\MarketplaceAnalyticsSummaryService;
+use App\Services\Marketplace\MarketplaceAnnualReportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class MarketplaceAnnualReportTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_grouped_overview_and_financials_match_monthly_analytics(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'ANNUAL', 'name' => 'Annual', 'status' => 'active', 'is_active' => true]);
+        $order = MarketplaceOrder::create([
+            'store_id' => $store->id, 'external_order_id' => 'ANNUAL-1', 'channel_order_id' => 'ANNUAL-1',
+            'order_status' => 'COMPLETED', 'status' => 'completed', 'total_amount' => 100000,
+            'total_paid_customer' => 100000, 'subtotal_items' => 100000,
+            'ordered_at' => '2024-02-15 10:00:00', 'order_date' => '2024-02-15 10:00:00', 'raw_json' => [],
+        ]);
+        MarketplaceOrderSettlement::create([
+            'store_id' => $store->id, 'order_id' => $order->id, 'channel_order_id' => 'ANNUAL-1',
+            'buyer_payment_amount' => 100000, 'final_income' => 80000, 'commission_fee' => 15000,
+            'affiliate_fee' => 5000, 'settlement_time' => '2024-02-16 12:00:00',
+        ]);
+        MarketplaceOrderItem::create([
+            'marketplace_order_id' => $order->id, 'order_id' => $order->id, 'item_name' => 'Produk',
+            'qty' => 1, 'hpp_snapshot' => 40000, 'data_status' => 'valid',
+        ]);
+        $analytics = app(MarketplaceAnalyticsSummaryService::class);
+        $report = app(MarketplaceAnnualReportService::class);
+        $snapshot = $analytics->reportSnapshot(['store_id' => $store->id, 'date_from' => '2024-02-01', 'date_to' => '2024-02-29']);
+        $row = $report->year(2024, ['store_id' => $store->id])[1]['current'];
+        $financial = $report->financialYear(2024, ['store_id' => $store->id])['2024-02'];
+        $this->assertEquals($snapshot['gmv'], $row['gmv']);
+        $this->assertEquals($snapshot['placed_order_count'], $row['orders']);
+        $this->assertEquals($snapshot['cash_payout'], $row['payout']);
+        $this->assertEquals($snapshot['marketplace_fees_actual'] + $snapshot['affiliate_fees_actual'], $row['fees']);
+        $this->assertEquals($snapshot['hpp_total'], $financial['cogs']);
+        $this->assertEquals($snapshot['gross_profit'], $financial['gross_profit']);
+        $this->assertEquals($snapshot['net_profit_after_ads'], $financial['profit']);
+    }
 
     public function test_annual_page_and_month_validation(): void
     {
@@ -25,13 +65,28 @@ class MarketplaceAnnualReportTest extends TestCase
         $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'ANNUAL-EXPORT']);
         $rows = array_map(fn ($month) => [
             'month' => $month, 'status' => 'complete',
-            'current' => ['gmv' => 100, 'orders' => 2, 'payout' => 80, 'fees' => 20, 'profit' => 10],
+            'current' => ['gmv' => 100, 'orders' => 2, 'payout' => 80, 'fees' => 20, 'net_sales' => 100,
+                'cogs' => 40, 'gross_profit' => 30, 'ads' => 20, 'profit' => 10],
             'previous' => ['gmv' => 50, 'orders' => 1, 'payout' => 40, 'fees' => 10, 'profit' => 5],
         ], range(1, 12));
         $response = $this->actingAs($user)->post('/api/marketplace/analytics-annual-export', [
             'year' => now()->year, 'rows' => json_encode($rows),
         ]);
         $response->assertOk()->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        $this->assertStringStartsWith('PK', $response->streamedContent());
+        $content = $response->streamedContent();
+        $this->assertStringStartsWith('PK', $content);
+        $file = tempnam(sys_get_temp_dir(), 'annual-test-');
+        try {
+            file_put_contents($file, $content);
+            $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($file);
+            $sheet = $book->getActiveSheet();
+            $this->assertEquals(20, $sheet->getCell('G2')->getValue());
+            $this->assertEquals(40, $sheet->getCell('H2')->getValue());
+            $this->assertEquals(30, $sheet->getCell('J2')->getValue());
+            $this->assertEquals(10, $sheet->getCell('M2')->getValue());
+            $book->disconnectWorksheets();
+        } finally {
+            unlink($file);
+        }
     }
 }

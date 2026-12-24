@@ -15,6 +15,42 @@ class MarketplaceAnnualReportServiceTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_year_overview_uses_grouped_totals_and_aligns_partial_comparisons(): void
+    {
+        CarbonImmutable::setTestNow('2026-03-12');
+        $calls = [];
+        $analytics = $this->createMock(MarketplaceAnalyticsSummaryService::class);
+        $analytics->expects($this->exactly(3))->method('reportMonthlyTotals')
+            ->willReturnCallback(function ($filters, $cash = true) use (&$calls) {
+                $calls[] = [$filters, $cash];
+                return ['2026-03' => ['gmv' => 120, 'orders' => 2, 'payout' => 90, 'fees' => 10],
+                    '2026-02' => ['gmv' => 100], '2025-03' => ['gmv' => 80]];
+            });
+        $analytics->expects($this->never())->method('reportSnapshot');
+        $rows = (new MarketplaceAnnualReportService($analytics))->year(2026, ['platform' => 'shopee']);
+        $this->assertSame('2025-12-01', $calls[0][0]['date_from']);
+        $this->assertSame('2025-03-12', $calls[1][0]['date_to']);
+        $this->assertSame('2026-02-12', $calls[2][0]['date_to']);
+        $this->assertFalse($calls[2][1]);
+        $this->assertSame('partial', $rows[2]['status']);
+        $this->assertSame(80, $rows[2]['previous']['gmv']);
+        $this->assertSame('future', $rows[3]['status']);
+    }
+
+    public function test_financial_year_uses_ledger_values_for_profit(): void
+    {
+        CarbonImmutable::setTestNow('2026-03-12');
+        $analytics = $this->createMock(MarketplaceAnalyticsSummaryService::class);
+        $analytics->expects($this->once())->method('reportProfitMonths')
+            ->with(['date_from' => '2025-01-01', 'date_to' => '2025-03-12'])
+            ->willReturn(['2025-03' => ['net_sales' => 100, 'estimated_payout' => 80,
+                'cogs' => 40, 'ad_cost' => 10, 'incomplete_days' => 1]]);
+        $result = (new MarketplaceAnnualReportService($analytics))->financialYear(2026, [], true);
+        $this->assertSame(40.0, $result['2025-03']['gross_profit']);
+        $this->assertSame(30.0, $result['2025-03']['profit']);
+        $this->assertTrue($result['2025-03']['incomplete']);
+    }
+
     public function test_running_month_compares_equivalent_dates_and_preserves_scope(): void
     {
         CarbonImmutable::setTestNow('2026-12-24 10:00:00');
