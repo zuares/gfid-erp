@@ -1,5 +1,9 @@
     let revenueDailyPage = 1;
     let revenueProfitDate = '';
+    let revenueCaseType = '';
+    let revenueCasePage = 1;
+    let revenueCaseKey = '';
+    let revenueCaseAbort = null;
     const revenuePageSize = 15;
     const revenueDateLabel = date => {
         const parsed = new Date(date + 'T00:00:00');
@@ -87,12 +91,17 @@
         const orderPanel = document.querySelector('[data-revenue-panel="orders"]');
         if (!orderPanel) return;
         document.querySelectorAll('[data-revenue-panel]').forEach(panel => {
-            panel.hidden = panel.dataset.revenuePanel !== key && !(panel.dataset.revenuePanel === 'orders' && key === 'returns');
+            const panelKey = ['returns', 'failed'].includes(key) ? 'cases' : key;
+            panel.hidden = panel.dataset.revenuePanel !== panelKey;
         });
+        if (['returns', 'failed'].includes(key)) {
+            loadRevenueCases(key === 'failed' ? 'failed_delivery' : 'return_refund');
+            return;
+        }
         const orderTabs = $('revenueOrdersTabs');
         if (orderTabs) orderTabs.hidden = key === 'returns';
-        if (key !== 'orders' && key !== 'returns') return;
-        const settlement = key === 'returns' ? 'return_refund' : 'all';
+        if (key !== 'orders') return;
+        const settlement = 'all';
         const needsReload = cashFocus !== 'combined' || cashSettlement !== settlement || !cashPayload;
         cashFocus = 'combined';
         setCashSettlementTab(settlement);
@@ -103,6 +112,58 @@
         }
         if (key === 'orders' && dateRangeReady()) loadCashTabSummaries(cashSettlementTabs);
     }
+
+    function resetRevenueCases() {
+        revenueCaseAbort?.abort();
+        revenueCaseAbort = null;
+        revenueCaseKey = '';
+        revenueCasePage = 1;
+    }
+
+    async function loadRevenueCases(type, page = 1) {
+        if (!dateRangeReady()) return;
+        const params = new URLSearchParams({ date_from: from(), date_to: to(), type, page: String(page), per_page: '50' });
+        if (selectedPlatform()) params.set('platform', selectedPlatform());
+        if (selectedStore()) params.set('store_id', selectedStore());
+        const key = params.toString();
+        if (revenueCaseKey === key) return;
+        resetRevenueCases();
+        revenueCaseKey = key;
+        revenueCaseType = type;
+        revenueCasePage = page;
+        const controller = new AbortController();
+        revenueCaseAbort = controller;
+        const failed = type === 'failed_delivery';
+        $('revenueCasesTitle').textContent = failed ? 'Pengiriman gagal' : 'Retur & Refund';
+        $('revenueCasesDescription').textContent = failed
+            ? 'Kasus RTS dan status pengiriman gagal yang tercatat. Periode mengikuti waktu kasus atau tanggal order pada sumber order.'
+            : 'Kasus retur, refund, dan reversal yang tercatat. Periode mengikuti waktu kasus atau pencairan finance.';
+        $('revenueCasesSummary').innerHTML = '';
+        $('revenueCasesBody').innerHTML = stateMarkup('loading', 'Memuat kasus…');
+        $('revenueCasesPage').textContent = '';
+        $('revenueCasesPrev').disabled = true;
+        $('revenueCasesNext').disabled = true;
+        try {
+            const payload = await api('/api/marketplace/analytics-return-orders?' + key, { cache: 'no-store', signal: controller.signal });
+            if (revenueCaseAbort !== controller) return;
+            const content = returnCaseMarkup(payload, type);
+            const meta = payload.meta || {};
+            $('revenueCasesSummary').innerHTML = content.summaryMarkup;
+            $('revenueCasesBody').innerHTML = content.bodyMarkup;
+            const current = Number(meta.current_page || page);
+            const last = Number(meta.last_page || 1);
+            $('revenueCasesPage').textContent = `Halaman ${current} / ${last}`;
+            $('revenueCasesPrev').disabled = current <= 1;
+            $('revenueCasesNext').disabled = current >= last;
+        } catch (error) {
+            if (revenueCaseAbort !== controller || isAbortError(error)) return;
+            revenueCaseKey = '';
+            $('revenueCasesBody').innerHTML = stateMarkup('error', 'Kasus gagal dimuat', 'Buka kembali tab untuk mencoba lagi.');
+        }
+    }
+
+    $('revenueCasesPrev')?.addEventListener('click', () => { if (revenueCasePage > 1) loadRevenueCases(revenueCaseType, revenueCasePage - 1); });
+    $('revenueCasesNext')?.addEventListener('click', () => loadRevenueCases(revenueCaseType, revenueCasePage + 1));
 
     $('revenueDailyPrev')?.addEventListener('click', () => { if (revenueDailyPage > 1) { revenueDailyPage--; renderRevenueWorkspace(); } });
     $('revenueDailyNext')?.addEventListener('click', () => { revenueDailyPage++; renderRevenueWorkspace(); });

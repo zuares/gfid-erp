@@ -785,20 +785,27 @@
         loadCashOrders();
         loadCashTabSummaries(cashSettlementTabs);
     }
+    function returnCaseMarkup(payload, type) {
+        const aggregate = payload?.summary || {};
+        const rows = Array.isArray(payload?.data) ? payload.data : [];
+        const isFailed = type === 'failed_delivery';
+        const summaryMarkup = [
+            cashStat('Jumlah kasus', Number(aggregate.case_count || 0).toLocaleString('id-ID')),
+            cashStat('Nilai kasus', money(aggregate.amount)),
+            cashStat('Kategori', isFailed ? 'Pengiriman gagal' : 'Retur / refund'),
+            cashStat('Basis data', isFailed ? 'RTS / status pengiriman' : 'Data retur & finance'),
+        ].join('');
+        const bodyMarkup = rows.length ? `<div class="an-table-wrap"><table class="an-table an-cash-table an-exception-table" aria-label="Daftar kasus"><thead><tr><th>Referensi</th><th>Order &amp; toko</th><th>Status</th><th>Nilai kasus</th><th>Waktu</th></tr></thead><tbody>${rows.map(row => { const kindLabel = row.kind === 'failed_delivery' ? 'Pengiriman gagal' : (row.kind === 'reversal' ? 'Payout reversal' : (row.kind === 'refund' ? 'Refund' : 'Retur')); const kindClass = row.kind === 'failed_delivery' ? '' : 'return'; const statusClass = row.kind === 'failed_delivery' ? 'failed' : 'return'; return `<tr><td data-label="Referensi"><div class="an-cash-order">${esc(row.reference)}</div><span class="an-exception-kind ${kindClass}">${kindLabel}</span><span class="an-cash-meta">${esc(row.reason || '—')}</span></td><td data-label="Order &amp; toko"><div class="an-cash-order">${esc(row.order_sn)}</div><span class="an-cash-meta">${esc(row.store_name)}</span></td><td data-label="Status"><span class="an-cash-status ${statusClass}">${esc(cashStatus(row.status))}</span>${row.tracking_number ? `<span class="an-cash-meta">AWB ${esc(row.tracking_number)}</span>` : ''}</td><td data-label="Nilai kasus" class="an-cash-money fee">${money(row.amount)}</td><td data-label="Waktu"><span class="an-cash-meta">${esc(dateTime(row.event_time))}</span></td></tr>`; }).join('')}</tbody></table></div>` : stateMarkup('empty', 'Belum ada data kasus', `Belum ada data ${isFailed ? 'pengiriman gagal' : 'retur / refund'} pada periode ini.`);
+        return { summaryMarkup, bodyMarkup };
+    }
     function renderReturnOrders() {
         const payload = returnPayload || {};
         const meta = payload.meta || {};
-        const aggregate = payload.summary || {};
-        const rows = Array.isArray(payload.data) ? payload.data : [];
         const isFailed = returnType === 'failed_delivery';
-        $('returnOrdersSubtitle').textContent = `${from()} — ${to()} · ${isFailed ? 'exception pengiriman eksplisit' : 'data return / refund tersimpan'} · ${Number(meta.total || 0).toLocaleString('id-ID')} kasus`;
-        $('returnOrdersSummary').innerHTML = [
-            cashStat('Jumlah kasus', Number(aggregate.case_count || 0).toLocaleString('id-ID')),
-            cashStat('Nilai kasus', money(aggregate.amount)),
-            cashStat('Kategori', isFailed ? 'Pengiriman gagal' : 'Return / refund'),
-            cashStat('Basis data', isFailed ? 'RTS / status gagal' : 'Marketplace returns'),
-        ].join('');
-        $('returnOrdersBody').innerHTML = rows.length ? `<div class="an-table-wrap"><table class="an-table an-cash-table an-exception-table" aria-label="Daftar return dan refund"><thead><tr><th>Referensi</th><th>Order &amp; toko</th><th>Status</th><th>Nilai kasus</th><th>Waktu</th></tr></thead><tbody>${rows.map(row => { const kindLabel = row.kind === 'failed_delivery' ? 'Pengiriman gagal' : (row.kind === 'reversal' ? 'Payout reversal' : (row.kind === 'refund' ? 'Refund' : 'Return + refund')); const kindClass = row.kind === 'failed_delivery' ? '' : 'return'; const statusClass = row.kind === 'failed_delivery' ? 'failed' : 'return'; return `<tr><td data-label="Referensi"><div class="an-cash-order">${esc(row.reference)}</div><span class="an-exception-kind ${kindClass}">${kindLabel}</span><span class="an-cash-meta">${esc(row.reason || '—')}</span></td><td data-label="Order &amp; toko"><div class="an-cash-order">${esc(row.order_sn)}</div><span class="an-cash-meta">${esc(row.store_name)}</span></td><td data-label="Status"><span class="an-cash-status ${statusClass}">${esc(cashStatus(row.status))}</span>${row.tracking_number ? `<span class="an-cash-meta">AWB ${esc(row.tracking_number)}</span>` : ''}</td><td data-label="Nilai kasus" class="an-cash-money fee">${money(row.amount)}</td><td data-label="Waktu"><span class="an-cash-meta">${esc(dateTime(row.event_time))}</span></td></tr>`; }).join('')}</tbody></table></div>` : stateMarkup('empty', 'Belum ada data exception', `Belum ada data ${isFailed ? 'pengiriman gagal eksplisit' : 'return / refund'} pada periode ini.`);
+        const content = returnCaseMarkup(payload, returnType);
+        $('returnOrdersSubtitle').textContent = `${from()} — ${to()} · ${isFailed ? 'exception pengiriman' : 'data return / refund tersimpan'} · ${Number(meta.total || 0).toLocaleString('id-ID')} kasus`;
+        $('returnOrdersSummary').innerHTML = content.summaryMarkup;
+        $('returnOrdersBody').innerHTML = content.bodyMarkup;
         const currentPage = Number(meta.current_page || returnPage);
         const lastPage = Number(meta.last_page || 1);
         $('returnOrdersPage').textContent = `Halaman ${currentPage} / ${lastPage}`;

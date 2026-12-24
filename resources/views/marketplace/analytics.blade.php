@@ -1302,20 +1302,20 @@
 
     /* Data table adapter: align revenue and exception tables with the Design System surfaces. */
     .an-revenue-body .an-table-wrap,
-    #returnOrdersBody .an-table-wrap { overflow: auto; border: 1px solid var(--gf-color-line, #e4e7ec); border-radius: var(--gf-radius-card, 14px); background: var(--gf-color-surface, #fff); box-shadow: var(--gf-shadow-sm, 0 1px 2px rgba(16, 24, 40, .04)); }
+    :is(#returnOrdersBody, #revenueCasesBody) .an-table-wrap { overflow: auto; border: 1px solid var(--gf-color-line, #e4e7ec); border-radius: var(--gf-radius-card, 14px); background: var(--gf-color-surface, #fff); box-shadow: var(--gf-shadow-sm, 0 1px 2px rgba(16, 24, 40, .04)); }
     .an-revenue-body .an-cash-table,
-    #returnOrdersBody .an-cash-table { min-width: 1040px; border-collapse: separate; border-spacing: 0; }
-    #returnOrdersBody .an-exception-table { min-width: 700px; }
+    :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table { min-width: 1040px; border-collapse: separate; border-spacing: 0; }
+    :is(#returnOrdersBody, #revenueCasesBody) .an-exception-table { min-width: 700px; }
     .an-revenue-body .an-cash-table thead th,
-    #returnOrdersBody .an-cash-table thead th { position: sticky; top: 0; z-index: 1; padding: .64rem .55rem; color: var(--gf-color-muted, #667085); background: var(--gf-color-surface-muted, #f8f9fc); border-bottom: 1px solid var(--gf-color-line, #e4e7ec); font-size: .6rem; font-weight: 800; letter-spacing: .04em; line-height: 1.2; text-transform: uppercase; white-space: nowrap; }
+    :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table thead th { position: sticky; top: 0; z-index: 1; padding: .64rem .55rem; color: var(--gf-color-muted, #667085); background: var(--gf-color-surface-muted, #f8f9fc); border-bottom: 1px solid var(--gf-color-line, #e4e7ec); font-size: .6rem; font-weight: 800; letter-spacing: .04em; line-height: 1.2; text-transform: uppercase; white-space: nowrap; }
     .an-revenue-body .an-cash-table tbody td,
-    #returnOrdersBody .an-cash-table tbody td { padding: .64rem .55rem; color: var(--gf-color-content, #101828); background: var(--gf-color-surface, #fff); border-bottom: 1px solid var(--gf-color-line, #f0f1f3); font-size: var(--an-type-caption); font-weight: 400; vertical-align: top; }
+    :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table tbody td { padding: .64rem .55rem; color: var(--gf-color-content, #101828); background: var(--gf-color-surface, #fff); border-bottom: 1px solid var(--gf-color-line, #f0f1f3); font-size: var(--an-type-caption); font-weight: 400; vertical-align: top; }
     .an-revenue-body .an-cash-table tbody tr:last-child td,
-    #returnOrdersBody .an-cash-table tbody tr:last-child td { border-bottom: 0; }
+    :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table tbody tr:last-child td { border-bottom: 0; }
     .an-revenue-body .an-cash-table tbody tr:hover td,
-    #returnOrdersBody .an-cash-table tbody tr:hover td { background: #faf9ff; }
+    :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table tbody tr:hover td { background: #faf9ff; }
     .an-revenue-body .an-cash-table tbody tr:focus-within td,
-    #returnOrdersBody .an-cash-table tbody tr:focus-within td { background: #f8f7ff; }
+    :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table tbody tr:focus-within td { background: #f8f7ff; }
     .an-cash-order { color: var(--gf-color-content, #101828); font-size: var(--an-type-caption); font-weight: 750; letter-spacing: -.01em; }
     .an-cash-payment { max-width: 150px; color: var(--gf-color-content, #101828); font-size: var(--an-type-caption); font-weight: 400; line-height: 1.35; }
     .an-cash-meta { color: var(--gf-color-muted, #667085); font-weight: 650; line-height: 1.35; }
@@ -1334,42 +1334,42 @@
     .an-cash-group-head { margin-bottom: .5rem; padding: .65rem .8rem; border-color: var(--gf-color-line, #e4e7ec); border-radius: var(--an-radius-control); background: var(--gf-color-surface-muted, #f8f9fc); color: var(--gf-color-content, #101828); font-size: var(--an-type-body); }
     .an-cash-group-head span { color: var(--gf-color-muted, #667085); font-weight: 650; }
     body[data-theme="dark"] .an-revenue-body .an-table-wrap,
-    body[data-theme="dark"] #returnOrdersBody .an-table-wrap { border-color: #334155; background: #1e293b; }
+    body[data-theme="dark"] :is(#returnOrdersBody, #revenueCasesBody) .an-table-wrap { border-color: #334155; background: #1e293b; }
     body[data-theme="dark"] .an-revenue-body .an-cash-table thead th,
-    body[data-theme="dark"] #returnOrdersBody .an-cash-table thead th { background: #0f172a; border-color: #334155; }
+    body[data-theme="dark"] :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table thead th { background: #0f172a; border-color: #334155; }
     body[data-theme="dark"] .an-revenue-body .an-cash-table tbody td,
-    body[data-theme="dark"] #returnOrdersBody .an-cash-table tbody td { background: #1e293b; border-color: #334155; }
+    body[data-theme="dark"] :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table tbody td { background: #1e293b; border-color: #334155; }
     body[data-theme="dark"] .an-revenue-body .an-cash-table tbody tr:hover td,
-    body[data-theme="dark"] #returnOrdersBody .an-cash-table tbody tr:hover td { background: #263449; }
+    body[data-theme="dark"] :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table tbody tr:hover td { background: #263449; }
     body[data-theme="dark"] .an-cash-detail-grid,
     body[data-theme="dark"] .an-cash-group-head { background: #0f172a; border-color: #334155; }
     @media (max-width: 760px) {
         .an-revenue-body .an-table-wrap,
-        #returnOrdersBody .an-table-wrap { overflow: visible; border: 0; background: transparent; box-shadow: none; }
+        :is(#returnOrdersBody, #revenueCasesBody) .an-table-wrap { overflow: visible; border: 0; background: transparent; box-shadow: none; }
         .an-revenue-body .an-cash-table,
-        #returnOrdersBody .an-cash-table { display: block; width: 100%; min-width: 0; border-spacing: 0; }
+        :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table { display: block; width: 100%; min-width: 0; border-spacing: 0; }
         .an-revenue-body .an-cash-table thead,
-        #returnOrdersBody .an-cash-table thead { display: none; }
+        :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table thead { display: none; }
         .an-revenue-body .an-cash-table tbody,
-        #returnOrdersBody .an-cash-table tbody { display: grid; gap: .7rem; }
+        :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table tbody { display: grid; gap: .7rem; }
         .an-revenue-body .an-cash-table tr,
-        #returnOrdersBody .an-cash-table tr { display: grid; gap: .35rem; padding: .8rem; border: 1px solid var(--gf-color-line, #e4e7ec); border-radius: var(--an-radius-card); background: var(--gf-color-surface, #fff); box-shadow: var(--gf-shadow-sm, 0 1px 2px rgba(16, 24, 40, .04)); }
+        :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table tr { display: grid; gap: .35rem; padding: .8rem; border: 1px solid var(--gf-color-line, #e4e7ec); border-radius: var(--an-radius-card); background: var(--gf-color-surface, #fff); box-shadow: var(--gf-shadow-sm, 0 1px 2px rgba(16, 24, 40, .04)); }
         .an-revenue-body .an-cash-table td,
-        #returnOrdersBody .an-cash-table td { display: grid; grid-template-columns: minmax(96px, .58fr) minmax(0, 1fr); align-items: start; gap: .7rem; padding: .35rem 0; border-bottom: 1px solid var(--gf-color-line, #f0f1f3); text-align: right !important; white-space: normal; }
+        :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table td { display: grid; grid-template-columns: minmax(96px, .58fr) minmax(0, 1fr); align-items: start; gap: .7rem; padding: .35rem 0; border-bottom: 1px solid var(--gf-color-line, #f0f1f3); text-align: right !important; white-space: normal; }
         .an-revenue-body .an-cash-table td::before,
-        #returnOrdersBody .an-cash-table td::before { content: attr(data-label); color: var(--gf-color-muted, #667085); font-size: .6875rem; font-weight: 650; letter-spacing: .03em; line-height: 1.25; text-align: left; text-transform: uppercase; }
+        :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table td::before { content: attr(data-label); color: var(--gf-color-muted, #667085); font-size: .6875rem; font-weight: 650; letter-spacing: .03em; line-height: 1.25; text-align: left; text-transform: uppercase; }
         .an-revenue-body .an-cash-table td:first-child,
-        #returnOrdersBody .an-cash-table td:first-child { display: block; padding-top: 0; text-align: left !important; }
+        :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table td:first-child { display: block; padding-top: 0; text-align: left !important; }
         .an-revenue-body .an-cash-table td:first-child::before,
-        #returnOrdersBody .an-cash-table td:first-child::before { display: none; }
+        :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table td:first-child::before { display: none; }
         .an-revenue-body .an-cash-table td:last-child,
-        #returnOrdersBody .an-cash-table td:last-child { padding-bottom: 0; border-bottom: 0; }
+        :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table td:last-child { padding-bottom: 0; border-bottom: 0; }
         .an-revenue-body .an-cash-table td:nth-child(3),
         .an-revenue-body .an-cash-table td:nth-child(8) { display: none; }
         .an-revenue-body .an-cash-table .an-cash-payment { max-width: none; text-align: right; }
         .an-revenue-body .an-cash-table .an-cash-detail-grid { grid-template-columns: 1fr; }
         body[data-theme="dark"] .an-revenue-body .an-cash-table tr,
-        body[data-theme="dark"] #returnOrdersBody .an-cash-table tr { background: #1e293b; }
+        body[data-theme="dark"] :is(#returnOrdersBody, #revenueCasesBody) .an-cash-table tr { background: #1e293b; }
     }
 
     @include('marketplace.partials._analytics_kpi_styles')
@@ -2366,6 +2366,7 @@
         renderProfitability(null);
         revenueDailyPage = 1;
         revenueProfitDate = '';
+        resetRevenueCases();
         summary = null;
         renderRevenueWorkspace();
         const loadToken = ++analyticsLoadToken;
@@ -2394,10 +2395,13 @@
         cohortOptionsKey = null;
         productRequestToken++;
         productAbortController?.abort();
-        const revenueDetailActive = revenueTabWasActive && ['orders', 'returns'].includes(activeAnalyticsSubtabs.revenue);
+        const revenueDetailActive = revenueTabWasActive && activeAnalyticsSubtabs.revenue === 'orders';
         if (cashModalWasOpen || revenueDetailActive || feesTabWasActive) {
             loadCashOrders();
             loadCashTabSummaries(cashSettlementTabs);
+        }
+        if (revenueTabWasActive && ['returns', 'failed'].includes(activeAnalyticsSubtabs.revenue)) {
+            showRevenuePane(activeAnalyticsSubtabs.revenue);
         }
         setLoading('Menyiapkan KPI utama…');
         $('anRefresh').disabled = true;
@@ -2472,6 +2476,7 @@
             { key: 'profit', label: 'Rincian profit', icon: 'bi-bar-chart' },
             { key: 'orders', label: 'Daftar order', icon: 'bi-receipt' },
             { key: 'returns', label: 'Retur & Refund', icon: 'bi-arrow-counterclockwise' },
+            { key: 'failed', label: 'Pengiriman gagal', icon: 'bi-truck' },
         ] },
         fees: { label: 'Detail Fee Marketplace', items: [{ key: 'ledger', label: 'Order cair', icon: 'bi-receipt', target: 'feeOrdersBody' }] },
         operations: { label: 'Detail Operasional', items: [{ key: 'funnel', label: 'Order funnel', icon: 'bi-filter', target: 'salesFunnel' }, { key: 'trend', label: 'Tren harian', icon: 'bi-graph-up-arrow', target: 'revenueChart' }] },
@@ -2495,7 +2500,7 @@
         $('analyticsTabPanel')?.setAttribute('aria-label', `${definition.label} · ${selectedLabel}`);
         if (activeTab === 'revenue') {
             showRevenuePane(selected);
-            if (scroll) document.querySelector(`[data-revenue-panel="${selected === 'returns' ? 'orders' : selected}"]`)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+            if (scroll) document.querySelector(`[data-revenue-panel="${['returns', 'failed'].includes(selected) ? 'cases' : selected}"]`)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
             return;
         }
         if (!scroll) return;

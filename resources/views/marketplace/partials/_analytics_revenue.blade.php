@@ -88,4 +88,15 @@
         <div class="an-modal-foot"><button class="an-btn" id="revenueOrdersPrev" type="button" aria-label="Halaman sebelumnya">‹ Sebelumnya</button><div class="an-modal-pagination" aria-live="polite"><div><strong class="an-modal-page" id="revenueOrdersPage">—</strong><small class="an-modal-page-meta" id="revenueOrdersPageMeta">—</small></div></div><button class="an-btn" id="revenueOrdersNext" type="button" aria-label="Halaman berikutnya">Berikutnya ›</button></div>
     </div>
     </div>
+    <section class="an-revenue-content" data-revenue-panel="cases" hidden aria-label="Kasus pengiriman dan retur">
+        <h3 id="revenueCasesTitle">Retur &amp; Refund</h3>
+        <p class="an-revenue-note" id="revenueCasesDescription"></p>
+        <p class="an-revenue-note">Kasus dapat muncul di kedua tab. Nilai kasus belum tentu kerugian aktual. Maksimal 1.000 catatan per sumber.</p>
+        <div class="an-modal-summary ds-grid ds-grid-4" id="revenueCasesSummary" aria-live="polite"></div>
+        <div class="an-modal-body" id="revenueCasesBody" aria-live="polite"></div>
+        <div class="an-revenue-pager">
+            <small class="an-revenue-note" id="revenueCasesPage" aria-live="polite"></small>
+            <div><button class="an-btn" type="button" id="revenueCasesPrev">Sebelumnya</button> <button class="an-btn" type="button" id="revenueCasesNext">Berikutnya</button></div>
+        </div>
+    </section>
 </section>

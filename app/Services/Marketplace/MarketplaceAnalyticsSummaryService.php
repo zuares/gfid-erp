@@ -1881,9 +1881,14 @@ class MarketplaceAnalyticsSummaryService
                 ->whereIn('mr.store_id', $filters['store_ids'])
                 ->where(function ($query) {
                     $query->whereIn('mr.reason_text_code', ['RTS', 'FAILED_DELIVERY', 'DELIVERY_FAILED', 'RETURN_TO_SELLER'])
-                        ->orWhereIn('mr.return_solution', ['RTS', 'RETURN_TO_SELLER'])
-                        ->orWhereRaw("UPPER(COALESCE(mr.reason, '')) LIKE '%RTS%'")
-                        ->orWhereRaw("UPPER(COALESCE(mr.reason, '')) LIKE '%DELIVERY%'");
+                        ->orWhereRaw("UPPER(COALESCE(mr.reason, '')) = 'RTS'")
+                        ->orWhereRaw("UPPER(COALESCE(mr.reason, '')) LIKE 'RTS %'")
+                        ->orWhereRaw("UPPER(COALESCE(mr.reason, '')) LIKE '% RTS'")
+                        ->orWhereRaw("UPPER(COALESCE(mr.reason, '')) LIKE '% RTS %'")
+                        ->orWhereRaw("UPPER(COALESCE(mr.reason, '')) LIKE '%(RTS)%'")
+                        ->orWhereRaw("UPPER(COALESCE(mr.reason, '')) LIKE '%FAILED%DELIVERY%'")
+                        ->orWhereRaw("UPPER(COALESCE(mr.reason, '')) LIKE '%DELIVERY%FAIL%'")
+                        ->orWhereRaw("UPPER(COALESCE(mr.reason, '')) LIKE '%RETURN%SELLER%'");
                 })
                 ->select([
                     'mr.id',
@@ -1899,6 +1904,7 @@ class MarketplaceAnalyticsSummaryService
                     'mr.create_time',
                     'mr.update_time',
                 ])
+                ->orderByDesc('mr.create_time')
                 ->limit(1000)
                 ->get()
                 ->map(fn ($row): array => [
@@ -1922,14 +1928,7 @@ class MarketplaceAnalyticsSummaryService
                 ->join('stores as st', 'st.id', '=', 'mo.store_id')
                 ->whereBetween('mo.ordered_at', [$filters['date_from'].' 00:00:00', $filters['date_to'].' 23:59:59'])
                 ->whereIn('mo.store_id', $filters['store_ids'])
-                ->where(function ($query) use ($status) {
-                    $query->whereRaw("{$status} IN ('FAILED_DELIVERY', 'DELIVERY_FAILED', 'RETURN_TO_SELLER', 'RETURNED_TO_SELLER', 'UNDELIVERED')")
-                        ->orWhere(function ($nested) use ($status) {
-                            $nested->whereRaw("{$status} IN ('CANCELLED', 'CANCELED')")
-                                ->whereNotNull('mo.shipping_awb_no')
-                                ->where('mo.shipping_awb_no', '<>', '');
-                        });
-                })
+                ->whereRaw("{$status} IN ('FAILED_DELIVERY', 'DELIVERY_FAILED', 'RETURN_TO_SELLER', 'RETURNED_TO_SELLER', 'UNDELIVERED')")
                 ->select([
                     'mo.id',
                     'mo.store_id',
@@ -1944,6 +1943,7 @@ class MarketplaceAnalyticsSummaryService
                     'mo.shipping_awb_no',
                     'mo.ordered_at',
                 ])
+                ->orderByDesc('mo.ordered_at')
                 ->limit(1000)
                 ->get()
                 ->map(fn ($row): array => [
@@ -1962,6 +1962,10 @@ class MarketplaceAnalyticsSummaryService
                     'source' => 'marketplace_orders',
                 ]);
 
+            $feedOrders = $returnRows->filter(fn (array $row): bool => $row['order_sn'] !== '-')
+                ->map(fn (array $row): string => $row['store_id'].'|'.$row['order_sn'])->flip();
+            $orderRows = $orderRows->reject(fn (array $row): bool => $row['order_sn'] !== '-'
+                && $feedOrders->has($row['store_id'].'|'.$row['order_sn']));
             $rows = $returnRows->concat($orderRows)->unique(fn (array $row) => $row['source'].':'.$row['reference'])->values();
         }
 
