@@ -48,6 +48,6 @@ class MarketplaceRevenueCasesTest extends TestCase
             ->assertUnprocessable();
         $this->actingAs($user)->get('/marketplace/analytics?view=revenue')
             ->assertOk()->assertSee('data-revenue-panel="cases"', false)
-            ->assertSee('Pengiriman gagal')->assertSee('Retur &amp; Refund', false);
+            ->assertSee('Pengiriman gagal')->assertSee('Retur &amp; Kendala', false);
     }
 }

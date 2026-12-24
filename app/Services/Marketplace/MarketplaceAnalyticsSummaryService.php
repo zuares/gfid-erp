@@ -3747,6 +3747,20 @@ class MarketplaceAnalyticsSummaryService
         return ['total' => $this->finishProfitLedger($total), 'days' => $days];
     }
 
+    /** Batch cost snapshots for order details using the same basis as the profit ledger. */
+    public function orderCostSnapshots(array $orderIds): array
+    {
+        if ($orderIds === []) {
+            return [];
+        }
+
+        $orders = DB::table('marketplace_orders')
+            ->whereIn('id', $orderIds)
+            ->select('id', 'raw_json as order_raw_json')->get();
+
+        return $this->profitLedgerCogs($orders);
+    }
+
     /** Keep known costs even when another item is missing its snapshot. */
     private function profitLedgerCogs($orders): array
     {

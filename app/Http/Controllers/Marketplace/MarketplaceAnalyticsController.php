@@ -9,6 +9,7 @@ use App\Services\Marketplace\MarketplaceAnnualReportService;
 use App\Services\Marketplace\MarketplaceAnalyticsOverviewService;
 use App\Services\Marketplace\MarketplaceAnalyticsProductService;
 use App\Services\Marketplace\MarketplaceAnalyticsReturnService;
+use App\Services\Marketplace\MarketplaceRevenueCasesService;
 use App\Services\Marketplace\MarketplaceCohortService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -285,6 +286,23 @@ class MarketplaceAnalyticsController extends Controller
             (int) $request->input('per_page', 50),
             (string) $request->input('settlement', 'settled'),
         ));
+    }
+
+    public function revenueCases(Request $request, MarketplaceRevenueCasesService $cases): JsonResponse
+    {
+        $filters = $this->validateAnalyticsScope($request->validate([
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'platform' => ['nullable', 'in:shopee,tiktok'],
+            'date_from' => ['required', 'date'],
+            'date_to' => ['required', 'date', 'after_or_equal:date_from'],
+            'type' => ['nullable', 'in:all,failed,return,refund'],
+            'summary_only' => ['nullable', 'boolean'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:10', 'max:100'],
+        ]));
+
+        return $this->json($cases->cases($filters, $filters['type'] ?? 'all',
+            (int) ($filters['page'] ?? 1), (int) ($filters['per_page'] ?? 25), (bool) ($filters['summary_only'] ?? false)));
     }
 
     public function returnOrders(Request $request, MarketplaceAnalyticsReturnService $returns): JsonResponse

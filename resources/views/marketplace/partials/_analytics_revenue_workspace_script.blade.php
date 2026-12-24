@@ -1,6 +1,8 @@
     let revenueDailyPage = 1;
     let revenueProfitDate = '';
-    let revenueCaseType = '';
+    let revenueCaseType = 'all';
+    let revenueCaseSummaryKey = '';
+    let revenueCaseSummaryAbort = null;
     let revenueCasePage = 1;
     let revenueCaseKey = '';
     let revenueCaseAbort = null;
@@ -87,81 +89,144 @@
         renderRevenueProfit();
     }
 
+    function revenueCaseParams(type, page = 1) {
+        const params = new URLSearchParams({ date_from: from(), date_to: to(), type, page: String(page), per_page: '25' });
+        if (selectedPlatform()) params.set('platform', selectedPlatform());
+        if (selectedStore()) params.set('store_id', selectedStore());
+        return params.toString();
+    }
+
     function showRevenuePane(key) {
-        const orderPanel = document.querySelector('[data-revenue-panel="orders"]');
-        if (!orderPanel) return;
         document.querySelectorAll('[data-revenue-panel]').forEach(panel => {
-            const panelKey = ['returns', 'failed'].includes(key) ? 'cases' : key;
-            panel.hidden = panel.dataset.revenuePanel !== panelKey;
+            panel.hidden = panel.dataset.revenuePanel !== key;
         });
-        if (['returns', 'failed'].includes(key)) {
-            loadRevenueCases(key === 'failed' ? 'failed_delivery' : 'return_refund');
+        loadRevenueCaseSummary();
+        if (key === 'cases') {
+            loadRevenueCases(revenueCaseType);
             return;
         }
-        const orderTabs = $('revenueOrdersTabs');
-        if (orderTabs) orderTabs.hidden = key === 'returns';
         if (key !== 'orders') return;
-        const settlement = 'all';
-        const needsReload = cashFocus !== 'combined' || cashSettlement !== settlement || !cashPayload;
+        const needsReload = cashFocus !== 'combined' || cashSettlement !== 'all' || !cashPayload;
         cashFocus = 'combined';
-        setCashSettlementTab(settlement);
+        setCashSettlementTab('all');
         if (needsReload && dateRangeReady()) {
             cashPage = 1;
             cashPayload = null;
             loadCashOrders();
         }
-        if (key === 'orders' && dateRangeReady()) loadCashTabSummaries(cashSettlementTabs);
+        if (dateRangeReady()) loadCashTabSummaries(cashSettlementTabs);
     }
 
     function resetRevenueCases() {
         revenueCaseAbort?.abort();
+        revenueCaseSummaryAbort?.abort();
         revenueCaseAbort = null;
+        revenueCaseSummaryAbort = null;
+        revenueCaseSummaryKey = '';
         revenueCaseKey = '';
         revenueCasePage = 1;
+        $('revenueCaseLinks').innerHTML = '';
     }
 
-    async function loadRevenueCases(type, page = 1) {
-        if (!dateRangeReady()) return;
-        const params = new URLSearchParams({ date_from: from(), date_to: to(), type, page: String(page), per_page: '50' });
-        if (selectedPlatform()) params.set('platform', selectedPlatform());
-        if (selectedStore()) params.set('store_id', selectedStore());
+    async function loadRevenueCaseSummary() {
+        const target = $('revenueCaseLinks');
+        if (!target || !dateRangeReady()) return;
+        const params = new URLSearchParams(revenueCaseParams('all'));
+        params.set('summary_only', '1');
         const key = params.toString();
-        if (revenueCaseKey === key) return;
-        resetRevenueCases();
-        revenueCaseKey = key;
+        if (revenueCaseSummaryKey === key) return;
+        revenueCaseSummaryAbort?.abort();
+        const controller = new AbortController();
+        revenueCaseSummaryAbort = controller;
+        revenueCaseSummaryKey = key;
+        target.innerHTML = '<small class="an-revenue-note">Memuat ringkasan kendala…</small>';
+        try {
+            const payload = await api('/api/marketplace/analytics-revenue-cases?' + key, { cache: 'no-store', signal: controller.signal });
+            if (revenueCaseSummaryAbort !== controller) return;
+            const stats = payload.summary || {};
+            const count = value => Number(value || 0).toLocaleString('id-ID');
+            target.innerHTML = [
+                ['failed', 'Pengiriman gagal', count(stats.failed_count) + ' order'],
+                ['return', 'Retur', count(stats.return_count) + ' order'],
+                ['refund', 'Refund tercatat', money(stats.refund_amount)],
+            ].map(([type, label, value]) => `<button type="button" data-revenue-case-open="${type}"><small>${esc(label)}</small><strong>${esc(value)}</strong></button>`).join('');
+        } catch (error) {
+            if (revenueCaseSummaryAbort !== controller || isAbortError(error)) return;
+            revenueCaseSummaryKey = '';
+            target.innerHTML = '<button type="button" data-revenue-case-retry>Ringkasan kendala gagal dimuat · Coba lagi</button>';
+        }
+    }
+
+    function revenueCaseRows(rows) {
+        if (!rows.length) return stateMarkup('empty', 'Belum ada kasus', 'Tidak ada kasus yang cocok dengan filter ini.');
+        const labels = { failed: 'Pengiriman gagal', return: 'Retur', refund: 'Refund', reversal: 'Payout reversal' };
+        return `<div class="an-table-wrap"><table class="an-table an-cash-table an-exception-table" aria-label="Daftar kasus">
+            <thead><tr><th>Order</th><th>Jenis</th><th>Status</th><th>Nilai</th><th>Tanggal</th></tr></thead>
+            <tbody>${rows.map(row => {
+                const types = [...new Set([Number(row.is_failed) ? 'Pengiriman gagal' : '', labels[row.kind] || 'Kasus'].filter(Boolean))].join(' · ');
+                const value = Number(row.refund_amount) > 0 ? money(row.refund_amount) : row.source === 'finance' ? '—' : money(row.case_amount);
+                const basis = Number(row.refund_amount) > 0 ? 'Refund tercatat' : row.source === 'finance' ? 'Finance' : 'Nilai kasus';
+                const dateBasis = { return_feed: 'Tanggal kasus', finance: 'Tanggal finance / order', order: 'Tanggal order' }[row.source] || 'Tanggal';
+                return `<tr>
+                    <td data-label="Order"><strong>${esc(row.order_sn || '—')}</strong><details><summary>Detail</summary>
+                        <div>${esc(row.store_name || '—')}</div><div>Referensi: ${esc(row.reference || '—')}</div>
+                        <div>Alasan: ${esc(row.reason || '—')}</div>${row.tracking_number ? `<div>Resi: ${esc(row.tracking_number)}</div>` : ''}
+                        <div>COGS / HPP: ${row.cogs == null || (row.cogs_incomplete && Number(row.cogs) <= 0) ? '—' : esc(money(row.cogs))}${row.cogs_incomplete ? ' · belum lengkap' : ''}</div>
+                    </details></td>
+                    <td data-label="Jenis">${esc(types)}</td>
+                    <td data-label="Status">${esc(cashStatus(row.status))}</td>
+                    <td data-label="Nilai">${esc(value)}<span class="an-cash-meta">${esc(basis)}</span></td>
+                    <td data-label="Tanggal">${esc(dateTime(row.event_time))}<span class="an-cash-meta">${esc(dateBasis)}</span></td>
+                </tr>`;
+            }).join('')}</tbody></table></div>`;
+    }
+
+    async function loadRevenueCases(type = 'all', page = 1) {
+        if (!dateRangeReady()) return;
         revenueCaseType = type;
+        document.querySelectorAll('[data-revenue-case-filter]').forEach(button => {
+            button.setAttribute('aria-pressed', button.dataset.revenueCaseFilter === type ? 'true' : 'false');
+        });
+        const key = revenueCaseParams(type, page);
+        if (revenueCaseKey === key) return;
+        revenueCaseAbort?.abort();
+        revenueCaseKey = key;
         revenueCasePage = page;
         const controller = new AbortController();
         revenueCaseAbort = controller;
-        const failed = type === 'failed_delivery';
-        $('revenueCasesTitle').textContent = failed ? 'Pengiriman gagal' : 'Retur & Refund';
-        $('revenueCasesDescription').textContent = failed
-            ? 'Kasus RTS dan status pengiriman gagal yang tercatat. Periode mengikuti waktu kasus atau tanggal order pada sumber order.'
-            : 'Kasus retur, refund, dan reversal yang tercatat. Periode mengikuti waktu kasus atau pencairan finance.';
-        $('revenueCasesSummary').innerHTML = '';
         $('revenueCasesBody').innerHTML = stateMarkup('loading', 'Memuat kasus…');
         $('revenueCasesPage').textContent = '';
         $('revenueCasesPrev').disabled = true;
         $('revenueCasesNext').disabled = true;
         try {
-            const payload = await api('/api/marketplace/analytics-return-orders?' + key, { cache: 'no-store', signal: controller.signal });
+            const payload = await api('/api/marketplace/analytics-revenue-cases?' + key, { cache: 'no-store', signal: controller.signal });
             if (revenueCaseAbort !== controller) return;
-            const content = returnCaseMarkup(payload, type);
             const meta = payload.meta || {};
-            $('revenueCasesSummary').innerHTML = content.summaryMarkup;
-            $('revenueCasesBody').innerHTML = content.bodyMarkup;
+            $('revenueCasesBody').innerHTML = revenueCaseRows(Array.isArray(payload.data) ? payload.data : []);
             const current = Number(meta.current_page || page);
             const last = Number(meta.last_page || 1);
-            $('revenueCasesPage').textContent = `Halaman ${current} / ${last}`;
+            $('revenueCasesPage').textContent = `Halaman ${current} / ${last} · ${Number(meta.total || 0).toLocaleString('id-ID')} catatan`;
             $('revenueCasesPrev').disabled = current <= 1;
             $('revenueCasesNext').disabled = current >= last;
         } catch (error) {
             if (revenueCaseAbort !== controller || isAbortError(error)) return;
             revenueCaseKey = '';
-            $('revenueCasesBody').innerHTML = stateMarkup('error', 'Kasus gagal dimuat', 'Buka kembali tab untuk mencoba lagi.');
+            $('revenueCasesBody').innerHTML = stateMarkup('error', 'Kasus gagal dimuat', 'Pilih filter untuk mencoba lagi.');
         }
     }
 
+    document.querySelectorAll('[data-revenue-case-filter]').forEach(button => {
+        button.addEventListener('click', () => loadRevenueCases(button.dataset.revenueCaseFilter));
+    });
+    $('revenueCaseLinks')?.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        if (button.hasAttribute('data-revenue-case-retry')) { loadRevenueCaseSummary(); return; }
+        if (!button.dataset.revenueCaseOpen) return;
+        revenueCaseType = button.dataset.revenueCaseOpen;
+        activateSubtab('cases', { scroll: true });
+        loadRevenueCases(revenueCaseType);
+    });
     $('revenueCasesPrev')?.addEventListener('click', () => { if (revenueCasePage > 1) loadRevenueCases(revenueCaseType, revenueCasePage - 1); });
     $('revenueCasesNext')?.addEventListener('click', () => loadRevenueCases(revenueCaseType, revenueCasePage + 1));
 

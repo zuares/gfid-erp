@@ -2400,9 +2400,7 @@
             loadCashOrders();
             loadCashTabSummaries(cashSettlementTabs);
         }
-        if (revenueTabWasActive && ['returns', 'failed'].includes(activeAnalyticsSubtabs.revenue)) {
-            showRevenuePane(activeAnalyticsSubtabs.revenue);
-        }
+        if (revenueTabWasActive) showRevenuePane(activeAnalyticsSubtabs.revenue || 'daily');
         setLoading('Menyiapkan KPI utama…');
         $('anRefresh').disabled = true;
         $('anRefresh').textContent = 'Memuat…';
@@ -2472,11 +2470,10 @@
         overview: { label: 'Detail Ikhtisar', items: [{ key: 'summary', label: 'Ringkasan', icon: 'bi-grid-1x2', target: 'anPulseGrid' }] },
         sales: { label: 'Detail Penjualan', items: [{ key: 'trend', label: 'Tren penjualan', icon: 'bi-graph-up-arrow', target: 'anSalesTrendChart' }, { key: 'daily', label: 'Rincian harian', icon: 'bi-table', target: 'anSalesDailyBody' }] },
         revenue: { label: 'Penjualan & Dana Cair', items: [
-            { key: 'daily', label: 'Ringkasan harian', icon: 'bi-calendar3' },
+            { key: 'daily', label: 'Ringkasan', icon: 'bi-calendar3' },
             { key: 'profit', label: 'Rincian profit', icon: 'bi-bar-chart' },
             { key: 'orders', label: 'Daftar order', icon: 'bi-receipt' },
-            { key: 'returns', label: 'Retur & Refund', icon: 'bi-arrow-counterclockwise' },
-            { key: 'failed', label: 'Pengiriman gagal', icon: 'bi-truck' },
+            { key: 'cases', label: 'Retur & Kendala', icon: 'bi-arrow-counterclockwise' },
         ] },
         fees: { label: 'Detail Fee Marketplace', items: [{ key: 'ledger', label: 'Order cair', icon: 'bi-receipt', target: 'feeOrdersBody' }] },
         operations: { label: 'Detail Operasional', items: [{ key: 'funnel', label: 'Order funnel', icon: 'bi-filter', target: 'salesFunnel' }, { key: 'trend', label: 'Tren harian', icon: 'bi-graph-up-arrow', target: 'revenueChart' }] },
@@ -2500,7 +2497,7 @@
         $('analyticsTabPanel')?.setAttribute('aria-label', `${definition.label} · ${selectedLabel}`);
         if (activeTab === 'revenue') {
             showRevenuePane(selected);
-            if (scroll) document.querySelector(`[data-revenue-panel="${['returns', 'failed'].includes(selected) ? 'cases' : selected}"]`)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+            if (scroll) document.querySelector(`[data-revenue-panel="${selected}"]`)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
             return;
         }
         if (!scroll) return;

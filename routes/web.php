@@ -240,6 +240,7 @@ Route::middleware(['auth', 'access:marketplace'])->prefix('api/marketplace')->gr
     Route::get('/analytics-cohort-options', [MarketplaceAnalyticsController::class, 'cohortOptions']);
     Route::get('/analytics-cash-orders', [MarketplaceAnalyticsController::class, 'cashOrders']);
     Route::get('/analytics-return-orders', [MarketplaceAnalyticsController::class, 'returnOrders']);
+    Route::get('/analytics-revenue-cases', [MarketplaceAnalyticsController::class, 'revenueCases']);
     Route::get('/analytics-ad-cost', [MarketplaceController::class, 'analyticsAdCost']);
     Route::get('/shopee-performance/data', [ShopeeShopPerformanceController::class, 'data'])->name('marketplace.api.shopee-performance.data');
     Route::get('/local-orders/{order}/buyer-completed-orders', [MarketplaceController::class, 'buyerCompletedOrders']);

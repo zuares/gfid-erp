@@ -22,6 +22,13 @@
     .an-revenue-breakdown-row.is-detail { color:var(--gf-color-muted,#667085); font-size:.8rem; padding-inline-start:.75rem; }
     .an-revenue-breakdown-row.is-result { color:var(--gf-color-brand-strong,#4142bb); font-weight:750; }
     .an-revenue-negative { color:var(--gf-color-danger,#b42318) !important; }
+    .an-revenue-case-links, .an-revenue-case-filters { display:flex; flex-wrap:wrap; gap:.5rem; margin:.75rem 0; }
+    .an-revenue-case-links button { flex:1 1 150px; display:grid; gap:.2rem; text-align:left; padding:.7rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:var(--gf-radius-control,10px); background:var(--gf-color-surface,#fff); color:var(--gf-color-content,#101828); cursor:pointer; }
+    .an-revenue-case-links button small { color:var(--gf-color-muted,#667085); }
+    .an-revenue-case-filters button[aria-pressed="true"] { color:var(--gf-color-brand-strong,#4142bb); border-color:var(--gf-color-brand,#5b5ce2); }
+    .an-revenue-case-links button:focus-visible, .an-revenue-case-filters button:focus-visible, #revenueCasesBody summary:focus-visible { outline:2px solid var(--gf-color-brand,#5b5ce2); outline-offset:2px; }
+    #revenueCasesBody details { margin-top:.35rem; font-size:.75rem; }
+    #revenueCasesBody summary { cursor:pointer; color:var(--gf-color-brand-strong,#4142bb); }
     @media(max-width:900px) { .an-revenue-overview-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     @media(max-width:480px) {
         .an-revenue-overview-grid { gap:.5rem; }
@@ -48,6 +55,7 @@
     </div>
     <div class="an-revenue-overview-grid" id="revenueOverviewCards" aria-live="polite"></div>
     <p class="an-revenue-note" id="revenueQualityNote" role="status"></p>
+    <div class="an-revenue-case-links" id="revenueCaseLinks" aria-live="polite"></div>
     <section class="an-revenue-content" data-revenue-panel="daily" aria-label="Ringkasan harian">
         <h3>Ringkasan harian</h3>
         <p class="an-revenue-note">Berdasarkan tanggal order. Pilih tanggal untuk melihat rincian profit.</p>
@@ -89,10 +97,14 @@
     </div>
     </div>
     <section class="an-revenue-content" data-revenue-panel="cases" hidden aria-label="Kasus pengiriman dan retur">
-        <h3 id="revenueCasesTitle">Retur &amp; Refund</h3>
-        <p class="an-revenue-note" id="revenueCasesDescription"></p>
-        <p class="an-revenue-note">Kasus dapat muncul di kedua tab. Nilai kasus belum tentu kerugian aktual. Maksimal 1.000 catatan per sumber.</p>
-        <div class="an-modal-summary ds-grid ds-grid-4" id="revenueCasesSummary" aria-live="polite"></div>
+        <h3 id="revenueCasesTitle">Retur &amp; Kendala</h3>
+        <p class="an-revenue-note">Kasus dapat memiliki lebih dari satu jenis. Refund tercatat berasal dari settlement finance. Nilai kasus belum tentu kerugian aktual.</p>
+        <div class="an-revenue-case-filters" role="group" aria-label="Filter jenis kasus">
+            <button type="button" class="an-btn" data-revenue-case-filter="all" aria-pressed="true">Semua</button>
+            <button type="button" class="an-btn" data-revenue-case-filter="failed" aria-pressed="false">Pengiriman gagal</button>
+            <button type="button" class="an-btn" data-revenue-case-filter="return" aria-pressed="false">Retur</button>
+            <button type="button" class="an-btn" data-revenue-case-filter="refund" aria-pressed="false">Refund</button>
+        </div>
         <div class="an-modal-body" id="revenueCasesBody" aria-live="polite"></div>
         <div class="an-revenue-pager">
             <small class="an-revenue-note" id="revenueCasesPage" aria-live="polite"></small>
