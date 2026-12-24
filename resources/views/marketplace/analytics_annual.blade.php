@@ -62,9 +62,9 @@
                 <h2 id="annualCostTitle">Biaya &amp; profitabilitas</h2>
                 <button type="button" class="an-btn" id="annualProfitLoad" disabled><i class="bi bi-calculator" aria-hidden="true"></i> Muat rincian biaya &amp; laba</button>
             </div>
-            <p class="annual-note" id="annualCostHint">Muat COGS, iklan, dan profit untuk melihat rincian ledger tahunan.</p>
+            <p class="annual-note" id="annualCostHint">COGS, iklan, dan margin dihitung dari ledger periode terpilih.</p>
             <p class="annual-note" id="annualProfitStatus" role="status"></p>
-            <div class="an-pulse-grid annual-cost-kpis" id="annualCostKpis"></div>
+            <div class="an-pulse-grid annual-cost-kpis an-profitability-grid" id="annualCostKpis"></div>
         </section>
         <section class="an-enterprise-card annual-panel" aria-labelledby="annualChartTitle">
             <div class="an-enterprise-head annual-panel-head">
@@ -265,14 +265,14 @@
         el('annualFinancialTableWrap').hidden = !loaded;
         if (!loaded) return;
         const total = loaded ? financialValues(financialTotals(currentFinancials)) : null;
-        const previous = loaded ? financialValues(financialTotals(previousFinancials)) : null;
+        const previous = previousFinancials ? financialValues(financialTotals(previousFinancials)) : null;
         el('annualCostKpis').innerHTML = Object.entries(costLabels).map(([key,label]) => {
             const isRate = key.startsWith('margin_');
             const value = !total ? '—' : isRate ? rate(total[key]) : compactMoney(total[key]);
             const description = !loaded ? 'Muat rincian biaya &amp; laba' : isRate ? 'Dari penjualan neto ledger' :
                 (key === 'cogs' || key === 'ads') ? rate(ratio(total[key],total.net_sales)) + ' dari penjualan neto' : 'Ledger periode terpilih';
-            const delta = loaded && !isRate ? growth(total[key],previous[key]) : null;
-            const comparison = loaded ? '<div><span>Vs periode</span><small>Tahun lalu</small></div><div class="ds-comparison-kpi-result"><strong>' +
+            const delta = previous && !isRate ? growth(total[key],previous[key]) : null;
+            const comparison = previous ? '<div><span>Vs periode</span><small>Tahun lalu</small></div><div class="ds-comparison-kpi-result"><strong>' +
                 (isRate ? rate(previous[key]) : compactMoney(previous[key])) + '</strong>' +
                 (isRate ? '' : '<span class="ds-comparison-kpi-change ' + (delta == null ? 'is-neutral' : delta >= 0 ? 'is-up' : 'is-down') + '">' + percent(delta) + '</span>') + '</div>' : '';
             return kpi(label,value,costIcons[key],description,comparison);
@@ -439,6 +439,7 @@
         }
         el('annualRetry').disabled = false;
         render();
+        if (ready() && profitState === 'idle') loadFinancials();
     }
     async function loadFinancials() {
         if (!ready() || profitState === 'loading' || profitState === 'ready') return;
@@ -448,14 +449,12 @@
         try {
             const endpoint = @json(url('/api/marketplace/analytics-annual-financials'));
             currentFinancials = (await requestReport(endpoint)).months;
-            previousFinancials = (await requestReport(endpoint,{previous:1})).months;
+            if (!currentFinancials) throw new Error('Invalid financial report');
             rows.forEach(r => {
                 if (!r.current) return;
                 const month = r.date_from.slice(0,7);
-                const previousMonth = String(year - 1) + month.slice(4);
                 const empty = {net_sales:0,cogs:0,gross_profit:0,ads:0,profit:0};
                 Object.assign(r.current,currentFinancials[month] || empty);
-                Object.assign(r.previous,previousFinancials[previousMonth] || empty);
             });
             profitState = 'ready';
             el('annualChartProfitOption').disabled = false;
@@ -463,12 +462,32 @@
             el('annualProfitStatus').textContent = incomplete
                 ? 'Ledger dimuat. Sebagian data COGS, pencairan, retur, atau iklan masih perlu ditinjau. Profit bersifat sementara.'
                 : 'Ledger dimuat. Margin memakai penjualan neto ledger sebagai dasar.';
+            render();
+            try {
+                previousFinancials = (await requestReport(endpoint,{previous:1})).months;
+                if (!previousFinancials) throw new Error('Invalid comparison report');
+                rows.forEach(r => {
+                    if (!r.previous || !r.date_from) return;
+                    const month = String(year - 1) + r.date_from.slice(4,7);
+                    const empty = {net_sales:0,cogs:0,gross_profit:0,ads:0,profit:0};
+                    Object.assign(r.previous,previousFinancials[month] || empty);
+                });
+            } catch (comparisonError) {
+                previousFinancials = null;
+                console.error('Annual financial comparison failed',comparisonError);
+                el('annualProfitStatus').textContent += ' Pembanding tahun lalu belum tersedia.';
+            }
         } catch (error) {
             console.error('Annual financials failed',error);
             profitState = 'error';
             el('annualProfitStatus').textContent = 'Rincian belum berhasil dimuat. Tekan tombol untuk mencoba lagi.';
         }
-        render();
+        if (profitState === 'ready') {
+            renderFinancials();
+            renderChart();
+        } else {
+            render();
+        }
     }
     el('annualPlatform').addEventListener('change', () => { el('annualStore').value = ''; });
     el('annualMetric').addEventListener('change',renderChart);

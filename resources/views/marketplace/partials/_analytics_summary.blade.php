@@ -10,6 +10,21 @@
     </section>
 </div>
 
+<section class="an-enterprise-card an-tab-pane" data-an-pane="overview" aria-labelledby="monthlyProfitTitle">
+    <div class="an-enterprise-head">
+        <div>
+            <div class="an-enterprise-title" id="monthlyProfitTitle">Biaya &amp; profitabilitas</div>
+            <div class="an-enterprise-sub">COGS, profit, dan margin berdasarkan penjualan neto ledger.</div>
+        </div>
+    </div>
+    <div class="an-enterprise-body">
+        <div class="an-profitability-grid" id="monthlyProfitability" aria-live="polite">
+            <x-gf.state type="loading" title="Memuat profitabilitas…" />
+        </div>
+        <p class="an-enterprise-sub" id="monthlyProfitQuality" role="status"></p>
+    </div>
+</section>
+
 <section class="an-enterprise-card an-tab-pane" data-an-pane="overview">
     <div class="an-enterprise-head"><div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Shipping performance</div><div class="an-enterprise-title">Performa pengiriman</div><div class="an-enterprise-sub">Distribusi status order dan progres pengiriman pada periode aktif.</div></div></div>
     <div class="an-enterprise-body"><div class="an-shipping-grid" id="anOverviewShippingPerformance"><x-gf.state type="loading" title="Memuat…" /></div></div>

@@ -54,6 +54,8 @@
     .an-page.annual-report .an-filter-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr) auto; }
     .an-page .an-filter-fields > * { min-width: 0; }
     .an-page .an-filter-fields .an-btn { min-height: 44px; }
+    .an-profitability-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .7rem; }
+    .an-profitability-grid .an-pulse { min-width: 0; overflow-wrap: anywhere; }
     .an-page :is(button, a, input, select, summary):focus-visible { outline: 2px solid var(--gf-color-brand, #5b5ce2); outline-offset: 2px; }
     @media (max-width: 1100px) {
         .an-page .an-filter-fields, .an-page.annual-report .an-filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -64,4 +66,7 @@
         .an-page .an-hero, .an-page .an-hero-controls { padding: .8rem; }
         .an-page .an-hero { gap: .6rem; }
         .an-page .an-filter-fields > :is(.an-period-picker, .an-btn, :has(#anCompare)) { grid-column: 1 / -1; }
+    }
+    @media (max-width: 760px) {
+        .an-profitability-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
     }

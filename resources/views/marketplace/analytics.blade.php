@@ -2167,6 +2167,7 @@
     const estimatedFees = value => ({ admin: value * feeRates.admin, service: value * feeRates.service, affiliate: value * feeRates.affiliate, total: value * (feeRates.admin + feeRates.service + feeRates.affiliate) });
     const profit = o => { const items = o.items || []; const sales = revenue(o); const cost = items.reduce((s,i) => s + itemCost(i), 0); return sales - estimatedFees(sales).total - cost; };
     @include('marketplace.partials._analytics_summary_script')
+    @include('marketplace.partials._analytics_profitability_script')
     @include('marketplace.partials._analytics_stores_script')
     @include('marketplace.partials._analytics_products_script')
     @include('marketplace.partials._analytics_cohort_script')
@@ -2341,6 +2342,7 @@
     function render() {
         renderRevenueDaily();
         const current = summary?.current || {};
+        renderProfitability(summary?.current, summary?.current ? 'loading' : 'error');
         renderKpis();
         renderFeeProfitSummary();
         renderFinancePulse();
@@ -2408,6 +2410,7 @@
             return;
         }
         revenueDailyState = 'loading';
+        renderProfitability(null);
         revenueSelectedDate = '';
         renderRevenueDaily();
         const loadToken = ++analyticsLoadToken;
@@ -2456,6 +2459,7 @@
                 const kpiPayload = await api('/api/marketplace/analytics-kpis?' + params.toString(), { cache: 'no-store', signal: controller.signal });
                 if (loadToken !== analyticsLoadToken) return;
                 summary = kpiPayload;
+                renderProfitability(summary.current);
                 renderEnterprise();
                 setLoading('KPI utama siap · memuat detail analytics…');
             } catch (kpiError) {
@@ -2492,6 +2496,7 @@
             if (loadToken !== analyticsLoadToken || isAbortError(e)) return;
             console.error('Analytics summary load failed', e);
             summary = null;
+            renderProfitability(null, 'error');
             revenueDailyState = 'error';
             renderRevenueDaily();
             $('storeBody').innerHTML = `<tr><td colspan="15">${stateMarkup('error', 'Tidak dapat memuat ringkasan analytics')}</td></tr>`;
@@ -2500,7 +2505,7 @@
         } finally {
             if (loadToken !== analyticsLoadToken) return;
             $('anRefresh').disabled = false;
-            $('anRefresh').textContent = '↻ Refresh';
+            $('anRefresh').innerHTML = '<i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Muat ulang';
             document.querySelector('.an-shell')?.removeAttribute('aria-busy');
         }
     }
