@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Marketplace;
 use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Services\Marketplace\MarketplaceAnalyticsCashService;
+use App\Services\Marketplace\MarketplaceAnnualReportService;
 use App\Services\Marketplace\MarketplaceAnalyticsOverviewService;
 use App\Services\Marketplace\MarketplaceAnalyticsProductService;
 use App\Services\Marketplace\MarketplaceAnalyticsReturnService;
@@ -19,6 +20,19 @@ class MarketplaceAnalyticsController extends Controller
 {
     public function index(Request $request): \Illuminate\View\View
     {
+        if ($request->query('report') === 'annual') {
+            $year = filter_var($request->query('year', now()->year), FILTER_VALIDATE_INT);
+            $year = $year && $year >= 2000 && $year <= now()->year ? $year : now()->year;
+            $scope = $this->validateAnalyticsScope($request->validate([
+                'platform' => ['nullable', 'in:shopee,tiktok'],
+                'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            ]));
+            $stores = Store::query()->with('channel:id,code')
+                ->where('is_active', true)->orderBy('name')->get(['id', 'name', 'channel_id']);
+
+            return view('marketplace.analytics_annual', compact('year', 'scope', 'stores'));
+        }
+
         $isFeeView = in_array($request->query('view', $request->query('tab')), ['fees'], true);
         $hasExplicitDateRange = $request->filled('date_from') || $request->filled('date_to');
         $defaultPeriod = $isFeeView && ! $hasExplicitDateRange ? now()->subMonthNoOverflow() : now();
@@ -35,6 +49,88 @@ class MarketplaceAnalyticsController extends Controller
         ];
 
         return view('marketplace.analytics', compact('filters'));
+    }
+
+    public function annualMonth(Request $request, MarketplaceAnnualReportService $report): JsonResponse
+    {
+        $filters = $this->validateAnalyticsScope($request->validate([
+            'year' => ['required', 'integer', 'min:2000', 'max:'.now()->year],
+            'month' => ['required', 'integer', 'between:1,12'],
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'platform' => ['nullable', 'in:shopee,tiktok'],
+        ]));
+        $year = (int) $filters['year'];
+        $month = (int) $filters['month'];
+        unset($filters['year'], $filters['month']);
+        $key = 'marketplace:analytics:annual-month:v1:'.sha1(json_encode([$year, $month, $filters], JSON_THROW_ON_ERROR));
+
+        return $this->json(Cache::remember($key, now()->addSeconds(60), fn () => $report->month($year, $month, $filters)));
+    }
+
+    public function annualExport(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        $data = $request->validate([
+            'year' => ['required', 'integer', 'min:2000', 'max:'.now()->year],
+            'rows' => ['required', 'string', 'json', 'max:30000'],
+        ]);
+        $rows = json_decode($data['rows'], true, 512, JSON_THROW_ON_ERROR);
+        validator(['rows' => $rows], [
+            'rows' => ['required', 'array', 'size:12'],
+            'rows.*.month' => ['required', 'integer', 'between:1,12', 'distinct'],
+            'rows.*.status' => ['required', 'in:complete,partial,future'],
+            'rows.*.previous_month_gmv' => ['nullable', 'numeric'],
+            'rows.*.current' => ['nullable', 'array'],
+            'rows.*.previous' => ['nullable', 'array'],
+            ...collect(['current', 'previous'])->flatMap(fn ($period) =>
+                collect(['gmv', 'orders', 'payout', 'fees', 'profit'])->mapWithKeys(
+                    fn ($metric) => ["rows.*.{$period}.{$metric}" => ['nullable', 'numeric']]
+                )
+            )->all(),
+        ])->validate();
+
+        return response()->streamDownload(function () use ($rows, $data) {
+            $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            $sheet = $book->getActiveSheet();
+            $sheet->setTitle('Laporan Tahunan');
+            $sheet->fromArray(['Bulan', 'Status', 'Omzet', 'Order', 'Payout', 'Fee', 'Laba operasional', 'MoM omzet (%)', 'YoY omzet (%)'], null, 'A1');
+            $months = [1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+            usort($rows, fn ($a, $b) => $a['month'] <=> $b['month']);
+            $totals = array_fill_keys(['gmv', 'orders', 'payout', 'fees', 'profit'], 0);
+            $previousTotal = 0;
+            $last = null;
+            $rowNumber = 2;
+            foreach ($rows as $row) {
+                $current = $row['current'] ?? null;
+                $previous = $row['previous'] ?? null;
+                $growth = fn ($base) => isset($current['gmv']) && $base !== null && $base != 0
+                    ? round(($current['gmv'] - $base) / abs($base) * 100, 2) : null;
+                $sheet->fromArray([
+                    $months[$row['month']], ['complete' => 'Selesai', 'partial' => 'Berjalan', 'future' => 'Belum mulai'][$row['status']],
+                    $current['gmv'] ?? null, $current['orders'] ?? null, $current['payout'] ?? null,
+                    $current['fees'] ?? null, $current['profit'] ?? null,
+                    $growth($row['previous_month_gmv'] ?? $last), $growth($previous['gmv'] ?? null),
+                ], null, 'A'.$rowNumber++);
+                if ($current !== null) {
+                    foreach ($totals as $key => $value) {
+                        $totals[$key] += $current[$key] ?? 0;
+                    }
+                    $previousTotal += $previous['gmv'] ?? 0;
+                }
+                $last = $current['gmv'] ?? null;
+            }
+            $sheet->fromArray(['TOTAL', '', ...array_values($totals), null, $previousTotal != 0 ? round(($totals['gmv'] - $previousTotal) / abs($previousTotal) * 100, 2) : null], null, 'A'.$rowNumber);
+            $sheet->getStyle('A1:I1')->getFont()->setBold(true);
+            $sheet->getStyle("A{$rowNumber}:I{$rowNumber}")->getFont()->setBold(true);
+            foreach (range('A', 'I') as $column) {
+                $sheet->getColumnDimension($column)->setAutoSize(true);
+            }
+            $sheet->freezePane('C2');
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output');
+            $book->disconnectWorksheets();
+        }, 'marketplace-'.$data['year'].'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'no-store',
+        ]);
     }
 
     public function summary(Request $request, MarketplaceAnalyticsOverviewService $analytics): JsonResponse

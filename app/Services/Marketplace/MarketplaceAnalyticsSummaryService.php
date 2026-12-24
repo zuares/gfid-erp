@@ -138,6 +138,15 @@ class MarketplaceAnalyticsSummaryService
         ];
     }
 
+    /** Current-period KPI basis shared with the monthly analytics dashboard. */
+    public function reportSnapshot(array $filters): array
+    {
+        $snapshot = $this->kpiSnapshot($this->normalizeFilters($filters));
+        unset($snapshot['_profit_ledger_days']);
+
+        return $snapshot;
+    }
+
     /**
      * Lightweight store ledger payload used by the portfolio view. Keeping
      * this separate from the full summary prevents the store ranking from

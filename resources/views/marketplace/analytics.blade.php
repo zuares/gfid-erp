@@ -2073,6 +2073,7 @@
                 <span class="an-hero-chip an-hero-chip-muted"><i class="bi bi-broadcast" aria-hidden="true"></i>Data aktif</span>
             </div>
         </div>
+        @include('marketplace.partials._analytics_report_switch')
         <div class="an-hero-controls" role="group" aria-label="Filter analytics">
             <div class="an-filter-intro">
                 <span class="an-filter-icon" aria-hidden="true"><i class="bi bi-sliders2"></i></span>
