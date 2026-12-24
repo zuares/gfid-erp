@@ -171,12 +171,16 @@ class MarketplaceAnalyticsSummaryService
         $totals = $this->reportGroupedTotals($filters, true, true);
         $ledger = $this->profitLedger($filters, $this->cashAggregate($filters))['days'];
         $quality = $this->adsQuality($filters)['days'] ?? [];
-        $dates = array_unique(array_merge(array_keys($totals), array_keys($ledger)));
+        $ads = collect($this->adsDaily($filters))->keyBy('date');
+        $verifiedDays = array_keys(array_filter($quality, fn (array $day): bool => (bool) ($day['is_complete'] ?? false)));
+        $dates = array_unique(array_merge(array_keys($totals), array_keys($ledger), $verifiedDays, $ads->keys()->all()));
         sort($dates);
         $rows = [];
         foreach ($dates as $date) {
             $total = $totals[$date] ?? [];
             $day = $ledger[$date] ?? [];
+            $ad = $ads->get($date);
+            $adsComplete = (bool) ($quality[$date]['is_complete'] ?? false);
             $rows[] = [
                 'date' => $date,
                 'gmv' => (float) ($total['gmv'] ?? 0),
@@ -187,11 +191,12 @@ class MarketplaceAnalyticsSummaryService
                 'cogs' => (float) ($day['cogs'] ?? 0),
                 'gross_profit' => (float) ($day['profit_before_ads'] ?? 0),
                 'margin_before_ads' => $day['margin_before_ads'] ?? null,
-                'ads' => (float) ($day['ad_cost'] ?? 0),
+                'ads' => $ad !== null ? (float) $ad['ad_cost'] : ($adsComplete ? 0.0 : null),
                 'profit' => (float) ($day['profit_after_ads'] ?? 0),
                 'margin_after_ads' => $day['margin_after_ads'] ?? null,
                 'incomplete' => (bool) ($day['is_incomplete'] ?? false),
-                'ads_complete' => (bool) ($quality[$date]['is_complete'] ?? false),
+                'ads_complete' => $adsComplete,
+                'ads_estimated' => (bool) ($ad['ad_cost_is_estimate'] ?? false) || ($ad !== null && ! $adsComplete),
             ];
         }
 

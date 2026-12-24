@@ -99,6 +99,21 @@ class MarketplaceAnnualReportTest extends TestCase
         $this->assertSame(5, $report->monthDetail(2024, 2, ['store_id' => $store->id])['days'][0]['sold']);
     }
 
+    public function test_daily_ads_are_visible_even_when_sync_coverage_is_incomplete(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'ADS-DAY', 'name' => 'Ads', 'status' => 'active', 'is_active' => true]);
+        \Illuminate\Support\Facades\DB::table('marketplace_ads_dailies')->insert([
+            'store_id' => $store->id, 'date' => '2024-02-15', 'spend' => 222000,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $days = app(MarketplaceAnnualReportService::class)->monthDetail(2024, 2, ['store_id' => $store->id])['days'];
+        $day = collect($days)->keyBy('date')['2024-02-15'];
+        $this->assertSame(246420.0, $day['ads']);
+        $this->assertFalse($day['ads_complete']);
+        $this->assertTrue($day['ads_estimated']);
+    }
+
     public function test_export_returns_an_excel_workbook(): void
     {
         $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'ANNUAL-EXPORT']);

@@ -153,9 +153,14 @@
     .annual-bar { position:absolute; width:min(20px,35%); background:#5b5ce2; border-radius:5px 5px 0 0; }
     .annual-bar.previous { background:#a5b4fc; }
     .annual-table-scroll { overflow-x:auto; container-type:inline-size; }
-    .annual-table { width:100%; border-collapse:collapse; margin:0; white-space:nowrap; font-variant-numeric:tabular-nums; }
-    .annual-table th, .annual-table td { padding:.65rem .55rem; border-bottom:1px solid var(--gf-color-line,#e4e7ec); text-align:left; font-size:.75rem; }
-    .annual-table tfoot { font-weight:750; }
+    .annual-report .annual-table { width:100%; border-collapse:collapse; margin:0; white-space:nowrap; font-family:inherit; font-variant-numeric:tabular-nums; }
+    .annual-report .annual-table :is(th,td) { padding:.7rem .65rem; border-bottom:1px solid var(--gf-color-line,#e4e7ec); text-align:right; line-height:1.45; }
+    .annual-report .annual-table :is(th,td):first-child { text-align:left; }
+    .annual-report .annual-table thead th { background:var(--gf-color-surface-muted,#f2f4f7); color:var(--gf-color-muted,#667085); font-size:.75rem; font-weight:650; }
+    .annual-report .annual-table tbody :is(th,td), .annual-report .annual-table tfoot :is(th,td) { color:var(--gf-color-content,#101828); font-size:.85rem; font-weight:550; }
+    .annual-report .annual-table tfoot :is(th,td) { font-weight:750; }
+    .annual-cell-value { font-variant-numeric:tabular-nums; }
+    .annual-cell-status { display:block; color:var(--gf-color-muted,#667085); font-size:.68rem; font-weight:500; }
     .annual-cell-label { display:none; }
     .annual-cell-rate { display:block; color:var(--gf-color-muted,#667085); font-size:.68rem; font-weight:500; }
     @container (min-width: 761px) {
@@ -176,15 +181,14 @@
     .annual-detail-metric span, .annual-detail-metric small { color:var(--gf-color-muted,#667085); font-size:.7rem; }
     .annual-detail-metric strong { font-size:.9rem; overflow-wrap:anywhere; }
     .annual-daily-wrap { overflow-x:auto; margin-top:.75rem; }
-    .annual-daily-table th, .annual-daily-table td { font-size:.75rem; padding:.55rem; }
     .annual-daily-table .annual-cell-label { display:none; }
-    .annual-daily-table th { font-weight:700; }
+    .annual-report .annual-daily-table tbody th { font-weight:700; }
     @media(max-width:760px) {
         .annual-daily-table, .annual-daily-table tbody { display:block; width:100%; }
         .annual-daily-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
         .annual-daily-table tbody tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem .6rem; padding:.65rem; margin-bottom:.5rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:10px; background:var(--gf-color-surface,#fff); }
         .annual-daily-table tbody th { grid-column:1 / -1; }
-        .annual-daily-table tbody th, .annual-daily-table tbody td { display:block; padding:.2rem; border:0; white-space:normal; overflow-wrap:anywhere; }
+        .annual-report .annual-daily-table tbody :is(th,td) { display:block; padding:.2rem; border:0; text-align:left; white-space:normal; overflow-wrap:anywhere; }
         .annual-daily-table .annual-cell-label { display:block; font-size:.68rem; color:var(--gf-color-muted,#667085); }
     }
     .annual-positive { color:var(--gf-color-success,#15803d); } .annual-negative { color:var(--gf-color-danger,#b42318); }
@@ -212,10 +216,12 @@
             background:var(--gf-color-surface,#fff);
         }
         .annual-month-table > tbody > tr > th, .annual-month-table > tfoot > tr > th { grid-column:1 / -1; }
-        .annual-month-table > tbody > tr > th, .annual-month-table > tbody > tr > td, .annual-month-table > tfoot > tr > th, .annual-month-table > tfoot > tr > td {
+        .annual-report .annual-month-table > tbody > tr > th, .annual-report .annual-month-table > tbody > tr > td,
+        .annual-report .annual-month-table > tfoot > tr > th, .annual-report .annual-month-table > tfoot > tr > td {
             padding:0;
             border:0;
             min-width:0;
+            text-align:left;
             white-space:normal;
             overflow-wrap:anywhere;
         }
@@ -242,7 +248,7 @@
     const growth = (v, base) => base == null || Number(base) === 0 ? null : (Number(v)-Number(base))/Math.abs(Number(base))*100;
     const percent = v => v == null ? '—' : (v > 0 ? '+' : '') + v.toLocaleString('id-ID',{maximumFractionDigits:1}) + '%';
     const growthCell = v => '<span class="' + (v == null || v === 0 ? '' : v > 0 ? 'annual-positive' : 'annual-negative') + '">' + percent(v) + '</span>';
-    const monthCell = (label, value) => '<td><span class="annual-cell-label">' + label + '</span><span>' + value + '</span></td>';
+    const monthCell = (label, value) => '<td><span class="annual-cell-label">' + label + '</span><span class="annual-cell-value">' + value + '</span></td>';
     const metricLabels = {gmv:'Total omzet', orders:'Total order', payout:'Total payout', fees:'Total fee', profit:'Profit setelah iklan'};
     const icons = {gmv:'bi-graph-up-arrow', orders:'bi-bag', payout:'bi-cash-stack', fees:'bi-receipt', profit:'bi-bar-chart'};
     const costLabels = {cogs:'COGS / HPP', gross_profit:'Gross profit', margin_before_ads:'Margin before ads', ads:'Ads / iklan', profit:'Profit setelah iklan', margin_after_ads:'Margin after ads'};
@@ -349,18 +355,20 @@
                 values.profit = null;
                 values.margin_after_ads = null;
             }
-            if (day && !day.ads_complete) values.ads = null;
             dailyRows.push('<tr><th scope="row">' + label + (day?.incomplete ? '<small class="d-block annual-note">Ledger sementara</small>' : '') + '</th>' +
                 columns.map(([key,label]) => {
                     const value = values[key];
-                    const formatted = value == null ? '—' : key === 'orders' ? number(value) :
+                    let formatted = value == null ? '—' : key === 'orders' ? number(value) :
                         key === 'fee_rate' || key.startsWith('margin_') ? rate(value) : money(value);
+                    if (key === 'ads' && value != null && (day.ads_estimated || !day.ads_complete)) {
+                        formatted += '<small class="annual-cell-status">Sementara</small>';
+                    }
                     return monthCell(label,formatted);
                 }).join('') + '</tr>');
         }
         const warning = detail.days.some(day => day.incomplete || !day.ads_complete)
             ? '<p class="annual-note" role="status">Tanda — menunjukkan data belum tersedia atau belum lengkap. Profit setelah iklan ditampilkan setelah ledger dan iklan lengkap.</p>' : '';
-        return heading + '<p class="annual-note">Berdasarkan tanggal order · ' + row.date_from + ' sampai ' + row.date_to + '</p>' +
+        return heading + '<p class="annual-note">Order berdasarkan tanggal order, iklan berdasarkan tanggal biaya · ' + row.date_from + ' sampai ' + row.date_to + '</p>' +
             '<div class="annual-daily-wrap"><table class="annual-table annual-daily-table"><thead><tr><th scope="col">Tanggal</th>' +
             columns.map(([,label]) => '<th scope="col">' + label + '</th>').join('') +
             '</tr></thead><tbody>' + dailyRows.join('') + '</tbody></table></div>' + warning;
