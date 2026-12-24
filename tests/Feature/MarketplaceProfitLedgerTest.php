@@ -68,6 +68,9 @@ class MarketplaceProfitLedgerTest extends TestCase
         $this->assertEquals(40000, $ledger['recorded_refund']);
         $this->assertTrue($ledger['is_incomplete']);
         $this->assertEquals(80000, $ledger['profit_before_ads']);
+        $this->assertEquals($ledger['estimated_payout'] - $ledger['cogs'], $ledger['profit_before_ads']);
+        $this->assertEquals($ledger['profit_before_ads'] - $ledger['ad_cost'], $ledger['profit_after_ads']);
+        $this->assertEquals(round($ledger['profit_after_ads'] / $ledger['net_sales'] * 100, 2), $ledger['margin_after_ads']);
         $this->assertEquals(13320, $ledger['ad_cost']);
         $this->assertEquals(66680, $kpis['net_profit_after_ads']);
         $this->assertEquals(41.68, $kpis['margin_after_ads']);
@@ -85,6 +88,7 @@ class MarketplaceProfitLedgerTest extends TestCase
             ->assertSee('data-revenue-pane="daily"', false)
             ->assertSee('data-revenue-pane="profit"', false)
             ->assertSee('id="revenueProfitKpis"', false)
+            ->assertSee('id="revenueProfitCalculation"', false)
             ->assertSee('data-revenue-pane="returns"', false)
             ->assertSee('data-revenue-pane="transactions"', false);
     }

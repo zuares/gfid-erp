@@ -12,6 +12,7 @@
             <button class="an-btn" type="button" id="revenueProfitClearDate" hidden>Tampilkan semua tanggal</button>
         </div>
         <div id="revenueProfitKpis" class="an-revenue-daily-kpis an-revenue-profit-kpis" aria-live="polite"></div>
+        <div id="revenueProfitCalculation" class="an-profit-calculation" aria-live="polite"></div>
         <div id="revenueProfitTable" aria-live="polite"></div>
     </section>
     <section data-revenue-pane="returns" aria-label="Retur dan refund" hidden>

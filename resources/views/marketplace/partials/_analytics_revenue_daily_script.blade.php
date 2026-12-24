@@ -6,6 +6,26 @@
     const revenueNetPayout = item => item.net_payout_order_count > 0 ? money(item.net_payout) : '—';
     const revenueMarketplaceFee = item => item.marketplace_fee_order_count > 0
         ? money(item.marketplace_fees_settled) + (item.missing_marketplace_fee_count > 0 ? '*' : '') : '—';
+    const revenueCalculation = item => {
+        const quality = item.ads_data_quality;
+        const steps = [
+            ['Net payout cair', revenueNetPayout(item), 'Pencairan bersih tercatat'],
+            ['Payout belum cair', money(item.estimated_unsettled_payout), 'Estimasi'],
+            ['Total payout estimasi', money(item.estimated_payout), 'Net payout cair + estimasi belum cair', true],
+            ['COGS', money(item.cogs), 'HPP order pada periode'],
+            ['Profit before ads', revenueProfit(item.profit_before_ads), 'Total payout estimasi − COGS', true],
+            ['Biaya iklan', adsMoney(item.ad_cost, quality), adsQualityLabel(quality)],
+            ['Profit after ads', adsMoney(item.profit_after_ads, quality, revenueProfit), 'Profit before ads − biaya iklan', true],
+            ['Margin after ads', adsMargin(item.margin_after_ads, quality), 'Profit after ads ÷ Net Sales × 100%', true],
+        ];
+        const rows = steps.map(([label, value, detail, emphasis]) =>
+            '<div class="an-profit-calculation-row' + (emphasis ? ' is-result' : '') + '"><div><span>' + esc(label)
+            + '</span><small>' + esc(detail) + '</small></div><strong>' + esc(value) + '</strong></div>'
+        ).join('');
+        return '<section aria-label="Rumus perhitungan profit"><h4>Perhitungan profit</h4><p>Net Sales untuk margin '
+            + esc(money(item.net_sales)) + '. Fee marketplace cair ' + esc(revenueMarketplaceFee(item))
+            + ' sudah tercermin dalam payout cair.</p><div class="an-profit-calculation-rows">' + rows + '</div></section>';
+    };
     const revenueTable = (headers, rows, total = '') => `<div class="an-table-wrap an-revenue-daily-table"><table class="an-table"><thead><tr>${headers.map(label => `<th scope="col">${esc(label)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>${total ? `<tfoot>${total}</tfoot>` : ''}</table></div>`;
     const revenueRow = (headers, cells, className = '') => `<tr class="${className}">${cells.map((cell, index) => `<td data-label="${esc(headers[index])}">${cell}</td>`).join('')}</tr>`;
     function renderRevenueDaily() {
@@ -17,6 +37,7 @@
             const loading = revenueDailyState === 'loading';
             $('revenueDailyKpis').innerHTML = '';
             $('revenueProfitKpis').innerHTML = '';
+            $('revenueProfitCalculation').innerHTML = '';
             targets.forEach(target => { target.innerHTML = stateMarkup(loading ? 'loading' : 'error', loading ? 'Memuat ringkasan harian…' : 'Ringkasan harian gagal dimuat', loading ? '' : 'Gunakan Refresh data untuk mencoba lagi.'); });
             return;
         }
@@ -25,6 +46,7 @@
         if (!ledger || !rows.length) {
             $('revenueDailyKpis').innerHTML = '';
             $('revenueProfitKpis').innerHTML = '';
+            $('revenueProfitCalculation').innerHTML = '';
             targets.forEach(target => { target.innerHTML = stateMarkup('empty', 'Belum ada data pada periode ini'); });
             return;
         }
@@ -53,6 +75,7 @@
             kpi('Fee marketplace cair', revenueMarketplaceFee(selectedLedger), 'Fee tercatat pada order cair', ''),
             kpi('Net payout cair', revenueNetPayout(selectedLedger), 'Payout bersih tercatat', 'is-success'),
         ].join('') : '';
+        $('revenueProfitCalculation').innerHTML = selectedLedger ? revenueCalculation(selectedLedger) : '';
         $('revenueProfitClearDate').hidden = !revenueSelectedDate;
         const profitHeaders = ['Tanggal', 'Net Sales', 'Fee marketplace cair', 'Net payout cair', 'COGS', 'Iklan', 'Profit before ads', 'Margin before', 'Profit after ads', 'Margin after'];
         const profitCells = (label, item) => [label, esc(money(item.net_sales)), esc(revenueMarketplaceFee(item)), esc(revenueNetPayout(item)), esc(money(item.cogs)), esc(adsMoney(item.ad_cost, item.ads_data_quality)) + `<small class="an-revenue-cell-note">${esc(adsQualityLabel(item.ads_data_quality))}</small>`, esc(revenueProfit(item.profit_before_ads)), esc(revenueMargin(item.margin_before_ads)), esc(adsMoney(item.profit_after_ads, item.ads_data_quality, revenueProfit)), esc(adsMargin(item.margin_after_ads, item.ads_data_quality))];

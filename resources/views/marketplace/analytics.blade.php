@@ -1908,6 +1908,15 @@
     .an-revenue-views { display:grid; gap:var(--gf-space-section, 16px); padding:1rem; border:1px solid var(--gf-color-line, #e4e7ec); border-top:0; border-radius:0 0 var(--gf-radius-card, 16px) var(--gf-radius-card, 16px); background:var(--gf-color-surface, var(--card, #fff)); }
     .an-revenue-daily-kpis { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.65rem; }
     .an-revenue-profit-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:.8rem; }
+    .an-profit-calculation section { border:1px solid var(--gf-color-line,#e4e7ec); border-radius:var(--gf-radius-card,16px); padding:1rem; margin-bottom:1rem; background:var(--gf-color-surface,#fff); }
+    .an-profit-calculation h4 { margin:0; font-size:1rem; font-weight:750; color:var(--gf-color-content,#101828); }
+    .an-profit-calculation p, .an-profit-calculation-row small { color:var(--gf-color-muted,#667085); font-size:.75rem; }
+    .an-profit-calculation p { margin:.3rem 0 .7rem; }
+    .an-profit-calculation-row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; padding:.55rem .25rem; border-top:1px solid var(--gf-color-line,#e4e7ec); color:var(--gf-color-content,#101828); }
+    .an-profit-calculation-row span, .an-profit-calculation-row small { display:block; }
+    .an-profit-calculation-row strong { text-align:right; font-variant-numeric:tabular-nums; }
+    .an-profit-calculation-row.is-result { font-weight:750; }
+    .an-profit-calculation-row.is-result strong { color:var(--gf-color-brand-strong,#4142bb); }
     .an-revenue-daily-kpi { display:grid; gap:.3rem; padding:.8rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:var(--gf-radius-control,10px); background:var(--gf-color-surface-muted,#f8fafc); }
     .an-revenue-daily-kpi span, .an-revenue-daily-kpi small, .an-revenue-daily-head p, .an-revenue-daily-note, .an-revenue-cell-note { color:var(--gf-color-muted,#667085); font-size:.72rem; }
     .an-revenue-daily-kpi strong { color:var(--gf-color-content,#101828); font-size:1rem; font-variant-numeric:tabular-nums; }
