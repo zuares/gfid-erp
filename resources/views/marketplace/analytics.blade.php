@@ -1935,7 +1935,7 @@
             <nav class="ds-tab-system an-tabs-primary" id="analyticsTabs" role="tablist" aria-label="Navigasi analytics">
                 <button class="ds-tab-system-button an-tab is-active active" type="button" data-an-tab="overview" role="tab" id="analytics-tab-overview" aria-selected="true" aria-controls="analyticsTabPanel" tabindex="0"><i class="bi bi-grid-1x2" aria-hidden="true"></i>Ikhtisar</button>
                 <button class="ds-tab-system-button an-tab" type="button" data-an-tab="sales" role="tab" id="analytics-tab-sales" aria-selected="false" aria-controls="analyticsTabPanel" tabindex="-1"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i>Penjualan</button>
-                <button class="ds-tab-system-button an-tab" type="button" data-an-tab="revenue" role="tab" id="analytics-tab-revenue" aria-selected="false" aria-controls="analyticsTabPanel" tabindex="-1"><i class="bi bi-cash-stack" aria-hidden="true"></i>Omzet, Pencairan &amp; Fee</button>
+                <button class="ds-tab-system-button an-tab" type="button" data-an-tab="revenue" role="tab" id="analytics-tab-revenue" aria-selected="false" aria-controls="analyticsTabPanel" tabindex="-1"><i class="bi bi-cash-stack" aria-hidden="true"></i>Penjualan &amp; Dana Cair</button>
                 <button class="ds-tab-system-button an-tab" type="button" data-an-tab="fees" role="tab" id="analytics-tab-fees" aria-selected="false" aria-controls="analyticsTabPanel" tabindex="-1"><i class="bi bi-receipt" aria-hidden="true"></i>Fee Marketplace</button>
                 <button class="ds-tab-system-button an-tab" type="button" data-an-tab="operations" role="tab" id="analytics-tab-operations" aria-selected="false" aria-controls="analyticsTabPanel" tabindex="-1"><i class="bi bi-activity" aria-hidden="true"></i>Operasional</button>
                 <button class="ds-tab-system-button an-tab" type="button" data-an-tab="stores" role="tab" id="analytics-tab-stores" aria-selected="false" aria-controls="analyticsTabPanel" tabindex="-1"><i class="bi bi-shop" aria-hidden="true"></i>Toko &amp; Biaya</button>
@@ -2123,6 +2123,7 @@
     @include('marketplace.partials._analytics_summary_script')
     @include('marketplace.partials._analytics_profitability_script')
     @include('marketplace.partials._analytics_stores_script')
+    @include('marketplace.partials._analytics_revenue_workspace_script')
     @include('marketplace.partials._analytics_products_script')
     @include('marketplace.partials._analytics_cohort_script')
 
@@ -2302,6 +2303,7 @@
         renderShippingPerformance();
         renderChart(summary?.daily || [], summary?.previous_daily || []);
         renderSalesPane();
+        renderRevenueWorkspace();
         renderFunnel();
         renderStores();
         renderCosts();
@@ -2362,6 +2364,10 @@
             return;
         }
         renderProfitability(null);
+        revenueDailyPage = 1;
+        revenueProfitDate = '';
+        summary = null;
+        renderRevenueWorkspace();
         const loadToken = ++analyticsLoadToken;
         analyticsAbortController?.abort();
         const controller = new AbortController();
@@ -2388,7 +2394,8 @@
         cohortOptionsKey = null;
         productRequestToken++;
         productAbortController?.abort();
-        if (cashModalWasOpen || revenueTabWasActive || feesTabWasActive) {
+        const revenueDetailActive = revenueTabWasActive && ['orders', 'returns'].includes(activeAnalyticsSubtabs.revenue);
+        if (cashModalWasOpen || revenueDetailActive || feesTabWasActive) {
             loadCashOrders();
             loadCashTabSummaries(cashSettlementTabs);
         }
@@ -2409,6 +2416,7 @@
                 if (loadToken !== analyticsLoadToken) return;
                 summary = kpiPayload;
                 renderProfitability(summary.current);
+                renderRevenueWorkspace();
                 renderEnterprise();
                 setLoading('KPI utama siap · memuat detail analytics…');
             } catch (kpiError) {
@@ -2445,6 +2453,7 @@
             console.error('Analytics summary load failed', e);
             summary = null;
             renderProfitability(null, 'error');
+            renderRevenueWorkspace(true);
             $('storeBody').innerHTML = `<tr><td colspan="15">${stateMarkup('error', 'Tidak dapat memuat ringkasan analytics')}</td></tr>`;
             $('overviewStoreLedgerBody').innerHTML = `<tr><td colspan="10">${stateMarkup('error', 'Tidak dapat memuat performa toko')}</td></tr>`;
             $('bestProductBody').innerHTML = `<tr><td colspan="9">${stateMarkup('error', 'Tidak dapat memuat data analytics')}</td></tr>`;
@@ -2458,7 +2467,12 @@
     const analyticsSubtabDefinitions = {
         overview: { label: 'Detail Ikhtisar', items: [{ key: 'summary', label: 'Ringkasan', icon: 'bi-grid-1x2', target: 'anPulseGrid' }] },
         sales: { label: 'Detail Penjualan', items: [{ key: 'trend', label: 'Tren penjualan', icon: 'bi-graph-up-arrow', target: 'anSalesTrendChart' }, { key: 'daily', label: 'Rincian harian', icon: 'bi-table', target: 'anSalesDailyBody' }] },
-        revenue: { label: 'Detail Omzet, Pencairan & Fee', items: [{ key: 'snapshot', label: 'Snapshot', icon: 'bi-grid-1x2', target: 'revenueOrdersSummary' }, { key: 'ledger', label: 'Detail transaksi', icon: 'bi-receipt', target: 'revenueOrdersBody' }] },
+        revenue: { label: 'Penjualan & Dana Cair', items: [
+            { key: 'daily', label: 'Ringkasan harian', icon: 'bi-calendar3' },
+            { key: 'profit', label: 'Rincian profit', icon: 'bi-bar-chart' },
+            { key: 'orders', label: 'Daftar order', icon: 'bi-receipt' },
+            { key: 'returns', label: 'Retur & Refund', icon: 'bi-arrow-counterclockwise' },
+        ] },
         fees: { label: 'Detail Fee Marketplace', items: [{ key: 'ledger', label: 'Order cair', icon: 'bi-receipt', target: 'feeOrdersBody' }] },
         operations: { label: 'Detail Operasional', items: [{ key: 'funnel', label: 'Order funnel', icon: 'bi-filter', target: 'salesFunnel' }, { key: 'trend', label: 'Tren harian', icon: 'bi-graph-up-arrow', target: 'revenueChart' }] },
         stores: { label: 'Detail Toko & Biaya', items: [{ key: 'portfolio', label: 'Portfolio', icon: 'bi-shop-window', target: 'anStorePulse' }, { key: 'ledger', label: 'Store ledger', icon: 'bi-table', target: 'storeBody' }, { key: 'products', label: 'Produk', icon: 'bi-box-seam', target: 'anProductSnapshotList' }] },
@@ -2479,6 +2493,11 @@
         });
         const selectedLabel = definition.items.find(item => item.key === selected)?.label || '';
         $('analyticsTabPanel')?.setAttribute('aria-label', `${definition.label} · ${selectedLabel}`);
+        if (activeTab === 'revenue') {
+            showRevenuePane(selected);
+            if (scroll) document.querySelector(`[data-revenue-panel="${selected === 'returns' ? 'orders' : selected}"]`)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+            return;
+        }
         if (!scroll) return;
         const item = definition.items.find(candidate => candidate.key === selected);
         const target = item?.target ? $(item.target) : null;
@@ -2528,12 +2547,6 @@
         activateTab(button.dataset.anTab);
         if (button.dataset.anTab === 'products' || button.dataset.anTab === 'stores') loadProducts();
         if (button.dataset.anTab === 'cohort') loadCohort();
-        if (button.dataset.anTab === 'revenue') {
-            const needsReload = cashFocus !== 'combined' || !cashPayload;
-            cashFocus = 'combined';
-            if (needsReload && !cashLoading) { cashPage = 1; cashPayload = null; loadCashOrders(); }
-            loadCashTabSummaries(cashSettlementTabs);
-        }
         if (button.dataset.anTab === 'fees') {
             const needsReload = cashFocus !== 'fees' || cashSettlement !== 'settled' || !cashPayload;
             cashFocus = 'fees';

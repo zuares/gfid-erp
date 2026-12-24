@@ -101,6 +101,8 @@ class MarketplaceAnalyticsSummaryService
         $current = $this->kpiSnapshot($filters);
         $previousSnapshot = $this->kpiSnapshot($previousFilters);
         $quality = $this->qualitySummary($filters);
+        $revenueDaily = $current['_revenue_daily'] ?? [];
+        unset($current['_revenue_daily'], $previousSnapshot['_revenue_daily']);
 
         return [
             'filters' => $filters,
@@ -108,6 +110,7 @@ class MarketplaceAnalyticsSummaryService
             'previous' => $previousSnapshot,
             'changes' => $this->changes($current, $previousSnapshot),
             'daily' => $this->mergeDaily($this->financialDaily($filters), $this->operationalDaily($filters), $this->adsDaily($filters)),
+            'revenue_daily' => $revenueDaily,
             'previous_daily' => $this->mergeDaily($this->financialDaily($previousFilters), $this->operationalDaily($previousFilters), $this->adsDaily($previousFilters)),
             'stores' => $this->storeSummary($filters),
             'quality' => $quality,
@@ -125,6 +128,7 @@ class MarketplaceAnalyticsSummaryService
         $previousFilters = array_merge($filters, $previous);
         $current = $this->kpiSnapshot($filters);
         $previousSnapshot = $this->kpiSnapshot($previousFilters);
+        unset($current['_revenue_daily'], $previousSnapshot['_revenue_daily']);
 
         return [
             'filters' => $filters,
@@ -139,6 +143,7 @@ class MarketplaceAnalyticsSummaryService
     public function reportSnapshot(array $filters): array
     {
         $snapshot = $this->kpiSnapshot($this->normalizeFilters($filters));
+        unset($snapshot['_revenue_daily']);
         $ledger = $snapshot['profit_ledger'];
 
         // Annual reporting retains its ledger basis independently of Revenue.
@@ -321,7 +326,7 @@ class MarketplaceAnalyticsSummaryService
      */
     private function kpiSnapshot(array $filters): array
     {
-        $key = 'marketplace:analytics:snapshot:v9:'.$this->aggregateScopeKey($filters);
+        $key = 'marketplace:analytics:snapshot:v10:'.$this->aggregateScopeKey($filters);
 
         return Cache::remember($key, now()->addSeconds(20), fn (): array => $this->computeKpiSnapshot($filters));
     }
@@ -376,11 +381,18 @@ class MarketplaceAnalyticsSummaryService
         // The monthly profitability overview still uses the order-date ledger.
         // Keep it separate from the Revenue snapshot's original calculations.
         $quality = $this->adsQuality($filters)['total'];
-        $ledger = $this->profitLedger($filters, $cash)['total'];
+        $ledgerResult = $this->profitLedger($filters, $cash);
+        $ledger = $ledgerResult['total'];
         $ledger['ads_data_quality'] = $quality;
         $ledger['is_incomplete'] = $ledger['is_incomplete'] || ! $quality['is_complete'];
         $snapshot['profit_ledger'] = $ledger;
         $snapshot['ads_data_quality'] = $quality;
+        $dailyQuality = $this->adsQuality($filters)['days'];
+        $snapshot['_revenue_daily'] = [];
+        foreach ($ledgerResult['days'] as $date => $day) {
+            $day['ads_data_quality'] = $dailyQuality[$date] ?? null;
+            $snapshot['_revenue_daily'][] = array_merge(['date' => $date], $day);
+        }
 
         return $snapshot;
     }
