@@ -86,7 +86,7 @@
         </section>
         <section class="an-enterprise-card annual-panel" aria-labelledby="annualTableTitle">
             <div class="an-enterprise-head annual-panel-head">
-                <div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Monthly ledger</div><div class="an-enterprise-title" id="annualTableTitle">Rincian bulanan</div><p class="annual-note">Pilih bulan untuk melihat rincian per tanggal. Fee memakai omzet sebagai dasar persentase. COGS dan profit memakai penjualan neto ledger.</p><p class="annual-note" id="annualProgress" role="status">Menyiapkan laporan…</p></div>
+                <div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Monthly ledger</div><div class="an-enterprise-title" id="annualTableTitle">Rincian bulanan</div><p class="annual-note">Pilih bulan untuk melihat rincian per tanggal. Fee memakai omzet sebagai dasar persentase. COGS, iklan, dan profit memakai penjualan neto ledger.</p><p class="annual-note" id="annualProgress" role="status">Menyiapkan laporan…</p></div>
                 <form method="POST" action="{{ route('marketplace.analytics.annual-export') }}" id="annualExport">
                     @csrf
                     <input type="hidden" name="year" value="{{ $year }}">
@@ -98,7 +98,7 @@
             <button type="button" class="ds-btn" id="annualRetry" hidden>Coba lagi</button>
             <div class="an-table-wrap annual-table-scroll">
                 <table class="an-table annual-table annual-month-table">
-                    <thead><tr><th scope="col">Bulan</th><th scope="col">Order</th><th scope="col">Terjual</th><th scope="col">Omzet</th><th scope="col">Payout</th><th scope="col">Fee (Rp / %)</th><th scope="col">COGS (Rp / %)</th><th scope="col">Gross profit (Rp / %)</th><th scope="col">Iklan</th><th scope="col">Profit (Rp / %)</th><th scope="col">MoM</th><th scope="col">YoY</th></tr></thead>
+                    <thead><tr><th scope="col">Bulan</th><th scope="col">Order</th><th scope="col">Terjual</th><th scope="col">Omzet</th><th scope="col">Payout</th><th scope="col">Fee (Rp / %)</th><th scope="col">COGS (Rp / %)</th><th scope="col">Gross profit (Rp / %)</th><th scope="col">Iklan (Rp / %)</th><th scope="col">Profit (Rp / %)</th><th scope="col">MoM</th><th scope="col">YoY</th></tr></thead>
                     <tbody id="annualRows"></tbody>
                     <tfoot id="annualTotals"></tfoot>
                 </table>
@@ -318,7 +318,7 @@
             monthCell('Fee',c ? financialCell(c.fees,c.gmv,'omzet') : '—') +
             monthCell('COGS',available ? financialCell(c.cogs,c.net_sales,'penjualan neto') : '—') +
             monthCell('Gross profit',available ? financialCell(c.gross_profit,c.net_sales,'penjualan neto') : '—') +
-            monthCell('Iklan',available ? money(c.ads) : '—') +
+            monthCell('Iklan',available ? financialCell(c.ads,c.net_sales,'penjualan neto') : '—') +
             monthCell('Profit',available ? financialCell(c.profit,c.net_sales,'penjualan neto') : '—');
     }
     function detailUrl(row) {
@@ -341,7 +341,7 @@
         const columns = [
             ['gmv','Omzet'], ['orders','Order'], ['payout','Payout'], ['fees','Fee'],
             ['fee_rate','Fee %'], ['cogs','COGS / HPP'], ['gross_profit','Gross profit'],
-            ['margin_before_ads','Margin before ads'], ['ads','Ads / iklan'],
+            ['margin_before_ads','Margin before ads'], ['ads','Iklan (Rp / %)'],
             ['profit','Profit setelah iklan'], ['margin_after_ads','Margin after ads']
         ];
         const dailyRows = [];
@@ -350,24 +350,27 @@
             const key = date.toISOString().slice(0,10);
             const day = byDate.get(key);
             const label = date.toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
-            const values = day ? {...day,fee_rate:ratio(day.fees,day.gmv)} : {};
-            if (day && (!day.ads_complete || day.incomplete)) {
-                values.profit = null;
-                values.margin_after_ads = null;
-            }
+            const values = day ? {...day,fee_rate:ratio(day.fees,day.gmv)} : {profit:0,margin_after_ads:null};
+            const provisional = !day || day.profit_estimated || day.incomplete || !day.ads_complete;
             dailyRows.push('<tr><th scope="row">' + label + (day?.incomplete ? '<small class="d-block annual-note">Ledger sementara</small>' : '') + '</th>' +
                 columns.map(([key,label]) => {
                     const value = values[key];
                     let formatted = value == null ? '—' : key === 'orders' ? number(value) :
                         key === 'fee_rate' || key.startsWith('margin_') ? rate(value) : money(value);
-                    if (key === 'ads' && value != null && (day.ads_estimated || !day.ads_complete)) {
-                        formatted += '<small class="annual-cell-status">Sementara</small>';
+                    if (key === 'ads' && value != null) {
+                        formatted = financialCell(value,day.net_sales,'penjualan neto');
+                        if (day.ads_estimated || !day.ads_complete) formatted += '<small class="annual-cell-status">Sementara</small>';
+                    }
+                    if (key === 'ads' && value == null) formatted = '<span class="annual-note">Belum tersedia</span>';
+                    if (key === 'margin_after_ads' && value == null) formatted = '<span class="annual-note">Tanpa penjualan</span>';
+                    if ((key === 'profit' || key === 'margin_after_ads') && provisional && value != null) {
+                        formatted += '<small class="annual-cell-status">Estimasi</small>';
                     }
                     return monthCell(label,formatted);
                 }).join('') + '</tr>');
         }
         const warning = detail.days.some(day => day.incomplete || !day.ads_complete)
-            ? '<p class="annual-note" role="status">Tanda — menunjukkan data belum tersedia atau belum lengkap. Profit setelah iklan ditampilkan setelah ledger dan iklan lengkap.</p>' : '';
+            ? '<p class="annual-note" role="status">Profit bertanda Estimasi memakai fee pesanan yang sudah cair pada bulan ini. Iklan yang belum tersinkron dapat mengubah hasil.</p>' : '';
         return heading + '<p class="annual-note">Order berdasarkan tanggal order, iklan berdasarkan tanggal biaya · ' + row.date_from + ' sampai ' + row.date_to + '</p>' +
             '<div class="annual-daily-wrap"><table class="annual-table annual-daily-table"><thead><tr><th scope="col">Tanggal</th>' +
             columns.map(([,label]) => '<th scope="col">' + label + '</th>').join('') +

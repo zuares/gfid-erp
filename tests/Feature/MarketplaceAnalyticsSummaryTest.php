@@ -386,6 +386,31 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame(246420.0, (float) $dailyRow['ad_cost']);
     }
 
+    public function test_imported_shopee_ads_fill_missing_daily_spend_and_missing_days_are_flagged(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'ADS-IMPORT', 'name' => 'Ads', 'status' => 'active', 'is_active' => true]);
+        foreach (['2024-09-16', '2024-09-17'] as $date) {
+            MarketplaceOrder::create([
+                'store_id' => $store->id, 'external_order_id' => 'ADS-'.$date, 'channel_order_id' => 'ADS-'.$date,
+                'order_status' => 'COMPLETED', 'status' => 'completed', 'total_amount' => 100000,
+                'total_paid_customer' => 100000, 'ordered_at' => $date.' 10:00:00', 'order_date' => $date.' 10:00:00',
+            ]);
+        }
+        DB::table('marketplace_imported_ad_spends')->insert([
+            'store_id' => $store->id, 'channel' => 'shopee', 'date' => '2024-09-17',
+            'spend' => 100000, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $summary = app(MarketplaceAnalyticsSummaryService::class)->summary([
+            'store_id' => $store->id, 'date_from' => '2024-09-16', 'date_to' => '2024-09-17',
+        ]);
+        $days = collect($summary['daily'])->keyBy('date');
+        $this->assertFalse($days['2024-09-16']['ads_available']);
+        $this->assertTrue($days['2024-09-17']['ads_available']);
+        $this->assertSame(['imported_spend'], $days['2024-09-17']['ads_sources']);
+        $this->assertEquals(111000, $days['2024-09-17']['ad_cost']);
+    }
+
     public function test_shopee_ad_cost_uses_ads_daily_only_without_wallet_fallback(): void
     {
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);

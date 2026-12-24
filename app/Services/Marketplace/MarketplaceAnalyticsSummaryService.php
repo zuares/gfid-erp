@@ -109,12 +109,31 @@ class MarketplaceAnalyticsSummaryService
             'current' => $current,
             'previous' => $previousSnapshot,
             'changes' => $this->changes($current, $previousSnapshot),
-            'daily' => $this->mergeDaily($this->financialDaily($filters), $this->operationalDaily($filters), $this->adsDaily($filters)),
+            'daily' => $this->dailyWithAdsQuality($filters),
             'revenue_daily' => $revenueDaily,
-            'previous_daily' => $this->mergeDaily($this->financialDaily($previousFilters), $this->operationalDaily($previousFilters), $this->adsDaily($previousFilters)),
+            'previous_daily' => $this->dailyWithAdsQuality($previousFilters),
             'stores' => $this->storeSummary($filters),
             'quality' => $quality,
         ];
+    }
+
+    private function dailyWithAdsQuality(array $filters): array
+    {
+        $ads = $this->adsDaily($filters);
+        $adDates = array_fill_keys(array_column($ads, 'date'), true);
+        $quality = $this->adsQuality($filters)['days'];
+        $sources = collect($this->adsFacts($filters))->groupBy('date')
+            ->map(fn ($rows): array => $rows->pluck('source')->unique()->values()->all());
+
+        return array_map(function (array $row) use ($adDates, $quality, $sources): array {
+            $state = $quality[$row['date']] ?? [];
+            // An absent fact is only a verified zero when sync coverage
+            // confirms it for every selected store on that date.
+            $row['ads_available'] = isset($adDates[$row['date']]) || ($state['status'] ?? '') === 'zero';
+            $row['ads_data_quality'] = $state;
+            $row['ads_sources'] = $sources->get($row['date'], []);
+            return $row;
+        }, $this->mergeDaily($this->financialDaily($filters), $this->operationalDaily($filters), $ads));
     }
 
     /**
@@ -169,7 +188,7 @@ class MarketplaceAnalyticsSummaryService
     {
         $filters = $this->normalizeFilters($filters);
         $totals = $this->reportGroupedTotals($filters, true, true);
-        $ledger = $this->profitLedger($filters, $this->cashAggregate($filters))['days'];
+        $ledger = $this->profitLedger($filters, [], true)['days'];
         $quality = $this->adsQuality($filters)['days'] ?? [];
         $ads = collect($this->adsDaily($filters))->keyBy('date');
         $verifiedDays = array_keys(array_filter($quality, fn (array $day): bool => (bool) ($day['is_complete'] ?? false)));
@@ -188,12 +207,15 @@ class MarketplaceAnalyticsSummaryService
                 'sold' => (int) ($total['sold'] ?? 0),
                 'payout' => (float) ($total['payout'] ?? 0),
                 'fees' => (float) ($total['fees'] ?? 0),
+                'net_sales' => (float) ($day['net_sales'] ?? 0),
                 'cogs' => (float) ($day['cogs'] ?? 0),
                 'gross_profit' => (float) ($day['profit_before_ads'] ?? 0),
                 'margin_before_ads' => $day['margin_before_ads'] ?? null,
                 'ads' => $ad !== null ? (float) $ad['ad_cost'] : ($adsComplete ? 0.0 : null),
                 'profit' => (float) ($day['profit_after_ads'] ?? 0),
                 'margin_after_ads' => $day['margin_after_ads'] ?? null,
+                'profit_estimated' => (bool) (($day['is_incomplete'] ?? false) || ! $adsComplete || ($ad['ad_cost_is_estimate'] ?? false)),
+                'payout_estimated' => (float) ($day['estimated_unsettled_payout'] ?? 0),
                 'incomplete' => (bool) ($day['is_incomplete'] ?? false),
                 'ads_complete' => $adsComplete,
                 'ads_estimated' => (bool) ($ad['ad_cost_is_estimate'] ?? false) || ($ad !== null && ! $adsComplete),
@@ -3116,11 +3138,9 @@ class MarketplaceAnalyticsSummaryService
     /**
      * Return one authoritative ad-spend fact per store/day.
      *
-     * Shopee Ads Daily takes precedence per store/day, with usage charges
-     * and refunds as a provisional wallet fallback. Wallet top-ups are excluded.
-     * Imported income reports (including TikTok advertising deductions) fill
-     * the gap when a non-Shopee store/day has no positive API spend, matching
-     * AdsDashboardService's source policy.
+     * Ads Daily takes precedence per store/day, followed by imported spend.
+     * Shopee usage charges and refunds provide a provisional wallet fallback.
+     * Wallet top-ups are excluded.
      * For TikTok, settlement.ad_cost is the next fallback because Finance
      * already normalizes the actual GMV Max advertising deduction there.
      * TikTok wallet ad mutations are the final fallback on the same store/day
@@ -3209,8 +3229,9 @@ class MarketplaceAnalyticsSummaryService
             if ($isShopeeStore) {
                 // Ads Daily takes precedence for each store/day. Wallet charges
                 // and refunds provide a provisional fallback for missing days.
-                $spend = $apiSpend > 0 ? $apiSpend : $platformSpend;
-                $source = $apiSpend > 0 ? 'ads_api_or_import' : 'platform_transaction_fallback';
+                $spend = $apiSpend > 0 ? $apiSpend : ($importedSpend > 0 ? $importedSpend : $platformSpend);
+                $source = $apiSpend > 0 ? 'ads_api_or_import'
+                    : ($importedSpend > 0 ? 'imported_spend' : 'platform_transaction_fallback');
             } else {
                 $spend = $platformMutationIsPrimary && $platformSpend > 0
                     ? $platformSpend
@@ -3244,7 +3265,7 @@ class MarketplaceAnalyticsSummaryService
                 'date' => $date,
                 'spend' => $spend,
                 'source' => $source,
-                'is_estimate' => $isShopeeStore && $apiSpend <= 0,
+                'is_estimate' => $isShopeeStore && $apiSpend <= 0 && $importedSpend <= 0,
                 'primary' => false,
             ];
         }
@@ -3614,7 +3635,7 @@ class MarketplaceAnalyticsSummaryService
      * alone cannot prove that stock was restored. Keep their original COGS until
      * a verified inventory disposition is available.
      */
-    private function profitLedger(array $filters, array $settledCash): array
+    private function profitLedger(array $filters, array $settledCash, bool $monthlyFeeEstimate = false): array
     {
         $days = [];
         $empty = static fn (): array => [
@@ -3628,7 +3649,7 @@ class MarketplaceAnalyticsSummaryService
             'unresolved_return_count' => 0, 'missing_cogs_count' => 0, 'missing_payout_count' => 0,
         ];
         $rates = [];
-        foreach ($filters['store_ids'] as $storeId) {
+        foreach ($monthlyFeeEstimate ? [] : $filters['store_ids'] as $storeId) {
             $cash = count($filters['store_ids']) === 1
                 ? $settledCash
                 : $this->cashAggregate(array_merge($filters, ['store_ids' => [$storeId]]));
@@ -3637,6 +3658,8 @@ class MarketplaceAnalyticsSummaryService
                 ? max(0, min(1, 1 - (float) $cash['cash_payout'] / $revenue))
                 : self::ESTIMATED_MARKETPLACE_FEE_RATE;
         }
+        $settledFeeBasis = [];
+        $pendingSales = [];
 
         $query = $this->applyDateAndStoreFilters(
             DB::table('marketplace_orders as mo')
@@ -3651,11 +3674,11 @@ class MarketplaceAnalyticsSummaryService
             'ms.raw_json as settlement_raw_json', 'ms.buyer_payment_amount', 'ms.seller_voucher',
             'ms.final_income', 'ms.settlement_time', 'ms.drc_adjustable_refund',
             'ms.return_refund_status', 'ie.estimated_escrow_amount',
-        ])->addSelect(array_map(fn (string $field): string => 'ms.'.$field, self::MARKETPLACE_FEE_FIELDS))
+        ])->addSelect(array_map(fn (string $field): string => 'ms.'.$field, array_merge(self::MARKETPLACE_FEE_FIELDS, self::AFFILIATE_FEE_FIELDS)))
             ->selectRaw('DATE(COALESCE(mo.ordered_at, mo.order_date)) AS order_day')
             ->selectRaw('CASE WHEN '.$this->returnRefundExistsSql().' THEN 1 ELSE 0 END AS has_return');
 
-        $query->chunkById(250, function ($orders) use (&$days, $empty, $rates): void {
+        $query->chunkById(250, function ($orders) use (&$days, $empty, $rates, $monthlyFeeEstimate, &$settledFeeBasis, &$pendingSales): void {
             $costs = $this->profitLedgerCogs($orders);
             foreach ($orders as $order) {
                 $status = strtoupper((string) ($order->order_status ?: $order->status ?: ''));
@@ -3689,6 +3712,9 @@ class MarketplaceAnalyticsSummaryService
                     $day['recorded_refund'] += $refund;
                 }
                 $settled = $order->settlement_time !== null && $status !== 'TO_CONFIRM_RECEIVE';
+                if ($monthlyFeeEstimate && (float) ($order->final_income ?? 0) === 0.0) {
+                    $settled = false;
+                }
                 $day[$settled ? 'cash_net_sales' : 'unsettled_net_sales'] += $netSales;
                 $day[$settled ? 'cogs_settled' : 'cogs_unsettled'] += $cost;
                 if ($settled && $order->final_income === null) {
@@ -3709,9 +3735,25 @@ class MarketplaceAnalyticsSummaryService
                     foreach (self::MARKETPLACE_FEE_FIELDS as $field) {
                         $hasFee = $hasFee || (array_key_exists($field, $rawFees) && is_numeric($rawFees[$field]));
                     }
+                    if ($monthlyFeeEstimate) {
+                        foreach (self::AFFILIATE_FEE_FIELDS as $field) {
+                            $hasFee = $hasFee || (float) ($order->{$field} ?? 0) !== 0.0
+                                || (array_key_exists($field, $rawFees) && is_numeric($rawFees[$field]));
+                        }
+                    }
                     if ($hasFee) {
                         $day['marketplace_fees_settled'] += array_sum(array_map('floatval', $fees));
                         $day['marketplace_fee_order_count']++;
+                        if ($monthlyFeeEstimate && ! $isReturn && (float) $order->final_income > 0 && $netSales > 0) {
+                            $rawFeesTotal = array_sum(array_map('floatval', $fees));
+                            foreach (self::AFFILIATE_FEE_FIELDS as $field) {
+                                $rawFeesTotal += (float) ($order->{$field} ?? 0);
+                            }
+                            $storeId = $order->store_id;
+                            $settledFeeBasis[$storeId] ??= ['sales' => 0.0, 'fees' => 0.0];
+                            $settledFeeBasis[$storeId]['sales'] += $netSales;
+                            $settledFeeBasis[$storeId]['fees'] += $rawFeesTotal;
+                        }
                     } else {
                         $day['missing_marketplace_fee_count']++;
                     }
@@ -3721,6 +3763,11 @@ class MarketplaceAnalyticsSummaryService
                     if ($order->estimated_escrow_amount !== null) {
                         $day['estimated_unsettled_payout'] += (float) $order->estimated_escrow_amount;
                     }
+                } elseif ($monthlyFeeEstimate) {
+                    // Price pending orders after all settled fees for this month
+                    // have been collected, including orders later in the month.
+                    $pendingSales[$date][$order->store_id] = ($pendingSales[$date][$order->store_id] ?? 0) + $netSales;
+                    $day['missing_payout_count']++;
                 } else {
                     $day['estimated_unsettled_payout'] += $order->estimated_escrow_amount !== null
                         ? (float) $order->estimated_escrow_amount
@@ -3732,6 +3779,23 @@ class MarketplaceAnalyticsSummaryService
                 unset($day);
             }
         }, 'mo.id', 'id');
+
+        if ($monthlyFeeEstimate) {
+            $totalSales = array_sum(array_column($settledFeeBasis, 'sales'));
+            $totalFees = array_sum(array_column($settledFeeBasis, 'fees'));
+            $fallbackRate = $totalSales > 0
+                ? max(0, min(1, $totalFees / $totalSales))
+                : self::ESTIMATED_MARKETPLACE_FEE_RATE;
+            foreach ($pendingSales as $date => $stores) {
+                foreach ($stores as $storeId => $sales) {
+                    $basis = $settledFeeBasis[$storeId] ?? null;
+                    $rate = $basis && $basis['sales'] > 0
+                        ? max(0, min(1, $basis['fees'] / $basis['sales']))
+                        : $fallbackRate;
+                    $days[$date]['estimated_unsettled_payout'] += $sales * (1 - $rate);
+                }
+            }
+        }
 
         foreach ($this->adsDaily($filters) as $ad) {
             $date = (string) $ad['date'];

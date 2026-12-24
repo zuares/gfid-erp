@@ -61,6 +61,7 @@ class MarketplaceAnnualReportTest extends TestCase
         $this->assertEquals(100000, $days['2024-02-15']['gmv']);
         $this->assertEquals(1, $days['2024-02-15']['orders']);
         $this->assertEquals($snapshot['hpp_total'], $days->sum('cogs'));
+        $this->assertEquals($snapshot['profit_ledger']['net_sales'], $days->sum('net_sales'));
         $this->assertEquals($snapshot['gross_profit'], $days->sum('gross_profit'));
         $this->assertEquals($snapshot['net_profit_after_ads'], $days->sum('profit'));
     }
@@ -112,6 +113,46 @@ class MarketplaceAnnualReportTest extends TestCase
         $this->assertSame(246420.0, $day['ads']);
         $this->assertFalse($day['ads_complete']);
         $this->assertTrue($day['ads_estimated']);
+    }
+
+    public function test_daily_profit_estimates_zero_and_unsettled_payouts_using_this_months_settled_fees(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'PENDING', 'name' => 'Pending', 'status' => 'active', 'is_active' => true]);
+        foreach ([
+            ['OLD', '2024-01-15', 50000, 50000, 0],
+            ['PAID', '2024-02-20', 100000, 80000, 15000],
+            ['ZERO', '2024-02-15', 100000, 0, 0],
+            ['PENDING', '2024-02-15', 100000, null, 0],
+        ] as [$id, $date, $sales, $payout, $fee]) {
+            $order = MarketplaceOrder::create([
+                'store_id' => $store->id, 'external_order_id' => $id, 'channel_order_id' => $id,
+                'order_status' => 'COMPLETED', 'status' => 'completed', 'total_amount' => $sales,
+                'total_paid_customer' => $sales, 'subtotal_items' => $sales,
+                'ordered_at' => $date.' 10:00:00', 'order_date' => $date.' 10:00:00', 'raw_json' => [],
+            ]);
+            MarketplaceOrderItem::create([
+                'marketplace_order_id' => $order->id, 'order_id' => $order->id,
+                'item_name' => 'Produk', 'qty' => 1, 'hpp_snapshot' => 40000, 'data_status' => 'valid',
+            ]);
+            if ($payout !== null) {
+                MarketplaceOrderSettlement::create([
+                    'store_id' => $store->id, 'order_id' => $order->id, 'channel_order_id' => $id,
+                    'buyer_payment_amount' => $sales, 'final_income' => $payout, 'commission_fee' => $fee,
+                    'settlement_time' => $date.' 12:00:00',
+                ]);
+            }
+        }
+        \Illuminate\Support\Facades\DB::table('marketplace_ads_dailies')->insert([
+            'store_id' => $store->id, 'date' => '2024-02-15', 'spend' => 10000,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $days = collect(app(MarketplaceAnnualReportService::class)->monthDetail(2024, 2, ['store_id' => $store->id])['days'])->keyBy('date');
+        // February's settled fee is 15%. Both pending orders use that rate.
+        $this->assertEquals(170000, $days['2024-02-15']['payout_estimated']);
+        $this->assertEquals(78900, $days['2024-02-15']['profit']);
+        $this->assertEquals(39.45, $days['2024-02-15']['margin_after_ads']);
+        $this->assertTrue($days['2024-02-15']['profit_estimated']);
     }
 
     public function test_export_returns_an_excel_workbook(): void

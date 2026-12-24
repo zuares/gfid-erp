@@ -2164,8 +2164,10 @@
             payout,
             cogs,
             grossProfit,
-            profit: n(row?.operating_profit || (grossProfit - adCost)),
+            profit: n(row?.operating_profit ?? (grossProfit - adCost)),
             adCost,
+            adsAvailable: row?.ads_available ?? (row?.ad_cost != null),
+            adsComplete: Boolean(row?.ads_data_quality?.is_complete),
             orders,
             qty: n(row?.qty),
             avgOrder: orders > 0 ? grossSales / orders : 0,
@@ -2203,7 +2205,9 @@
         ];
         $('anSalesTrendSummary').innerHTML = items.map(([label, key, icon, lowerIsBetter]) => {
             const delta = salesDelta(currentTotals[key], previousTotals[key], lowerIsBetter);
-            return `<div class="an-sales-trend-summary-card"><span class="an-sales-trend-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span><div class="an-sales-trend-summary-content"><div class="an-sales-trend-summary-label">${label}</div><div class="an-sales-trend-summary-value">${money(currentTotals[key])}</div><span class="an-sales-trend-summary-delta ${delta.tone}">${delta.label} vs pembanding</span></div></div>`;
+            const adsPartial = key === 'adCost' && currentRows.some(row => !row.adsComplete);
+            const adsMissing = key === 'adCost' && currentRows.length > 0 && !currentRows.some(row => row.adsAvailable);
+            return `<div class="an-sales-trend-summary-card"><span class="an-sales-trend-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span><div class="an-sales-trend-summary-content"><div class="an-sales-trend-summary-label">${label}</div><div class="an-sales-trend-summary-value">${adsMissing ? 'Belum tersedia' : money(currentTotals[key])}</div><span class="an-sales-trend-summary-delta ${adsPartial ? 'neutral' : delta.tone}">${adsPartial ? 'Sinkronisasi belum lengkap' : delta.label + ' vs pembanding'}</span></div></div>`;
         }).join('');
         $('anSalesTrendTotal').textContent = money(currentTotals.sales);
         return { currentTotals, previousTotals };
@@ -2283,7 +2287,12 @@
             const reverseIndex = displayIndex;
             const index = currentRows.length - reverseIndex - 1;
             const previousRow = previousRows[index] || {};
-            return `<tr><td>${esc(salesPeriodLabel(row.date))}</td><td>${tableCell(row.orders, previousRow.orders, number)}</td><td>${tableCell(row.qty, previousRow.qty, number)}</td><td>${tableCell(row.avgOrder, previousRow.avgOrder, money)}</td><td>${tableCell(row.grossSales, previousRow.grossSales)}</td><td>${tableCell(row.netSales, previousRow.netSales)}</td><td>${tableCell(row.paid, previousRow.paid)}</td><td>${tableCell(row.payout, previousRow.payout)}</td><td>${tableCell(row.cogs, previousRow.cogs, money, true)}</td><td>${tableCell(row.grossProfit, previousRow.grossProfit, money, false, row.grossProfit < 0 ? 'is-negative' : 'is-positive')}</td><td>${tableCell(row.adCost, previousRow.adCost, money, true)}</td><td>${tableCell(row.profit, previousRow.profit, money, false, row.profit < 0 ? 'is-negative' : 'is-positive')}</td></tr>`;
+            const adsCell = !row.adsAvailable
+                ? '<span class="an-sales-table-value">Belum tersedia</span>'
+                : !row.adsComplete
+                    ? `<span class="an-sales-table-value">${money(row.adCost)}</span><span class="an-sales-table-delta neutral">Sementara</span>`
+                    : tableCell(row.adCost, previousRow.adCost, money, true);
+            return `<tr><td>${esc(salesPeriodLabel(row.date))}</td><td>${tableCell(row.orders, previousRow.orders, number)}</td><td>${tableCell(row.qty, previousRow.qty, number)}</td><td>${tableCell(row.avgOrder, previousRow.avgOrder, money)}</td><td>${tableCell(row.grossSales, previousRow.grossSales)}</td><td>${tableCell(row.netSales, previousRow.netSales)}</td><td>${tableCell(row.paid, previousRow.paid)}</td><td>${tableCell(row.payout, previousRow.payout)}</td><td>${tableCell(row.cogs, previousRow.cogs, money, true)}</td><td>${tableCell(row.grossProfit, previousRow.grossProfit, money, false, row.grossProfit < 0 ? 'is-negative' : 'is-positive')}</td><td>${adsCell}</td><td>${tableCell(row.profit, previousRow.profit, money, false, row.profit < 0 ? 'is-negative' : 'is-positive')}</td></tr>`;
         }).join('') : `<tr><td colspan="12">${stateMarkup('empty', 'Belum ada rincian harian', 'Belum ada rincian harian pada periode ini.')}</td></tr>`;
         const dailyNote = $('anSalesDailyNote');
         if (dailyNote) {
