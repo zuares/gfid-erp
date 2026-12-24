@@ -822,17 +822,6 @@
     @media (max-width:760px) { .an-cohort-pagebar { align-items:flex-start; flex-direction:column; } .an-cohort-pagebar-meta { width:100%; padding:0; border-left:0; border-top:1px solid #e2e8f0; padding-top:.55rem; } .an-cohort-toolbar-head { align-items:flex-start; flex-direction:column; gap:.25rem; } .an-cohort-toolbar-note { white-space:normal; } .an-cohort-primary-controls, .an-cohort-advanced-grid { grid-template-columns:1fr; } .an-cohort-apply { width:100%; } .an-cohort-summary-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .an-cohort-insights { grid-template-columns:1fr; } .an-cohort-legend { display:none; } .an-cohort-help-grid { grid-template-columns:1fr 1fr; } }
     @media (max-width:420px) { .an-cohort-summary-grid, .an-cohort-help-grid { grid-template-columns:1fr; } .an-cohort-help-card summary { align-items:flex-start; flex-direction:column; gap:.2rem; } .an-cohort-help-card summary small { margin:0; } }
 
-    /* Align analytics with the Marketplace Sales dashboard visual system. */
-    @media (min-width: 768px) {
-        .app-main .page-wrap:has(.an-page) { max-width: none; }
-        .app-main .dash:has(.an-page) { width: 100%; max-width: none; }
-    }
-
-    .an-page {
-        max-width: 1480px;
-        padding-inline: clamp(.75rem, 1.6vw, 1.5rem);
-    }
-
     .an-shell { gap: .9rem; }
 
     .an-summary-top-grid {
@@ -1946,6 +1935,7 @@
         .an-revenue-daily-table:has(.an-revenue-date-link) td { display:block; border:0; white-space:normal; }
         .an-revenue-daily-table:has(.an-revenue-date-link) td::before { display:block; content:attr(data-label); color:var(--gf-color-muted,#667085); font-size:.65rem; }
     }
+    @include('marketplace.partials._analytics_layout_styles')
 </style>
 @endpush
 
@@ -1958,20 +1948,19 @@
                     <span class="an-hero-mark" aria-hidden="true"><i class="bi bi-bar-chart-line"></i></span>
                     <div>
                         <div class="an-hero-eyebrow"><span class="an-hero-eyebrow-dot"></span>Marketplace analytics</div>
-                        <div class="an-hero-title">Performance Analytics</div>
+                        <h1 class="an-hero-title">Performance Analytics</h1>
                         <p class="an-hero-sub">Omzet, payout, fee, dan operasional.</p>
                     </div>
                 </div>
             </div>
             <div class="an-hero-meta" aria-label="Status workspace">
-                <span class="an-hero-chip"><i class="bi bi-grid-1x2" aria-hidden="true"></i>Decision workspace</span>
-                <span class="an-hero-chip an-hero-chip-muted"><i class="bi bi-broadcast" aria-hidden="true"></i>Data aktif</span>
+                <span class="an-hero-chip"><i class="bi bi-calendar3" aria-hidden="true"></i>Bulanan</span>
             </div>
         </div>
         <div class="an-hero-controls" role="group" aria-label="Filter analytics">
             <div class="an-filter-intro">
                 <span class="an-filter-icon" aria-hidden="true"><i class="bi bi-sliders2"></i></span>
-                <div><strong>Filter laporan</strong><small>Pilih periode dan scope.</small></div>
+                <div><strong>Filter laporan</strong><small>Atur platform, toko, dan periode.</small></div>
             </div>
             <div class="an-filter-fields">
                 <x-gf.select-field id="anPlatform" label="Platform" icon="bi-shop" wrapper-class="an-field" aria-label="Filter platform"><option value="" @selected(empty($filters['platform']))>Semua platform</option><option value="shopee" @selected(($filters['platform'] ?? '') === 'shopee')>Shopee</option><option value="tiktok" @selected(($filters['platform'] ?? '') === 'tiktok')>TikTok Shop</option></x-gf.select-field>
@@ -1979,7 +1968,7 @@
                 @include('marketplace.partials._analytics_period_picker')
                 <x-gf.select-field id="anCompare" label="Bandingkan" icon="bi-arrow-left-right" wrapper-class="an-field"><option value="prev_period" @selected(($filters['compare_mode'] ?? '') === 'prev_period')>Periode lalu</option><option value="prev_month" @selected(($filters['compare_mode'] ?? 'prev_month') === 'prev_month')>Tanggal sama bulan lalu</option><option value="prev_quarter" @selected(($filters['compare_mode'] ?? '') === 'prev_quarter')>Tanggal sama 3 bulan lalu</option><option value="prev_year" @selected(($filters['compare_mode'] ?? '') === 'prev_year')>Tanggal sama tahun lalu</option></x-gf.select-field>
                 <input type="hidden" id="anDateFrom" value="{{ $filters['date_from'] }}"><input type="hidden" id="anDateTo" value="{{ $filters['date_to'] }}">
-                <button class="an-btn an-btn-dark ds-btn ds-btn-primary" id="anRefresh" type="button"><i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Refresh data</button>
+                <button class="an-btn an-btn-dark ds-btn ds-btn-primary" id="anRefresh" type="button"><i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Muat ulang</button>
             </div>
         </div>
 
