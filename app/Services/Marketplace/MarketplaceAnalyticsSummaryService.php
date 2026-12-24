@@ -156,8 +156,47 @@ class MarketplaceAnalyticsSummaryService
      */
     public function reportMonthlyTotals(array $filters, bool $includeCash = true): array
     {
+        return $this->reportGroupedTotals($filters, $includeCash, false);
+    }
+
+    /** Daily rows use the same order-date ledger and cash basis as the annual report. */
+    public function reportDailyLedger(array $filters): array
+    {
         $filters = $this->normalizeFilters($filters);
-        $month = 'SUBSTR(COALESCE(mo.ordered_at, mo.order_date), 1, 7)';
+        $totals = $this->reportGroupedTotals($filters, true, true);
+        $ledger = $this->profitLedger($filters, $this->cashAggregate($filters))['days'];
+        $quality = $this->adsQuality($filters)['days'] ?? [];
+        $dates = array_unique(array_merge(array_keys($totals), array_keys($ledger)));
+        sort($dates);
+        $rows = [];
+        foreach ($dates as $date) {
+            $total = $totals[$date] ?? [];
+            $day = $ledger[$date] ?? [];
+            $rows[] = [
+                'date' => $date,
+                'gmv' => (float) ($total['gmv'] ?? 0),
+                'orders' => (int) ($total['orders'] ?? 0),
+                'sold' => (int) ($total['sold'] ?? 0),
+                'payout' => (float) ($total['payout'] ?? 0),
+                'fees' => (float) ($total['fees'] ?? 0),
+                'cogs' => (float) ($day['cogs'] ?? 0),
+                'gross_profit' => (float) ($day['profit_before_ads'] ?? 0),
+                'margin_before_ads' => $day['margin_before_ads'] ?? null,
+                'ads' => (float) ($day['ad_cost'] ?? 0),
+                'profit' => (float) ($day['profit_after_ads'] ?? 0),
+                'margin_after_ads' => $day['margin_after_ads'] ?? null,
+                'incomplete' => (bool) ($day['is_incomplete'] ?? false),
+                'ads_complete' => (bool) ($quality[$date]['is_complete'] ?? false),
+            ];
+        }
+
+        return $rows;
+    }
+
+    private function reportGroupedTotals(array $filters, bool $includeCash, bool $daily): array
+    {
+        $filters = $this->normalizeFilters($filters);
+        $month = $daily ? 'DATE(COALESCE(mo.ordered_at, mo.order_date))' : 'SUBSTR(COALESCE(mo.ordered_at, mo.order_date), 1, 7)';
         $orders = $this->operationalBase($filters)
             ->selectRaw("{$month} AS month_key, COUNT(DISTINCT mo.id) AS orders")
             ->selectRaw('SUM(CASE WHEN '.$this->isRevenueStatus().' THEN '.$this->orderValueExpression().' ELSE 0 END) AS gmv')
@@ -165,10 +204,55 @@ class MarketplaceAnalyticsSummaryService
         $totals = [];
         foreach ($orders as $row) {
             $totals[$row->month_key] = [
-                'gmv' => round((float) $row->gmv, 2), 'orders' => (int) $row->orders,
+                'gmv' => round((float) $row->gmv, 2), 'orders' => (int) $row->orders, 'sold' => 0,
                 'payout' => 0.0, 'fees' => 0.0, 'marketplace_fees' => 0.0, 'affiliate_fees' => 0.0, 'profit' => null,
             ];
         }
+        $units = $this->operationalBase($filters)
+            ->join('marketplace_order_items as oi', function ($join) {
+                $join->on('oi.marketplace_order_id', '=', 'mo.id')
+                    ->orOn(function ($legacy) {
+                        $legacy->on('oi.order_id', '=', 'mo.id')->whereNull('oi.marketplace_order_id');
+                    });
+            })
+            ->whereRaw($this->isRevenueStatus())
+            ->where('oi.data_status', 'valid')
+            ->selectRaw("{$month} AS month_key, SUM(CASE WHEN oi.qty > 0 THEN oi.qty ELSE 0 END) AS sold")
+            ->groupByRaw($month)->get();
+        foreach ($units as $row) {
+            if (isset($totals[$row->month_key])) {
+                $totals[$row->month_key]['sold'] = (int) $row->sold;
+            }
+        }
+        $this->operationalBase($filters)
+            ->whereRaw($this->isRevenueStatus())
+            ->whereNotNull('mo.raw_json')
+            ->whereNotExists(function ($query) {
+                $query->selectRaw('1')->from('marketplace_order_items as oi')
+                    ->where('oi.data_status', 'valid')
+                    ->where(function ($link) {
+                        $link->whereColumn('oi.marketplace_order_id', 'mo.id')
+                            ->orWhere(function ($legacy) {
+                                $legacy->whereNull('oi.marketplace_order_id')->whereColumn('oi.order_id', 'mo.id');
+                            });
+                    });
+            })
+            ->select(['mo.id as id', 'mo.raw_json'])
+            ->selectRaw("{$month} AS period_key")
+            ->chunkById(500, function ($orders) use (&$totals) {
+                foreach ($orders as $order) {
+                    $key = $order->period_key;
+                    if (! isset($totals[$key])) {
+                        continue;
+                    }
+                    $items = $this->decodeAnalyticsPayload($order->raw_json)['item_list'] ?? [];
+                    foreach (is_array($items) ? $items : [] as $item) {
+                        if (is_array($item)) {
+                            $totals[$key]['sold'] += max(0, (int) ($item['model_quantity_purchased'] ?? $item['quantity_purchased'] ?? $item['active_qty'] ?? 0));
+                        }
+                    }
+                }
+            }, 'mo.id', 'id');
         if (!$includeCash) {
             return $totals;
         }
@@ -3699,7 +3783,7 @@ class MarketplaceAnalyticsSummaryService
             } else {
                 foreach ($rawItems->get($order->id, collect()) as $item) {
                     $cost = $master->get($item['model_sku'] ?? $item['item_sku'] ?? '');
-                    $unit = (float) ($cost->active_unit_cost ?: $cost->base_unit_cost ?: $cost->hpp ?: 0);
+                    $unit = (float) ($cost?->active_unit_cost ?: $cost?->base_unit_cost ?: $cost?->hpp ?: 0);
                     if ($unit <= 0) {
                         $missing = true;
                         continue;

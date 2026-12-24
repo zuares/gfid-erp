@@ -76,7 +76,7 @@ class MarketplaceAnalyticsController extends Controller
         ]));
         $year = (int) $filters['year'];
         unset($filters['year']);
-        $key = 'marketplace:analytics:annual-overview:v1:'.sha1(json_encode([$year, $filters], JSON_THROW_ON_ERROR));
+        $key = 'marketplace:analytics:annual-overview:v2:'.sha1(json_encode([$year, $filters], JSON_THROW_ON_ERROR));
 
         return $this->json(['rows' => Cache::remember($key, now()->addSeconds(60), fn () => $report->year($year, $filters))]);
     }
@@ -108,7 +108,7 @@ class MarketplaceAnalyticsController extends Controller
         $year = (int) $filters['year'];
         $month = (int) $filters['month'];
         unset($filters['year'], $filters['month']);
-        $key = 'marketplace:analytics:annual-month-detail:v1:'.sha1(json_encode([$year, $month, $filters], JSON_THROW_ON_ERROR));
+        $key = 'marketplace:analytics:annual-month-detail:v2:'.sha1(json_encode([$year, $month, $filters], JSON_THROW_ON_ERROR));
 
         return $this->json(Cache::remember($key, now()->addSeconds(60), fn () => $report->monthDetail($year, $month, $filters)));
     }

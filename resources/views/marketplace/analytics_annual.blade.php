@@ -86,7 +86,7 @@
         </section>
         <section class="an-enterprise-card annual-panel" aria-labelledby="annualTableTitle">
             <div class="an-enterprise-head annual-panel-head">
-                <div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Monthly ledger</div><div class="an-enterprise-title" id="annualTableTitle">Rincian bulanan</div><p class="annual-note">Pilih nama bulan untuk membuka rincian Bulanan di halaman ini.</p><p class="annual-note" id="annualProgress" role="status">Menyiapkan laporan…</p></div>
+                <div><div class="an-section-kicker"><span class="an-section-kicker-dot"></span>Monthly ledger</div><div class="an-enterprise-title" id="annualTableTitle">Rincian bulanan</div><p class="annual-note">Pilih bulan untuk melihat rincian per tanggal. Fee memakai omzet sebagai dasar persentase. COGS dan profit memakai penjualan neto ledger.</p><p class="annual-note" id="annualProgress" role="status">Menyiapkan laporan…</p></div>
                 <form method="POST" action="{{ route('marketplace.analytics.annual-export') }}" id="annualExport">
                     @csrf
                     <input type="hidden" name="year" value="{{ $year }}">
@@ -98,17 +98,12 @@
             <button type="button" class="ds-btn" id="annualRetry" hidden>Coba lagi</button>
             <div class="an-table-wrap annual-table-scroll">
                 <table class="an-table annual-table annual-month-table">
-                    <thead><tr><th scope="col">Bulan</th><th scope="col">Omzet</th><th scope="col">Order</th><th scope="col">Payout</th><th scope="col">Fee</th><th scope="col">Fee %</th><th scope="col">MoM</th><th scope="col">YoY</th></tr></thead>
+                    <thead><tr><th scope="col">Bulan</th><th scope="col">Order</th><th scope="col">Terjual</th><th scope="col">Omzet</th><th scope="col">Payout</th><th scope="col">Fee (Rp / %)</th><th scope="col">COGS (Rp / %)</th><th scope="col">Gross profit (Rp / %)</th><th scope="col">Iklan</th><th scope="col">Profit (Rp / %)</th><th scope="col">MoM</th><th scope="col">YoY</th></tr></thead>
                     <tbody id="annualRows"></tbody>
                     <tfoot id="annualTotals"></tfoot>
                 </table>
             </div>
-            <div class="an-table-wrap annual-table-scroll" id="annualFinancialTableWrap" hidden>
-                <table class="an-table annual-table">
-                    <thead><tr><th>Bulan</th><th>COGS</th><th>Gross profit</th><th>Margin before ads</th><th>Ads / iklan</th><th>Profit</th><th>Margin after ads</th></tr></thead>
-                    <tbody id="annualFinancialRows"></tbody><tfoot id="annualFinancialTotals"></tfoot>
-                </table>
-            </div>
+
             <p class="annual-note">MoM membandingkan bulan sebelumnya. YoY membandingkan tahun sebelumnya. Bulan berjalan memakai rentang tanggal setara.</p>
             </div>
         </section>
@@ -162,6 +157,14 @@
     .annual-table th, .annual-table td { padding:.65rem .55rem; border-bottom:1px solid var(--gf-color-line,#e4e7ec); text-align:left; font-size:.75rem; }
     .annual-table tfoot { font-weight:750; }
     .annual-cell-label { display:none; }
+    .annual-cell-rate { display:block; color:var(--gf-color-muted,#667085); font-size:.68rem; font-weight:500; }
+    @container (min-width: 761px) {
+        .annual-month-table > thead > tr > th:first-child,
+        .annual-month-table > tbody > tr:not(.annual-detail-row) > th:first-child,
+        .annual-month-table > tfoot > tr > th:first-child {
+            position:sticky; left:0; z-index:1; background:var(--gf-color-surface,#fff);
+        }
+    }
     .annual-month-toggle { display:inline-flex; align-items:center; gap:.4rem; min-height:36px; padding:.25rem .4rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:8px; background:var(--gf-color-surface,#fff); color:var(--gf-color-brand-strong,#4142bb); font:inherit; font-weight:750; cursor:pointer; }
     .annual-month-toggle[aria-expanded="true"] i { transform:rotate(180deg); }
     .annual-table .annual-detail-row > td { padding:0; white-space:normal; background:var(--gf-color-surface-muted,#f8fafc); }
@@ -172,6 +175,18 @@
     .annual-detail-metric { display:grid; align-content:start; gap:.2rem; padding:.65rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:9px; background:var(--gf-color-surface,#fff); }
     .annual-detail-metric span, .annual-detail-metric small { color:var(--gf-color-muted,#667085); font-size:.7rem; }
     .annual-detail-metric strong { font-size:.9rem; overflow-wrap:anywhere; }
+    .annual-daily-wrap { overflow-x:auto; margin-top:.75rem; }
+    .annual-daily-table th, .annual-daily-table td { font-size:.75rem; padding:.55rem; }
+    .annual-daily-table .annual-cell-label { display:none; }
+    .annual-daily-table th { font-weight:700; }
+    @media(max-width:760px) {
+        .annual-daily-table, .annual-daily-table tbody { display:block; width:100%; }
+        .annual-daily-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+        .annual-daily-table tbody tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem .6rem; padding:.65rem; margin-bottom:.5rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:10px; background:var(--gf-color-surface,#fff); }
+        .annual-daily-table tbody th { grid-column:1 / -1; }
+        .annual-daily-table tbody th, .annual-daily-table tbody td { display:block; padding:.2rem; border:0; white-space:normal; overflow-wrap:anywhere; }
+        .annual-daily-table .annual-cell-label { display:block; font-size:.68rem; color:var(--gf-color-muted,#667085); }
+    }
     .annual-positive { color:var(--gf-color-success,#15803d); } .annual-negative { color:var(--gf-color-danger,#b42318); }
     .annual-report [hidden], .annual-mobile-hint { display:none !important; }
     .annual-report :focus-visible { outline:2px solid var(--gf-color-brand,#5b5ce2); outline-offset:2px; }
@@ -184,9 +199,9 @@
         .annual-month-toggle { min-height:44px; }
     }
     @container (max-width: 760px) {
-        .annual-month-table, .annual-month-table tbody, .annual-month-table tfoot { display:block; width:100%; }
-        .annual-month-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-        .annual-month-table tbody tr:not(.annual-detail-row), .annual-month-table tfoot tr {
+        .annual-month-table, .annual-month-table > tbody, .annual-month-table > tfoot { display:block; width:100%; }
+        .annual-month-table > thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+        .annual-month-table > tbody > tr:not(.annual-detail-row), .annual-month-table > tfoot > tr {
             display:grid;
             grid-template-columns:repeat(2,minmax(0,1fr));
             gap:.45rem .7rem;
@@ -196,15 +211,15 @@
             border-radius:var(--gf-radius-control,10px);
             background:var(--gf-color-surface,#fff);
         }
-        .annual-month-table tbody th, .annual-month-table tfoot th { grid-column:1 / -1; }
-        .annual-month-table tbody th, .annual-month-table tbody td, .annual-month-table tfoot th, .annual-month-table tfoot td {
+        .annual-month-table > tbody > tr > th, .annual-month-table > tfoot > tr > th { grid-column:1 / -1; }
+        .annual-month-table > tbody > tr > th, .annual-month-table > tbody > tr > td, .annual-month-table > tfoot > tr > th, .annual-month-table > tfoot > tr > td {
             padding:0;
             border:0;
             min-width:0;
             white-space:normal;
             overflow-wrap:anywhere;
         }
-        .annual-month-table .annual-cell-label { display:block; color:var(--gf-color-muted,#667085); font-size:.68rem; font-weight:500; }
+        .annual-month-table > tbody > tr > td > .annual-cell-label, .annual-month-table > tfoot > tr > td > .annual-cell-label { display:block; color:var(--gf-color-muted,#667085); font-size:.68rem; font-weight:500; }
         .annual-month-table .annual-detail-row, .annual-month-table .annual-detail-row > td { display:block; width:100%; }
         .annual-month-table .annual-detail-row > td { margin-bottom:.55rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:var(--gf-radius-control,10px); }
         .annual-month-table .annual-detail-panel { position:static; width:100%; padding:.75rem; }
@@ -262,7 +277,6 @@
         const loaded = profitState === 'ready';
         el('annualCostKpis').hidden = !loaded;
         el('annualCostHint').hidden = loaded;
-        el('annualFinancialTableWrap').hidden = !loaded;
         if (!loaded) return;
         const total = loaded ? financialValues(financialTotals(currentFinancials)) : null;
         const previous = previousFinancials ? financialValues(financialTotals(previousFinancials)) : null;
@@ -277,20 +291,29 @@
                 (isRate ? '' : '<span class="ds-comparison-kpi-change ' + (delta == null ? 'is-neutral' : delta >= 0 ? 'is-up' : 'is-down') + '">' + percent(delta) + '</span>') + '</div>' : '';
             return kpi(label,value,costIcons[key],description,comparison);
         }).join('');
-        const cells = m => ['cogs','gross_profit','margin_before_ads','ads','profit','margin_after_ads'].map(k =>
-            '<td>' + (k.startsWith('margin_') ? rate(m[k]) : money(m[k])) + '</td>').join('');
-        el('annualFinancialRows').innerHTML = rows.map((r,i) => {
-            const m = currentFinancials[r.date_from?.slice(0,7)];
-            if (!r.current) return '<tr><th scope="row">' + months[i] + '</th><td colspan="6">—</td></tr>';
-            const value = financialValues(m || {net_sales:0,cogs:0,gross_profit:0,ads:0,profit:0});
-            return '<tr><th scope="row">' + months[i] + (value.incomplete ? ' · sementara' : '') + '</th>' + cells(value) + '</tr>';
-        }).join('');
-        el('annualFinancialTotals').innerHTML = '<tr><th>Total</th>' + cells(total) + '</tr>';
+
     }
     function totals() {
-        const current = {gmv:0,orders:0,payout:0,fees:0,marketplace_fees:0,affiliate_fees:0,profit:0}, previous = {...current};
+        const current = {gmv:0,orders:0,sold:0,payout:0,fees:0,marketplace_fees:0,affiliate_fees:0,net_sales:0,cogs:0,gross_profit:0,ads:0,profit:0}, previous = {...current};
         rows.forEach(r => { if (r.current) Object.keys(current).forEach(k => { current[k] += Number(r.current[k] || 0); previous[k] += Number(r.previous?.[k] || 0); }); });
         return {current, previous};
+    }
+    function financialCell(value, base, baseLabel) {
+        if (value == null) return '—';
+        const percentage = rate(ratio(value,base));
+        return money(value) + '<small class="annual-cell-rate" title="Persentase dari ' + baseLabel + '">(' + percentage + ')</small>';
+    }
+    function reportCells(c, financialReady) {
+        const available = c && financialReady;
+        const amount = key => c ? money(c[key]) : '—';
+        return monthCell('Order',c ? number(c.orders) : '—') +
+            monthCell('Terjual',c ? number(c.sold) : '—') +
+            monthCell('Omzet',amount('gmv')) + monthCell('Payout',amount('payout')) +
+            monthCell('Fee',c ? financialCell(c.fees,c.gmv,'omzet') : '—') +
+            monthCell('COGS',available ? financialCell(c.cogs,c.net_sales,'penjualan neto') : '—') +
+            monthCell('Gross profit',available ? financialCell(c.gross_profit,c.net_sales,'penjualan neto') : '—') +
+            monthCell('Iklan',available ? money(c.ads) : '—') +
+            monthCell('Profit',available ? financialCell(c.profit,c.net_sales,'penjualan neto') : '—');
     }
     function detailUrl(row) {
         const q = new URLSearchParams({date_from:row.date_from,date_to:row.date_to,compare_mode:'prev_year',view:'sales'});
@@ -300,35 +323,47 @@
     }
     function monthPanel(row) {
         const detail = monthDetails.get(row.month);
-        const heading = '<div class="annual-detail-head"><strong>Bulanan · ' + months[row.month - 1] + ' ' + year +
+        const heading = '<div class="annual-detail-head"><strong>Rincian per tanggal · ' + months[row.month - 1] + ' ' + year +
             '</strong><a href="' + escapeHtml(detailUrl(row)) + '">Buka laporan lengkap <span aria-hidden="true">→</span></a></div>';
         if (!detail || detail.state === 'loading') {
-            return heading + '<p class="annual-note" role="status">Memuat rincian bulan…</p>';
+            return heading + '<p class="annual-note" role="status">Memuat rincian per tanggal…</p>';
         }
         if (detail.state === 'error') {
             return heading + '<p class="annual-note" role="status">Rincian gagal dimuat.</p><button type="button" class="an-btn" data-month-retry="' + row.month + '">Coba lagi</button>';
         }
-        const c = detail.current;
-        const ledger = c.profit_ledger || {};
-        const fee = Number(c.marketplace_fees_actual || 0) + Number(c.affiliate_fees_actual || 0);
-        const adsComplete = c.ads_data_quality?.is_complete;
-        const amount = v => v == null ? '—' : money(v);
-        const metrics = [
-            ['Omzet', amount(c.gmv), 'GMV'],
-            ['Order', c.placed_order_count == null && c.order_total == null ? '—' : number(c.placed_order_count ?? c.order_total), 'Order masuk'],
-            ['Fee total', amount(fee), rate(ratio(fee,c.gmv)) + ' dari GMV'],
-            ['COGS / HPP', amount(ledger.cogs ?? c.hpp_total), 'Ledger periode'],
-            ['Gross profit', amount(ledger.profit_before_ads ?? c.gross_profit), 'Sebelum iklan'],
-            ['Margin before ads', rate(c.margin_before_ads), 'Dari penjualan neto'],
-            ['Ads / iklan', amount(adsComplete ? ledger.ad_cost ?? c.ad_cost : null), adsComplete ? 'Biaya periode' : 'Data iklan belum lengkap'],
-            ['Profit setelah iklan', amount(adsComplete ? c.net_profit_after_ads : null), 'Estimasi ledger'],
-            ['Margin after ads', rate(adsComplete ? c.margin_after_ads : null), 'Dari penjualan neto'],
+        const byDate = new Map(detail.days.map(day => [day.date, day]));
+        const columns = [
+            ['gmv','Omzet'], ['orders','Order'], ['payout','Payout'], ['fees','Fee'],
+            ['fee_rate','Fee %'], ['cogs','COGS / HPP'], ['gross_profit','Gross profit'],
+            ['margin_before_ads','Margin before ads'], ['ads','Ads / iklan'],
+            ['profit','Profit setelah iklan'], ['margin_after_ads','Margin after ads']
         ];
-        const warning = ledger.is_incomplete || !adsComplete
-            ? '<p class="annual-note" role="status">Sebagian data ledger atau iklan belum lengkap. Periksa laporan lengkap sebelum memakai angka profit.</p>' : '';
-        return heading + '<p class="annual-note">' + row.date_from + ' sampai ' + row.date_to + '</p><div class="annual-detail-grid">' +
-            metrics.map(([label,value,note]) => '<div class="annual-detail-metric"><span>' + label + '</span><strong>' + value + '</strong><small>' + note + '</small></div>').join('') +
-            '</div>' + warning;
+        const dailyRows = [];
+        const end = new Date(row.date_to + 'T00:00:00Z');
+        for (let date = new Date(row.date_from + 'T00:00:00Z'); date <= end; date.setUTCDate(date.getUTCDate() + 1)) {
+            const key = date.toISOString().slice(0,10);
+            const day = byDate.get(key);
+            const label = date.toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+            const values = day ? {...day,fee_rate:ratio(day.fees,day.gmv)} : {};
+            if (day && (!day.ads_complete || day.incomplete)) {
+                values.profit = null;
+                values.margin_after_ads = null;
+            }
+            if (day && !day.ads_complete) values.ads = null;
+            dailyRows.push('<tr><th scope="row">' + label + (day?.incomplete ? '<small class="d-block annual-note">Ledger sementara</small>' : '') + '</th>' +
+                columns.map(([key,label]) => {
+                    const value = values[key];
+                    const formatted = value == null ? '—' : key === 'orders' ? number(value) :
+                        key === 'fee_rate' || key.startsWith('margin_') ? rate(value) : money(value);
+                    return monthCell(label,formatted);
+                }).join('') + '</tr>');
+        }
+        const warning = detail.days.some(day => day.incomplete || !day.ads_complete)
+            ? '<p class="annual-note" role="status">Tanda — menunjukkan data belum tersedia atau belum lengkap. Profit setelah iklan ditampilkan setelah ledger dan iklan lengkap.</p>' : '';
+        return heading + '<p class="annual-note">Berdasarkan tanggal order · ' + row.date_from + ' sampai ' + row.date_to + '</p>' +
+            '<div class="annual-daily-wrap"><table class="annual-table annual-daily-table"><thead><tr><th scope="col">Tanggal</th>' +
+            columns.map(([,label]) => '<th scope="col">' + label + '</th>').join('') +
+            '</tr></thead><tbody>' + dailyRows.join('') + '</tbody></table></div>' + warning;
     }
     function updateMonthPanels(changedMonth = null) {
         rows.forEach(row => {
@@ -350,8 +385,8 @@
         updateMonthPanels(month);
         try {
             const payload = await requestReport(@json(url('/api/marketplace/analytics-annual-month-detail')),{month});
-            if (!payload.current) throw new Error('Invalid monthly report');
-            monthDetails.set(month,{state:'ready',current:payload.current});
+            if (!Array.isArray(payload.days)) throw new Error('Invalid daily report');
+            monthDetails.set(month,{state:'ready',days:payload.days});
         } catch (error) {
             console.error('Monthly detail failed',error);
             monthDetails.set(month,{state:'error'});
@@ -381,16 +416,14 @@
             const monthLabel = c
                 ? '<button type="button" class="annual-month-toggle" id="annualMonthToggle' + r.month + '" data-month-toggle="' + r.month + '" aria-expanded="' + (openMonth === r.month) + '" aria-controls="annualMonthPanel' + r.month + '"><i class="bi bi-chevron-down" aria-hidden="true"></i>' + months[i] + '</button>'
                 : months[i];
-            return '<tr><th scope="row">' + monthLabel + (status ? '<small class="annual-note d-block">' + status + '</small>' : '') + '</th>' +
-                ['gmv','orders','payout','fees'].map((k,index) => monthCell(['Omzet','Order','Payout','Fee'][index], c ? (k === 'orders' ? number(c[k]) : money(c[k])) : '—')).join('') +
-                monthCell('Fee %', c ? rate(ratio(c.fees,c.gmv)) : '—') + monthCell('MoM', growthCell(c ? growth(c.gmv,prior) : null)) +
+            return '<tr><th scope="row">' + monthLabel + (status ? '<small class="annual-note d-block">' + status + '</small>' : '') +
+                (c?.incomplete && profitState === 'ready' ? '<small class="annual-note d-block">Ledger sementara</small>' : '') + '</th>' +
+                reportCells(c,profitState === 'ready') + monthCell('MoM', growthCell(c ? growth(c.gmv,prior) : null)) +
                 monthCell('YoY', growthCell(c ? growth(c.gmv,r.previous?.gmv) : null)) +
-                '</tr>' + (c ? '<tr class="annual-detail-row" id="annualMonthPanel' + r.month + '" hidden><td colspan="8"><div class="annual-detail-panel" role="region" aria-labelledby="annualMonthToggle' + r.month + '"></div></td></tr>' : '');
+                '</tr>' + (c ? '<tr class="annual-detail-row" id="annualMonthPanel' + r.month + '" hidden><td colspan="12"><div class="annual-detail-panel" role="region" aria-labelledby="annualMonthToggle' + r.month + '"></div></td></tr>' : '');
         }).join('');
         el('annualTotals').innerHTML = complete ? '<tr><th scope="row">Total</th>' +
-            monthCell('Omzet',money(current.gmv)) + monthCell('Order',number(current.orders)) +
-            monthCell('Payout',money(current.payout)) + monthCell('Fee',money(current.fees)) +
-            monthCell('Fee %',rate(ratio(current.fees,current.gmv))) + monthCell('MoM','—') +
+            reportCells(current,profitState === 'ready') + monthCell('MoM','—') +
             monthCell('YoY',growthCell(growth(current.gmv,previous.gmv))) + '</tr>' : '';
         updateMonthPanels();
         el('annualProgress').textContent = complete ? 'Laporan siap · ' + year : failed ? loaded + '/12 bulan siap. ' + failed + ' bulan gagal dimuat.' : 'Memuat ' + loaded + '/12 bulan…';

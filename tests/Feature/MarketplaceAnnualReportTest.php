@@ -43,6 +43,7 @@ class MarketplaceAnnualReportTest extends TestCase
         $financial = $report->financialYear(2024, ['store_id' => $store->id])['2024-02'];
         $this->assertEquals($snapshot['gmv'], $row['gmv']);
         $this->assertEquals($snapshot['placed_order_count'], $row['orders']);
+        $this->assertSame(1, $row['sold']);
         $this->assertEquals($snapshot['cash_payout'], $row['payout']);
         $this->assertEquals($snapshot['marketplace_fees_actual'] + $snapshot['affiliate_fees_actual'], $row['fees']);
         $this->assertEquals($snapshot['hpp_total'], $financial['cogs']);
@@ -51,6 +52,14 @@ class MarketplaceAnnualReportTest extends TestCase
         $detail = $report->monthDetail(2024, 2, ['store_id' => $store->id]);
         $this->assertEquals($snapshot['hpp_total'], $detail['current']['hpp_total']);
         $this->assertEquals($snapshot['margin_after_ads'], $detail['current']['margin_after_ads']);
+        $days = collect($detail['days'])->keyBy('date');
+        $this->assertTrue($days->has('2024-02-15'));
+        $this->assertFalse($days->has('2024-02-16'));
+        $this->assertEquals(100000, $days['2024-02-15']['gmv']);
+        $this->assertEquals(1, $days['2024-02-15']['orders']);
+        $this->assertEquals($snapshot['hpp_total'], $days->sum('cogs'));
+        $this->assertEquals($snapshot['gross_profit'], $days->sum('gross_profit'));
+        $this->assertEquals($snapshot['net_profit_after_ads'], $days->sum('profit'));
     }
 
     public function test_annual_page_and_month_validation(): void
@@ -63,6 +72,26 @@ class MarketplaceAnnualReportTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors(['year', 'month']);
         $this->actingAs($user)->getJson('/api/marketplace/analytics-annual-month-detail?year=1999&month=13')
             ->assertUnprocessable()->assertJsonValidationErrors(['year', 'month']);
+    }
+
+    public function test_sold_units_use_valid_items_and_fall_back_to_raw_order_items(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'UNITS', 'name' => 'Units', 'status' => 'active', 'is_active' => true]);
+        $makeOrder = fn (string $id, array $raw) => MarketplaceOrder::create([
+            'store_id' => $store->id, 'external_order_id' => $id, 'channel_order_id' => $id,
+            'order_status' => 'COMPLETED', 'status' => 'completed', 'total_amount' => 10000,
+            'ordered_at' => '2024-02-15 10:00:00', 'order_date' => '2024-02-15 10:00:00', 'raw_json' => $raw,
+        ]);
+        $local = $makeOrder('UNITS-1', ['item_list' => [['quantity_purchased' => 99]]]);
+        MarketplaceOrderItem::create([
+            'marketplace_order_id' => $local->id, 'order_id' => $local->id,
+            'item_name' => 'Produk', 'qty' => 3, 'data_status' => 'valid',
+        ]);
+        $makeOrder('UNITS-2', ['item_list' => [['model_quantity_purchased' => 2]]]);
+        $report = app(MarketplaceAnnualReportService::class);
+        $this->assertSame(5, $report->year(2024, ['store_id' => $store->id])[1]['current']['sold']);
+        $this->assertSame(5, $report->monthDetail(2024, 2, ['store_id' => $store->id])['days'][0]['sold']);
     }
 
     public function test_export_returns_an_excel_workbook(): void

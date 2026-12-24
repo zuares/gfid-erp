@@ -51,7 +51,7 @@ final class MarketplaceAnnualReportService
             $priorEnd = $priorStart->addDays(min($today->day, $priorStart->daysInMonth) - 1);
             $partialPreviousGmv = $this->analytics->reportMonthlyTotals($range($priorStart, $priorEnd), false)[$priorStart->format('Y-m')]['gmv'] ?? 0;
         }
-        $empty = ['gmv' => 0.0, 'orders' => 0, 'payout' => 0.0, 'fees' => 0.0, 'marketplace_fees' => 0.0, 'affiliate_fees' => 0.0, 'profit' => null];
+        $empty = ['gmv' => 0.0, 'orders' => 0, 'sold' => 0, 'payout' => 0.0, 'fees' => 0.0, 'marketplace_fees' => 0.0, 'affiliate_fees' => 0.0, 'profit' => null];
         $rows = [];
         for ($month = 1; $month <= 12; $month++) {
             $date = $start->addMonthsNoOverflow($month - 1);
@@ -146,6 +146,10 @@ final class MarketplaceAnnualReportService
             'month' => $month,
             'status' => $partial ? 'partial' : 'complete',
             'current' => $current,
+            'days' => $this->analytics->reportDailyLedger(array_merge($scope, [
+                'date_from' => $start->toDateString(),
+                'date_to' => $end->toDateString(),
+            ])),
         ];
     }
 
