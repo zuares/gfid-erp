@@ -121,57 +121,13 @@
       }
     }
 
-    /* =========================
-      ✅ Flatpickr Global Safety
-    ========================= */
-    .flatpickr-calendar{
-      z-index: 25000 !important; /* di atas modal/sidebar */
-      border-radius: 14px !important;
-      border: 1px solid rgba(148,163,184,.22) !important;
-      box-shadow: 0 18px 48px rgba(15,23,42,.22) !important;
-      overflow: hidden;
-      font-family: inherit;
-    }
-    .flatpickr-months .flatpickr-month,
-    .flatpickr-weekdays{
-      background: transparent;
-    }
-    .flatpickr-current-month .flatpickr-monthDropdown-months,
-    .flatpickr-current-month input.cur-year{
-      font-weight: 800;
-    }
-    .flatpickr-day{
-      border-radius: 9px;
-    }
-    .flatpickr-day.today{
-      border-color: rgba(59,130,246,.55);
-    }
-    .flatpickr-day.selected,
-    .flatpickr-day.startRange,
-    .flatpickr-day.endRange{
-      background: #2563eb;
-      border-color: #2563eb;
-      color: #fff;
-    }
-    input.gf-date-input,
-    input.flatpickr-input{
-      background-color: var(--card) !important;
-      cursor: pointer;
-    }
-    input.gf-date-input[readonly],
-    input.flatpickr-input[readonly]{
-      background-color: var(--card) !important;
-    }
-    body[data-theme="dark"] .flatpickr-calendar{
-      box-shadow: 0 18px 48px rgba(0,0,0,.55);
-      border-color: rgba(148,163,184,.12);
-    }
   </style>
 
   {{-- THEME + GLOBAL STYLES --}}
   @include('layouts.partials.styles')
   <link rel="stylesheet" href="{{ asset('css/light.css') }}">
   <link rel="stylesheet" href="{{ asset('css/dark.css') }}">
+  <link rel="stylesheet" href="{{ asset('css/gf-flatpickr.css') }}">
 
   @stack('head')
 
@@ -710,12 +666,37 @@
           monthSelectorType: 'static',
           nextArrow: '&rsaquo;',
           prevArrow: '&lsaquo;',
-          locale: (window.flatpickr && window.flatpickr.l10ns && window.flatpickr.l10ns.id) ? 'id' : 'default',
-          onReady: function(selectedDates, dateStr, instance){
+          locale: (window.flatpickr && window.flatpickr.l10ns && window.flatpickr.l10ns.id) ? 'id' : 'default'
+        };
+      }
+
+      function dateOptions(options, input){
+        const hooks = value => Array.isArray(value) ? value : (typeof value === 'function' ? [value] : []);
+        const inputLabels = Array.from(input.labels || []);
+        return Object.assign({}, baseOptions(), options, {
+          onReady: [function(selectedDates, dateStr, instance){
             instance.input.classList.add('gf-date-input');
             instance.calendarContainer.classList.add('gf-date-calendar');
-          }
-        };
+            const display = instance.altInput;
+            if (!display) return;
+            display.classList.add('gf-date-display');
+            display.dataset.gfDate = 'off';
+            const labels = inputLabels;
+            const label = instance.input.getAttribute('aria-label') || labels.map(item => item.textContent.trim()).join(' ');
+            if (label) display.setAttribute('aria-label', label);
+            ['aria-labelledby', 'aria-describedby', 'aria-invalid'].forEach(name => {
+              if (instance.input.hasAttribute(name)) display.setAttribute(name, instance.input.getAttribute(name));
+            });
+            instance._gfDateLabelHandlers = labels.map(item => {
+              const handler = event => { event.preventDefault(); display.focus(); };
+              item.addEventListener('click', handler);
+              return [item, handler];
+            });
+          }, ...hooks(options.onReady)],
+          onDestroy: [function(selectedDates, dateStr, instance){
+            (instance._gfDateLabelHandlers || []).forEach(([label, handler]) => label.removeEventListener('click', handler));
+          }, ...hooks(options.onDestroy)]
+        });
       }
 
       window.GFID.initDate = function(selectorOrEl, options = {}){
@@ -723,7 +704,7 @@
         if (!el || !window.flatpickr) return null;
         if (el._flatpickr) return el._flatpickr;
 
-        return window.flatpickr(el, Object.assign({}, baseOptions(), options));
+        return window.flatpickr(el, dateOptions(options, el));
       };
 
       window.GFID.initDateRange = function(selectorOrEl, options = {}){
@@ -731,9 +712,7 @@
         if (!el || !window.flatpickr) return null;
         if (el._flatpickr) return el._flatpickr;
 
-        return window.flatpickr(el, Object.assign({}, baseOptions(), {
-          mode: 'range'
-        }, options));
+        return window.flatpickr(el, dateOptions(Object.assign({ mode: 'range' }, options), el));
       };
 
       window.GFID.toast = function(message, options = {}){
@@ -871,6 +850,8 @@
 
       function isDateLikeInput(el){
         if (!el || el.tagName !== 'INPUT') return false;
+        if (['hidden', 'checkbox', 'radio', 'button', 'submit', 'file', 'time'].includes(el.type)) return false;
+        if (el._flatpickr || el.classList.contains('flatpickr-input') || el.classList.contains('gf-date-display')) return false;
         if (el.dataset.gfDate === 'off') return false;
         if (el.matches('[data-date-range],[data-gf-date-range]')) return false;
 

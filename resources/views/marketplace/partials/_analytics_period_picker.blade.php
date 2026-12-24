@@ -51,10 +51,16 @@
                 <button type="button" class="an-period-custom-toggle" data-period-custom>Gunakan rentang tanggal</button>
             </div>
             <div data-period-range hidden>
-                <label class="an-period-input-label" for="analyticsPeriodFrom">Dari</label>
-                <input class="form-control" type="date" id="analyticsPeriodFrom" value="{{ $periodStart->toDateString() }}" data-period-from>
-                <label class="an-period-input-label" for="analyticsPeriodTo">Sampai</label>
-                <input class="form-control" type="date" id="analyticsPeriodTo" value="{{ $periodEnd->toDateString() }}" data-period-to>
+                <div data-period-flatpickr-field hidden>
+                    <label class="an-period-input-label" for="analyticsPeriodRange">Rentang tanggal</label>
+                    <input class="form-control" type="text" id="analyticsPeriodRange" data-period-flatpickr data-gf-date="off" placeholder="Pilih tanggal awal dan akhir" autocomplete="off">
+                </div>
+                <div data-period-native>
+                    <label class="an-period-input-label" for="analyticsPeriodFrom">Dari</label>
+                    <input class="form-control" type="date" id="analyticsPeriodFrom" value="{{ $periodStart->toDateString() }}" data-period-from data-gf-date="off">
+                    <label class="an-period-input-label" for="analyticsPeriodTo">Sampai</label>
+                    <input class="form-control" type="date" id="analyticsPeriodTo" value="{{ $periodEnd->toDateString() }}" data-period-to data-gf-date="off">
+                </div>
                 <button type="button" class="an-period-custom-toggle" data-period-months-back>Pilih per bulan</button>
             </div>
             <p class="an-period-error" data-period-error role="status" hidden></p>
@@ -70,11 +76,11 @@
     .an-period-picker summary span { flex:1; min-width:0; }
     .an-period-picker summary i:first-child { color:var(--gf-color-brand,#5b5ce2); }
     .an-period-picker details[open] summary i:last-child { transform:rotate(180deg); }
-    .an-period-popover { box-sizing:border-box; position:absolute; top:calc(100% + .4rem); left:0; z-index:1050; width:min(320px,calc(100vw - 3rem)); padding:.9rem; display:grid; gap:.6rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:var(--gf-radius-card,14px); background:var(--gf-color-surface,#fff); color:var(--gf-color-content,#101828); box-shadow:0 8px 28px #0002; }
+    .an-period-popover { box-sizing:border-box; position:absolute; top:calc(100% + .4rem); left:0; z-index:1050; width:min(320px,calc(100vw - 24px)); overflow:auto; padding:.9rem; display:grid; gap:.6rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:var(--gf-radius-card,14px); background:var(--gf-color-surface,#fff); color:var(--gf-color-content,#101828); box-shadow:0 8px 28px #0002; }
     .an-period-modes, .an-period-month-grid { display:grid; gap:.35rem; }
     .an-period-modes { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .an-period-month-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
-    .an-period-modes button, .an-period-month-grid button { min-height:36px; padding:.3rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:8px; background:var(--gf-color-surface,#fff); color:inherit; font-size:.75rem; font-weight:650; }
+    .an-period-modes button, .an-period-month-grid button { min-height:40px; padding:.3rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:8px; background:var(--gf-color-surface,#fff); color:inherit; font-size:.75rem; font-weight:650; }
     .an-period-modes button[aria-pressed="true"], .an-period-month-grid button[aria-pressed="true"] { background:var(--gf-color-brand,#5b5ce2); color:#fff; border-color:transparent; }
     .an-period-month-grid button:disabled { opacity:.4; cursor:not-allowed; }
     .an-period-custom-toggle { border:0; background:transparent; color:var(--gf-color-brand-strong,#4142bb); text-decoration:underline; font-size:.75rem; padding:.45rem 0; }
@@ -82,7 +88,7 @@
     .an-period-error { color:var(--gf-color-danger,#b42318); font-size:.75rem; margin:0; }
     .an-period-picker [hidden] { display:none !important; }
     .an-period-picker :focus-visible { outline:2px solid var(--gf-color-brand,#5b5ce2); outline-offset:2px; }
-    @media(max-width:760px) { .an-period-popover { width:100%; } }
+    @media(max-width:760px) { .an-period-popover { width:min(100%,calc(100vw - 24px)); } }
 </style>
 <script>
 (() => {
@@ -90,12 +96,43 @@
     if (!picker) return;
     const find = selector => picker.querySelector(selector);
     const details = find('details');
+    const popover = find('.an-period-popover');
     const year = find('[data-period-year]');
     const today = picker.dataset.today;
     let mode = picker.dataset.mode;
     let custom = picker.dataset.custom === '1';
+    let rangeCalendar = null;
+    const positionPopover = () => {
+        if (!details.open) return;
+        const anchor = picker.getBoundingClientRect();
+        const width = popover.getBoundingClientRect().width;
+        const below = window.innerHeight - anchor.bottom - 8;
+        const above = anchor.top - 8;
+        const openAbove = below < 260 && above > below;
+        popover.style.left = Math.max(12 - anchor.left, Math.min(0, window.innerWidth - 12 - anchor.left - width)) + 'px';
+        popover.style.top = openAbove ? 'auto' : 'calc(100% + .4rem)';
+        popover.style.bottom = openAbove ? 'calc(100% + .4rem)' : 'auto';
+        popover.style.maxHeight = Math.max(120, (openAbove ? above : below) - 8) + 'px';
+    };
+    document.addEventListener('DOMContentLoaded', () => {
+        if (typeof window.flatpickr !== 'function') return;
+        const from = find('[data-period-from]');
+        const to = find('[data-period-to]');
+        rangeCalendar = window.flatpickr(find('[data-period-flatpickr]'), {
+            mode:'range', dateFormat:'j M Y', allowInput:false, disableMobile:true,
+            locale:window.flatpickr.l10ns?.id || 'default',
+            defaultDate:[from.value,to.value].filter(Boolean),
+            onChange(dates, value, instance) {
+                from.value = dates[0] ? instance.formatDate(dates[0],'Y-m-d') : '';
+                to.value = dates[1] ? instance.formatDate(dates[1],'Y-m-d') : '';
+            }
+        });
+        find('[data-period-flatpickr-field]').hidden = false;
+        find('[data-period-native]').hidden = true;
+    }, {once:true});
     let month = Number(find('[data-period-month][aria-pressed="true"]')?.dataset.periodMonth || 1);
     const render = () => {
+        if (mode !== 'monthly' || !custom) rangeCalendar?.close();
         picker.querySelectorAll('[data-period-mode]').forEach(button => {
             button.setAttribute('aria-pressed', String(button.dataset.periodMode === mode));
         });
@@ -122,7 +159,11 @@
         if (Number(year.value) === Number(today.slice(0,4))) month = Math.min(month, Number(today.slice(5,7)));
         render();
     });
-    find('[data-period-custom]').addEventListener('click', () => { custom = true; render(); find('[data-period-from]').focus(); });
+    find('[data-period-custom]').addEventListener('click', () => {
+        custom = true;
+        render();
+        (rangeCalendar ? find('[data-period-flatpickr]') : find('[data-period-from]')).focus();
+    });
     find('[data-period-months-back]').addEventListener('click', () => { custom = false; render(); year.focus(); });
     find('[data-period-apply]').addEventListener('click', () => {
         const url = new URL(picker.dataset.url, location.href);
@@ -167,13 +208,27 @@
         }
         location.assign(url.toString());
     });
-    document.addEventListener('click', event => { if (!picker.contains(event.target)) details.open = false; });
+    details.addEventListener('toggle', () => {
+        if (!details.open) rangeCalendar?.close();
+        else positionPopover();
+    });
+    window.addEventListener('resize', positionPopover);
+    document.addEventListener('click', event => {
+        if (!picker.contains(event.target) && !rangeCalendar?.calendarContainer.contains(event.target)) details.open = false;
+    });
     picker.addEventListener('keydown', event => {
         if (event.key === 'Escape' && details.open) {
+            if (rangeCalendar?.isOpen) {
+                event.preventDefault();
+                event.stopPropagation();
+                find('[data-period-flatpickr]').focus();
+                rangeCalendar.close();
+                return;
+            }
             details.open = false;
             find('summary').focus();
         }
-    });
+    }, true);
     render();
 })();
 </script>

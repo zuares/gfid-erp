@@ -121,10 +121,11 @@ class MarketplaceAdsDataQualityTest extends TestCase
         $service = app(MarketplaceAnalyticsSummaryService::class);
         $summary = $service->summary($filters);
         $this->assertSame('partial', $summary['current']['ads_data_quality']['status']);
-        $this->assertTrue($summary['current']['profit_ledger']['is_incomplete']);
-        $days = collect($summary['daily'])->keyBy('date');
-        $this->assertSame('zero', $days['2026-12-22']['profit_ledger']['ads_data_quality']['status']);
-        $this->assertSame('unavailable', $days['2026-12-23']['profit_ledger']['ads_data_quality']['status']);
+        $this->assertFalse($summary['current']['ads_data_quality']['is_complete']);
+        foreach (['2026-12-22' => 'zero', '2026-12-23' => 'unavailable'] as $date => $status) {
+            $day = $service->kpis(array_merge($filters, ['date_from' => $date, 'date_to' => $date]));
+            $this->assertSame($status, $day['current']['ads_data_quality']['status']);
+        }
         $fees = $service->cashOrders(array_merge($filters, ['date_from' => '2026-12-23']), 1, 50, 'settled')['fee_kpis'];
         $this->assertFalse($fees['is_profit_available']);
         $this->assertSame('unavailable', $fees['ads_data_quality']['status']);

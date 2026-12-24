@@ -1892,49 +1892,6 @@
         #analyticsTabPanel { gap: var(--gf-space-section, 24px); }
     }
 
-    .an-revenue-workspace [hidden] { display:none !important; }
-    .an-revenue-views, .an-revenue-views > section, .an-revenue-daily-table { min-width:0; max-width:100%; }
-    .an-revenue-views { display:grid; gap:var(--gf-space-section, 16px); padding:1rem; border:1px solid var(--gf-color-line, #e4e7ec); border-top:0; border-radius:0 0 var(--gf-radius-card, 16px) var(--gf-radius-card, 16px); background:var(--gf-color-surface, var(--card, #fff)); }
-    .an-revenue-daily-kpis { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.65rem; }
-    .an-revenue-profit-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:.8rem; }
-    .an-profit-calculation section { border:1px solid var(--gf-color-line,#e4e7ec); border-radius:var(--gf-radius-card,16px); padding:1rem; margin-bottom:1rem; background:var(--gf-color-surface,#fff); }
-    .an-profit-calculation h4 { margin:0; font-size:1rem; font-weight:750; color:var(--gf-color-content,#101828); }
-    .an-profit-calculation p, .an-profit-calculation-row small { color:var(--gf-color-muted,#667085); font-size:.75rem; }
-    .an-profit-calculation p { margin:.3rem 0 .7rem; }
-    .an-profit-calculation-row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; padding:.55rem .25rem; border-top:1px solid var(--gf-color-line,#e4e7ec); color:var(--gf-color-content,#101828); }
-    .an-profit-calculation-row span, .an-profit-calculation-row small { display:block; }
-    .an-profit-calculation-row strong { text-align:right; font-variant-numeric:tabular-nums; }
-    .an-profit-calculation-row.is-result { font-weight:750; }
-    .an-profit-calculation-row.is-result strong { color:var(--gf-color-brand-strong,#4142bb); }
-    .an-revenue-daily-kpi { display:grid; gap:.3rem; padding:.8rem; border:1px solid var(--gf-color-line,#e4e7ec); border-radius:var(--gf-radius-control,10px); background:var(--gf-color-surface-muted,#f8fafc); }
-    .an-revenue-daily-kpi span, .an-revenue-daily-kpi small, .an-revenue-daily-head p, .an-revenue-daily-note, .an-revenue-cell-note { color:var(--gf-color-muted,#667085); font-size:.72rem; }
-    .an-revenue-daily-kpi strong { color:var(--gf-color-content,#101828); font-size:1rem; font-variant-numeric:tabular-nums; }
-    .an-revenue-daily-kpi.is-success strong, .an-revenue-profit { color:var(--gf-color-success,#147a4b); }
-    .an-revenue-daily-kpi.is-warning strong { color:var(--gf-color-warning,#a16207); }
-    .an-revenue-daily-kpi.is-danger strong, .an-revenue-loss { color:var(--gf-color-danger,#b42318); }
-    .an-revenue-daily-head { display:flex; align-items:center; justify-content:space-between; gap:.75rem; margin:.5rem 0 .75rem; flex-wrap:wrap; }
-    .an-revenue-daily-head h3 { font-size:1rem; font-weight:750; margin:0; color:var(--gf-color-content,#101828); }
-    .an-revenue-daily-head p, .an-revenue-daily-note { margin:.25rem 0; }
-    .an-revenue-daily-table { overflow-x:auto; }
-    .an-revenue-daily-table td, .an-revenue-daily-table th { white-space:nowrap; font-variant-numeric:tabular-nums; }
-    .an-revenue-daily-table tfoot td { font-weight:750; border-top:1px solid var(--gf-color-line,#e4e7ec); }
-    .an-revenue-cell-note { display:block; }
-    .an-revenue-date-link { border:0; background:transparent; color:var(--gf-color-brand-strong,#4142bb); font-weight:700; padding:.4rem 0; cursor:pointer; }
-    .an-revenue-date-link:focus-visible { outline:2px solid var(--gf-color-brand,#5b5ce2); outline-offset:2px; }
-    @media(max-width:760px) {
-        .an-revenue-views { padding:.65rem; }
-        .an-revenue-daily-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
-        .an-revenue-daily-table td, .an-revenue-daily-table th { padding:.55rem; }
-    }
-    @media(max-width:480px) {
-        .an-revenue-daily-table:has(.an-revenue-date-link) .an-table { min-width:0; width:100%; }
-        .an-revenue-daily-kpi { min-width:0; overflow-wrap:anywhere; }
-        .an-revenue-daily-table:has(.an-revenue-date-link) thead { display:none; }
-        .an-revenue-daily-table:has(.an-revenue-date-link) tbody tr,
-        .an-revenue-daily-table:has(.an-revenue-date-link) tfoot tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:.4rem; border-bottom:1px solid var(--gf-color-line,#e4e7ec); }
-        .an-revenue-daily-table:has(.an-revenue-date-link) td { display:block; border:0; white-space:normal; }
-        .an-revenue-daily-table:has(.an-revenue-date-link) td::before { display:block; content:attr(data-label); color:var(--gf-color-muted,#667085); font-size:.65rem; }
-    }
     @include('marketplace.partials._analytics_layout_styles')
 </style>
 @endpush
@@ -2055,9 +2012,6 @@
     const dateRangeReady = () => Boolean(from() && to());
     const isAbortError = error => error?.name === 'AbortError';
     const cancelPendingAnalytics = () => {
-        revenueDailyState = 'loading';
-        revenueSelectedDate = '';
-        renderRevenueDaily();
         analyticsLoadToken++;
         analyticsAbortController?.abort();
         analyticsAbortController = null;
@@ -2171,7 +2125,6 @@
     @include('marketplace.partials._analytics_stores_script')
     @include('marketplace.partials._analytics_products_script')
     @include('marketplace.partials._analytics_cohort_script')
-    @include('marketplace.partials._analytics_revenue_daily_script')
 
     const salesSnapshot = snapshot => {
         const row = snapshot || {};
@@ -2210,7 +2163,7 @@
             payout,
             cogs,
             grossProfit,
-            profit: n(row?.estimated_profit ?? row?.operating_profit ?? (grossProfit - adCost)),
+            profit: n(row?.operating_profit || (grossProfit - adCost)),
             adCost,
             orders,
             qty: n(row?.qty),
@@ -2340,7 +2293,6 @@
     }
 
     function render() {
-        renderRevenueDaily();
         const current = summary?.current || {};
         renderProfitability(summary?.current, summary?.current ? 'loading' : 'error');
         renderKpis();
@@ -2409,10 +2361,7 @@
             setLoading('Pilih rentang tanggal lengkap terlebih dahulu…');
             return;
         }
-        revenueDailyState = 'loading';
         renderProfitability(null);
-        revenueSelectedDate = '';
-        renderRevenueDaily();
         const loadToken = ++analyticsLoadToken;
         analyticsAbortController?.abort();
         const controller = new AbortController();
@@ -2439,7 +2388,7 @@
         cohortOptionsKey = null;
         productRequestToken++;
         productAbortController?.abort();
-        if (cashModalWasOpen || (revenueTabWasActive && activeAnalyticsSubtabs.revenue === 'transactions') || feesTabWasActive) {
+        if (cashModalWasOpen || revenueTabWasActive || feesTabWasActive) {
             loadCashOrders();
             loadCashTabSummaries(cashSettlementTabs);
         }
@@ -2481,7 +2430,6 @@
             const [storeRows, summaryResult, storeSummaryResult] = await detailsPromise;
             if (loadToken !== analyticsLoadToken) return;
             if (!summaryResult.ok && !storeSummaryResult.ok) throw summaryResult.error;
-            revenueDailyState = summaryResult.ok ? 'ready' : 'error';
             const summaryPayload = summaryResult.ok ? summaryResult.payload : { stores: [] };
             const fallbackStores = storeSummaryResult.ok ? (storeSummaryResult.payload?.stores || []) : [];
             if (!Array.isArray(summaryPayload.stores) || summaryPayload.stores.length === 0) summaryPayload.stores = fallbackStores;
@@ -2497,8 +2445,6 @@
             console.error('Analytics summary load failed', e);
             summary = null;
             renderProfitability(null, 'error');
-            revenueDailyState = 'error';
-            renderRevenueDaily();
             $('storeBody').innerHTML = `<tr><td colspan="15">${stateMarkup('error', 'Tidak dapat memuat ringkasan analytics')}</td></tr>`;
             $('overviewStoreLedgerBody').innerHTML = `<tr><td colspan="10">${stateMarkup('error', 'Tidak dapat memuat performa toko')}</td></tr>`;
             $('bestProductBody').innerHTML = `<tr><td colspan="9">${stateMarkup('error', 'Tidak dapat memuat data analytics')}</td></tr>`;
@@ -2512,12 +2458,7 @@
     const analyticsSubtabDefinitions = {
         overview: { label: 'Detail Ikhtisar', items: [{ key: 'summary', label: 'Ringkasan', icon: 'bi-grid-1x2', target: 'anPulseGrid' }] },
         sales: { label: 'Detail Penjualan', items: [{ key: 'trend', label: 'Tren penjualan', icon: 'bi-graph-up-arrow', target: 'anSalesTrendChart' }, { key: 'daily', label: 'Rincian harian', icon: 'bi-table', target: 'anSalesDailyBody' }] },
-        revenue: { label: 'Omzet, Pencairan & Fee', items: [
-            { key: 'daily', label: 'Ringkasan harian', icon: 'bi-calendar3' },
-            { key: 'profit', label: 'Breakdown profit', icon: 'bi-bar-chart' },
-            { key: 'returns', label: 'Return & Refund', icon: 'bi-arrow-counterclockwise' },
-            { key: 'transactions', label: 'Detail transaksi', icon: 'bi-receipt' },
-        ] },
+        revenue: { label: 'Detail Omzet, Pencairan & Fee', items: [{ key: 'snapshot', label: 'Snapshot', icon: 'bi-grid-1x2', target: 'revenueOrdersSummary' }, { key: 'ledger', label: 'Detail transaksi', icon: 'bi-receipt', target: 'revenueOrdersBody' }] },
         fees: { label: 'Detail Fee Marketplace', items: [{ key: 'ledger', label: 'Order cair', icon: 'bi-receipt', target: 'feeOrdersBody' }] },
         operations: { label: 'Detail Operasional', items: [{ key: 'funnel', label: 'Order funnel', icon: 'bi-filter', target: 'salesFunnel' }, { key: 'trend', label: 'Tren harian', icon: 'bi-graph-up-arrow', target: 'revenueChart' }] },
         stores: { label: 'Detail Toko & Biaya', items: [{ key: 'portfolio', label: 'Portfolio', icon: 'bi-shop-window', target: 'anStorePulse' }, { key: 'ledger', label: 'Store ledger', icon: 'bi-table', target: 'storeBody' }, { key: 'products', label: 'Produk', icon: 'bi-box-seam', target: 'anProductSnapshotList' }] },
@@ -2538,26 +2479,6 @@
         });
         const selectedLabel = definition.items.find(item => item.key === selected)?.label || '';
         $('analyticsTabPanel')?.setAttribute('aria-label', `${definition.label} · ${selectedLabel}`);
-        if (activeTab === 'revenue') {
-            document.querySelectorAll('[data-revenue-pane]').forEach(pane => { pane.hidden = pane.dataset.revenuePane !== selected; });
-            const revenueViews = document.querySelector('.an-revenue-views');
-            if (revenueViews) revenueViews.hidden = selected === 'transactions';
-            if (selected === 'transactions') {
-                const needsReload = cashFocus !== 'combined' || !cashPayload;
-                if (cashFocus !== 'combined') {
-                    cashFocus = 'combined';
-                    setCashSettlementTab('all');
-                    cashPayload = null;
-                }
-                if (needsReload && !cashLoading) {
-                    cashPage = 1;
-                    loadCashOrders();
-                    loadCashTabSummaries(cashSettlementTabs);
-                }
-            }
-            if (scroll) document.querySelector(`[data-revenue-pane="${selected}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            return;
-        }
         if (!scroll) return;
         const item = definition.items.find(candidate => candidate.key === selected);
         const target = item?.target ? $(item.target) : null;
@@ -2607,6 +2528,12 @@
         activateTab(button.dataset.anTab);
         if (button.dataset.anTab === 'products' || button.dataset.anTab === 'stores') loadProducts();
         if (button.dataset.anTab === 'cohort') loadCohort();
+        if (button.dataset.anTab === 'revenue') {
+            const needsReload = cashFocus !== 'combined' || !cashPayload;
+            cashFocus = 'combined';
+            if (needsReload && !cashLoading) { cashPage = 1; cashPayload = null; loadCashOrders(); }
+            loadCashTabSummaries(cashSettlementTabs);
+        }
         if (button.dataset.anTab === 'fees') {
             const needsReload = cashFocus !== 'fees' || cashSettlement !== 'settled' || !cashPayload;
             cashFocus = 'fees';

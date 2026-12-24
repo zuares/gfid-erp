@@ -37,7 +37,7 @@
 
     <div id="{{ $pickerId }}-popover" class="gf-period-popover" data-gf-period-popover hidden>
         <div class="gf-period-layout">
-            <div class="gf-period-menu" role="menu" aria-label="Pilihan periode">
+            <div class="gf-period-menu" role="group" aria-label="Pilihan periode">
                 <button type="button" class="gf-period-option {{ $activePreset === 'today' ? 'is-selected' : '' }}" data-gf-period-preset="today" data-gf-period-label="Real-time">Real-time</button>
                 <button type="button" class="gf-period-option {{ $activePreset === 'yesterday' ? 'is-selected' : '' }}" data-gf-period-preset="yesterday" data-gf-period-label="Kemarin">Kemarin</button>
                 <button type="button" class="gf-period-option {{ $activePreset === 'last-7-days' ? 'is-selected' : '' }}" data-gf-period-preset="last-7-days" data-gf-period-label="7 hari sebelumnya">7 hari sebelumnya</button>
@@ -94,8 +94,8 @@
                 --gf-period-card: var(--card, #fff);
                 --gf-period-soft: var(--card-soft, #f9fafb);
                 --gf-period-ink: var(--text, #111827);
-                --gf-period-accent: var(--accent, #2563eb);
-                --gf-period-accent-soft: var(--accent-soft, #dbeafe);
+                --gf-period-accent: var(--gf-color-brand, var(--accent, #5b5ce2));
+                --gf-period-accent-soft: color-mix(in srgb, var(--gf-period-accent) 12%, var(--gf-period-card));
                 position: relative;
                 width: min(100%, 340px);
                 z-index: 20;
@@ -117,7 +117,7 @@
             .gf-period-trigger-icon { margin-left: auto; color: #64748b; font-size: .85rem; flex: 0 0 auto; }
             .gf-period-popover {
                 position: absolute; left: 0; top: calc(100% + .45rem); width: min(100vw - 2rem, 480px);
-                overflow: hidden; border: 1px solid rgba(148,163,184,.20); border-radius: 16px;
+                overflow: auto; border: 1px solid rgba(148,163,184,.25); border-radius: 16px;
                 background: var(--gf-period-card); box-shadow: 0 18px 45px rgba(15,23,42,.18), 0 1px 0 rgba(15,23,42,.04); z-index: 3000;
             }
             .gf-period-popover[hidden], .gf-period-panel[hidden] { display: none; }
@@ -168,6 +168,12 @@
             .gf-period-grid button { min-height: 36px; border: 1px solid rgba(148,163,184,.19); border-radius: 7px; background: var(--gf-period-card); color: var(--gf-period-ink); font-size: .68rem; font-weight: 650; cursor: pointer; transition: all .14s ease; }
             .gf-period-grid button:hover, .gf-period-grid button.is-selected { border-color: color-mix(in srgb, var(--gf-period-accent) 42%, transparent); background: color-mix(in srgb, var(--gf-period-accent-soft) 72%, transparent); color: var(--gf-period-accent); transform: translateY(-1px); }
             .gf-period-grid button:disabled { cursor: not-allowed; color: #cbd5e1; background: rgba(148,163,184,.07); }
+            .gf-period-picker :focus-visible { outline: 2px solid var(--gf-period-accent); outline-offset: 2px; }
+            .gf-period-picker .gf-period-trigger { min-height: 44px; }
+            .gf-period-option, .gf-period-grid button { min-height: 40px; }
+            .gf-period-option:hover, .gf-period-grid button:hover, .gf-period-trigger:hover { transform: none; }
+            .gf-period-calendar-wrap .flatpickr-days,
+            .gf-period-calendar-wrap .dayContainer { width: 100% !important; min-width: 0; max-width: 100%; }
             body[data-theme="dark"] .gf-period-panel { background: rgba(15,23,42,.38); }
             body[data-theme="dark"] .gf-period-option:hover,
             body[data-theme="dark"] .gf-period-option.is-selected,
@@ -175,10 +181,13 @@
             body[data-theme="dark"] .gf-period-grid button.is-selected { color: var(--gf-period-accent); background: color-mix(in srgb, var(--gf-period-accent) 18%, transparent); }
             @media (max-width: 640px) {
                 .gf-period-picker { width: 100%; }
-                .gf-period-popover { width: min(100vw - 1.5rem, 480px); left: 50%; transform: translateX(-50%); }
+                .gf-period-popover { width: min(calc(100vw - 24px), 480px); }
                 .gf-period-layout { grid-template-columns: 1fr; }
                 .gf-period-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .2rem; border-right: 0; border-bottom: 1px solid rgba(148,163,184,.17); }
                 .gf-period-divider { grid-column: 1 / -1; }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .gf-period-picker * { transition: none !important; }
             }
         </style>
     @endpush
@@ -221,6 +230,19 @@
                 return parts.length === 3 ? new Date(parts[0], parts[1] - 1, parts[2]) : null;
             };
             const displayRange = (from, to) => from && to ? (from === to ? from : from + ' – ' + to) : 'Pilih rentang tanggal';
+            const positionPopover = () => {
+                if (popover.hidden) return;
+                const anchor = root.getBoundingClientRect();
+                const width = popover.getBoundingClientRect().width;
+                const gap = 8;
+                popover.style.left = Math.max(12 - anchor.left, Math.min(0, window.innerWidth - 12 - anchor.left - width)) + 'px';
+                const below = window.innerHeight - anchor.bottom - gap;
+                const above = anchor.top - gap;
+                const openAbove = below < 260 && above > below;
+                popover.style.top = openAbove ? 'auto' : 'calc(100% + .45rem)';
+                popover.style.bottom = openAbove ? 'calc(100% + .45rem)' : 'auto';
+                popover.style.maxHeight = Math.max(120, (openAbove ? above : below) - 12) + 'px';
+            };
             const closePopover = () => {
                 popover.hidden = true;
                 trigger.setAttribute('aria-expanded', 'false');
@@ -228,16 +250,25 @@
             };
             const setView = view => {
                 panels.forEach(panel => { panel.hidden = panel.dataset.gfPeriodPanel !== view; });
-                root.querySelectorAll('[data-gf-period-view]').forEach(option => option.classList.toggle('is-selected', option.dataset.gfPeriodView === view));
+                root.querySelectorAll('[data-gf-period-view]').forEach(option => {
+                    const active = option.dataset.gfPeriodView === view;
+                    option.classList.toggle('is-selected', active);
+                    option.setAttribute('aria-pressed', String(active));
+                });
                 if (view !== 'default') rangePicker?._flatpickr?.close();
                 if (detailHelp && view === 'default') detailHelp.textContent = 'Pilih preset di sebelah kiri atau tentukan rentang tanggal.';
+                requestAnimationFrame(positionPopover);
             };
             const syncSummary = (label, from, to) => {
                 const summary = displayRange(from, to);
                 if (triggerLabel) triggerLabel.textContent = label;
                 if (triggerSummary) triggerSummary.textContent = summary;
                 if (detailLabel) detailLabel.textContent = summary;
-                root.querySelectorAll('[data-gf-period-preset]').forEach(option => option.classList.toggle('is-selected', option.dataset.gfPeriodLabel === label));
+                root.querySelectorAll('[data-gf-period-preset]').forEach(option => {
+                    const active = option.dataset.gfPeriodLabel === label;
+                    option.classList.toggle('is-selected', active);
+                    option.setAttribute('aria-pressed', String(active));
+                });
             };
             const submitPeriod = (from, to, label, view = 'default') => {
                 fromInput.value = from;
@@ -311,11 +342,9 @@
             });
 
             root.querySelectorAll('[data-gf-period-preset]').forEach(option => {
-                option.addEventListener('mouseenter', () => setView('default'));
                 option.addEventListener('click', () => { const range = rangeForPreset(option.dataset.gfPeriodPreset); submitPeriod(range[0], range[1], option.dataset.gfPeriodLabel); });
             });
             root.querySelectorAll('[data-gf-period-view]').forEach(option => {
-                option.addEventListener('mouseenter', () => setView(option.dataset.gfPeriodView));
                 option.addEventListener('click', () => setView(option.dataset.gfPeriodView));
             });
             const renderMonths = year => {
@@ -325,7 +354,11 @@
                 monthNames.forEach((name, month) => {
                     const button = document.createElement('button');
                     button.type = 'button'; button.textContent = name;
-                    button.className = fromInput.value === dateToYmd(new Date(year, month, 1)) ? 'is-selected' : '';
+                    const from = dateToYmd(new Date(year, month, 1));
+                    const to = dateToYmd(new Date(year, month + 1, 0));
+                    const selected = fromInput.value === from && toInput.value === to;
+                    button.className = selected ? 'is-selected' : '';
+                    button.setAttribute('aria-pressed', String(selected));
                     button.addEventListener('click', () => submitPeriod(dateToYmd(new Date(year, month, 1)), dateToYmd(new Date(year, month + 1, 0)), 'Per Bulan', 'month'));
                     monthGrid.appendChild(button);
                 });
@@ -338,7 +371,9 @@
                 for (let year = start; year <= start + 9; year += 1) {
                     const button = document.createElement('button');
                     button.type = 'button'; button.textContent = String(year); button.disabled = year > currentYear;
-                    button.className = fromInput.value === dateToYmd(new Date(year, 0, 1)) ? 'is-selected' : '';
+                    const selected = fromInput.value === dateToYmd(new Date(year, 0, 1)) && toInput.value === dateToYmd(new Date(year, 11, 31));
+                    button.className = selected ? 'is-selected' : '';
+                    button.setAttribute('aria-pressed', String(selected));
                     if (!button.disabled) button.addEventListener('click', () => submitPeriod(dateToYmd(new Date(year, 0, 1)), dateToYmd(new Date(year, 11, 31)), 'Berdasarkan Tahun', 'year'));
                     yearGrid.appendChild(button);
                 }
@@ -355,13 +390,25 @@
                 popover.hidden = !willOpen;
                 trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
                 if (!willOpen) rangePicker._flatpickr?.close();
-                else setView('default');
+                else { setView('default'); positionPopover(); }
             });
             rangeAction?.addEventListener('click', () => rangePicker._flatpickr?.open());
             document.addEventListener('click', event => {
                 if (!root.contains(event.target) && !event.target.closest('.flatpickr-calendar')) closePopover();
             });
-            document.addEventListener('keydown', event => { if (event.key === 'Escape') closePopover(); });
+            window.addEventListener('resize', positionPopover);
+            document.addEventListener('keydown', event => {
+                if (event.key !== 'Escape' || popover.hidden) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (rangePicker?._flatpickr?.isOpen) {
+                    rangePicker._flatpickr.close();
+                    rangeAction?.focus();
+                } else {
+                    closePopover();
+                    trigger.focus();
+                }
+            }, true);
         });
     </script>
 @endpush

@@ -69,7 +69,7 @@
         const actualFeeRate = settledOrderRevenue > 0 ? actualFee / settledOrderRevenue : 0;
         const gmvRevenue = Number(current.gmv || orderRevenue || 0);
         const actualFeeRateOnGmv = gmvRevenue > 0 ? actualFee / gmvRevenue : 0;
-        const effectiveFeeRate = actualFeeRate > 0 ? actualFeeRate : 0.25;
+        const effectiveFeeRate = actualFeeRate > 0 ? actualFeeRate : 0.21;
         const estimatedFee = Number(current.marketplace_fee_estimate ?? orderRevenue * effectiveFeeRate);
         const netSettledBeforeRefund = Math.max(0, settledOrderRevenue - actualFee);
         const estimatedUnsettledNetBeforeRefund = Math.max(0, unsettledOrderRevenue * (1 - effectiveFeeRate));
@@ -155,7 +155,7 @@
         const previousSettledOrderRevenue = Number(previous.cash_order_revenue || 0);
         const previousUnsettledOrderRevenue = Number(previous.cash_unsettled_order_revenue || 0);
         const previousActualFee = Number(previous.cash_marketplace_fees ?? previous.marketplace_fees_actual ?? 0);
-        const previousFeeRate = previousSettledOrderRevenue > 0 ? previousActualFee / previousSettledOrderRevenue : 0.25;
+        const previousFeeRate = previousSettledOrderRevenue > 0 ? previousActualFee / previousSettledOrderRevenue : 0.21;
         const previousEstimatedFee = Number(previous.marketplace_fee_estimate ?? previousGrossOrderRevenue * previousFeeRate);
         const previousNetSettledBeforeRefund = Math.max(0, previousSettledOrderRevenue - previousActualFee);
         const previousEstimatedUnsettledNetBeforeRefund = Math.max(0, previousUnsettledOrderRevenue * (1 - previousFeeRate));
@@ -247,7 +247,7 @@
         return (rows || []).map(row => ({
             date: row.date,
             rev: n(row.gmv || row.gross_sales),
-            prof: row.profit_ledger?.ads_data_quality?.has_data ? n(row.estimated_profit ?? row.operating_profit) : null,
+            prof: n(row.operating_profit),
         }));
     }
     function loadChartLibrary() {
@@ -560,7 +560,7 @@
         const aovNet = Number(current.order_total || 0) > 0 ? netOrderRevenue / Number(current.order_total) : 0;
         const actualFeeRate = Number(current.cash_order_revenue || 0) > 0
             ? Number(current.cash_marketplace_fees || 0) / Number(current.cash_order_revenue)
-            : 0.25;
+            : 0.21;
         const estimatedProfitFallback = netOrderRevenue - (grossOrderRevenue * actualFeeRate) - totalHpp - Number(current.ad_cost || 0);
         const totalOrder = Number(current.order_total || 0);
         const totalProducts = Number(current.product_qty ?? current.qty ?? 0);
@@ -582,7 +582,7 @@
         const previousAdCost = Number(previous.ad_cost || 0);
         const previousFeeRate = Number(previous.cash_order_revenue || 0) > 0
             ? Number(previous.cash_marketplace_fees || 0) / Number(previous.cash_order_revenue)
-            : 0.25;
+            : 0.21;
         const previousEstimatedProfitFallback = previousNetOrderRevenue - (previousGrossOrderRevenue * previousFeeRate) - previousHpp - Number(previous.ad_cost || 0);
         const previousAovNet = Number(previous.order_total || 0) > 0 ? previousNetOrderRevenue / Number(previous.order_total) : 0;
         const estimatedProfit = Number(current.estimated_profit ?? estimatedProfitFallback);

@@ -49,9 +49,9 @@ class MarketplaceAnalyticsPerformanceTest extends TestCase
         }
         $this->assertLessThan($kpiQueries, $summaryQueries, 'Summary should reuse the KPI snapshots.');
         $this->assertArrayNotHasKey('_profit_ledger_days', $kpis['current']);
-        $this->assertEquals($kpis['current']['profit_ledger'], $summary['current']['profit_ledger']);
+        $this->assertEquals($kpis['current']['net_order_revenue'], $summary['current']['net_order_revenue']);
         $differentRange = $service->kpis(array_merge($filters, ['date_from' => '2026-11-01', 'date_to' => '2026-11-02']));
-        $this->assertEquals(0, $differentRange['current']['profit_ledger']['net_sales']);
+        $this->assertEquals(0, $differentRange['current']['net_order_revenue']);
     }
 
     public function test_snapshot_expires_and_order_date_fallback_preserves_precedence(): void
@@ -73,13 +73,13 @@ class MarketplaceAnalyticsPerformanceTest extends TestCase
         }
         $filters = ['store_id' => $store->id, 'date_from' => '2026-12-20', 'date_to' => '2026-12-20'];
         $first = app(MarketplaceAnalyticsSummaryService::class)->kpis($filters);
-        $this->assertEquals(100000, $first['current']['profit_ledger']['net_sales']);
+        $this->assertEquals(100000, $first['current']['net_order_revenue']);
         $orders[0]->update(['order_status' => 'CANCELLED']);
         $cached = app(MarketplaceAnalyticsSummaryService::class)->kpis($filters);
-        $this->assertEquals(100000, $cached['current']['profit_ledger']['net_sales']);
+        $this->assertEquals(100000, $cached['current']['net_order_revenue']);
         $this->travel(21)->seconds();
         $fresh = app(MarketplaceAnalyticsSummaryService::class)->kpis($filters);
-        $this->assertEquals(0, $fresh['current']['profit_ledger']['net_sales']);
+        $this->assertEquals(0, $fresh['current']['net_order_revenue']);
         $this->travelBack();
     }
 

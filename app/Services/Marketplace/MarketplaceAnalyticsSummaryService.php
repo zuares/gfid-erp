@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class MarketplaceAnalyticsSummaryService
 {
-    private const ESTIMATED_MARKETPLACE_FEE_RATE = 0.25;
+    private const ESTIMATED_MARKETPLACE_FEE_RATE = 0.21;
 
     private const ADS_VAT_RATE = 0.11;
 
@@ -101,17 +101,14 @@ class MarketplaceAnalyticsSummaryService
         $current = $this->kpiSnapshot($filters);
         $previousSnapshot = $this->kpiSnapshot($previousFilters);
         $quality = $this->qualitySummary($filters);
-        $currentLedger = ['days' => $current['_profit_ledger_days']];
-        $previousLedger = ['days' => $previousSnapshot['_profit_ledger_days']];
-        unset($current['_profit_ledger_days'], $previousSnapshot['_profit_ledger_days']);
 
         return [
             'filters' => $filters,
             'current' => $current,
             'previous' => $previousSnapshot,
             'changes' => $this->changes($current, $previousSnapshot),
-            'daily' => $this->applyDailyProfitLedger($this->mergeDaily($this->financialDaily($filters), $this->operationalDaily($filters), $this->adsDaily($filters)), $currentLedger),
-            'previous_daily' => $this->applyDailyProfitLedger($this->mergeDaily($this->financialDaily($previousFilters), $this->operationalDaily($previousFilters), $this->adsDaily($previousFilters)), $previousLedger),
+            'daily' => $this->mergeDaily($this->financialDaily($filters), $this->operationalDaily($filters), $this->adsDaily($filters)),
+            'previous_daily' => $this->mergeDaily($this->financialDaily($previousFilters), $this->operationalDaily($previousFilters), $this->adsDaily($previousFilters)),
             'stores' => $this->storeSummary($filters),
             'quality' => $quality,
         ];
@@ -128,7 +125,6 @@ class MarketplaceAnalyticsSummaryService
         $previousFilters = array_merge($filters, $previous);
         $current = $this->kpiSnapshot($filters);
         $previousSnapshot = $this->kpiSnapshot($previousFilters);
-        unset($current['_profit_ledger_days'], $previousSnapshot['_profit_ledger_days']);
 
         return [
             'filters' => $filters,
@@ -143,7 +139,13 @@ class MarketplaceAnalyticsSummaryService
     public function reportSnapshot(array $filters): array
     {
         $snapshot = $this->kpiSnapshot($this->normalizeFilters($filters));
-        unset($snapshot['_profit_ledger_days']);
+        $ledger = $snapshot['profit_ledger'];
+
+        // Annual reporting retains its ledger basis independently of Revenue.
+        $snapshot['gross_profit'] = $ledger['profit_before_ads'];
+        $snapshot['net_profit_after_ads'] = $ledger['profit_after_ads'];
+        $snapshot['margin_before_ads'] = $ledger['margin_before_ads'];
+        $snapshot['margin_after_ads'] = $ledger['margin_after_ads'];
 
         return $snapshot;
     }
@@ -235,7 +237,7 @@ class MarketplaceAnalyticsSummaryService
      */
     private function kpiSnapshot(array $filters): array
     {
-        $key = 'marketplace:analytics:snapshot:v8:'.$this->aggregateScopeKey($filters);
+        $key = 'marketplace:analytics:snapshot:v9:'.$this->aggregateScopeKey($filters);
 
         return Cache::remember($key, now()->addSeconds(20), fn (): array => $this->computeKpiSnapshot($filters));
     }
@@ -287,18 +289,14 @@ class MarketplaceAnalyticsSummaryService
             'product_qty_return_refund' => $productQty['return_refund'],
         ], $operational), $ads));
 
-        $ledger = $this->profitLedger($filters, $cash);
-        $adsQuality = $this->adsQuality($filters);
-        $ledger['total']['ads_data_quality'] = $adsQuality['total'];
-        $ledger['total']['is_incomplete'] = $ledger['total']['is_incomplete'] || ! $adsQuality['total']['is_complete'];
-        foreach ($ledger['days'] as $date => &$day) {
-            $day['ads_data_quality'] = $adsQuality['days'][$date] ?? null;
-            $day['is_incomplete'] = $day['is_incomplete'] || ! ($day['ads_data_quality']['is_complete'] ?? false);
-        }
-        unset($day);
-        $snapshot['ads_data_quality'] = $adsQuality['total'];
-        $snapshot = $this->applyProfitLedger($snapshot, $ledger);
-        $snapshot['_profit_ledger_days'] = $ledger['days'];
+        // The monthly profitability overview still uses the order-date ledger.
+        // Keep it separate from the Revenue snapshot's original calculations.
+        $quality = $this->adsQuality($filters)['total'];
+        $ledger = $this->profitLedger($filters, $cash)['total'];
+        $ledger['ads_data_quality'] = $quality;
+        $ledger['is_incomplete'] = $ledger['is_incomplete'] || ! $quality['is_complete'];
+        $snapshot['profit_ledger'] = $ledger;
+        $snapshot['ads_data_quality'] = $quality;
 
         return $snapshot;
     }
@@ -542,7 +540,7 @@ class MarketplaceAnalyticsSummaryService
             $cogs = round((float) ($internalItemCogsByOrder[(int) $row->id] ?? 0), 2);
             $grossProfit = round($cashPayout - $cogs, 2);
             $targetNetMargin = self::TARGET_NET_MARGIN_RATE * 100;
-            $targetNetMarginAmount = $grossSales > 0 ? $grossSales * self::TARGET_NET_MARGIN_RATE : 0.0;
+            $targetNetMarginAmount = $cashPayout > 0 ? $cashPayout * self::TARGET_NET_MARGIN_RATE : 0.0;
             $breakEvenAdBudget = round(max(0, $grossProfit), 2);
             $targetAdBudget = round(max(0, $grossProfit - $targetNetMarginAmount), 2);
             $statusGroup = $this->cashOrderStatusGroup($row);
@@ -593,13 +591,13 @@ class MarketplaceAnalyticsSummaryService
                 'cash_payout' => $cashPayout,
                 'cogs' => $cogs,
                 'gross_profit' => $grossProfit,
-                'margin_before_ads' => $grossSales > 0 ? round(($grossProfit / $grossSales) * 100, 2) : null,
+                'margin_before_ads' => $cashPayout > 0 ? round(($grossProfit / $cashPayout) * 100, 2) : null,
                 'target_net_margin' => $targetNetMargin,
                 'bep_ad_budget' => $breakEvenAdBudget,
-                'bep_acos' => $grossSales > 0 ? round(($breakEvenAdBudget / $grossSales) * 100, 2) : null,
-                'bep_roas' => $breakEvenAdBudget > 0 ? round($grossSales / $breakEvenAdBudget, 2) : null,
+                'bep_acos' => $cashPayout > 0 ? round(($breakEvenAdBudget / $cashPayout) * 100, 2) : null,
+                'bep_roas' => $breakEvenAdBudget > 0 ? round($cashPayout / $breakEvenAdBudget, 2) : null,
                 'target_ad_budget' => $targetAdBudget,
-                'target_roas' => $targetAdBudget > 0 ? round($grossSales / $targetAdBudget, 2) : null,
+                'target_roas' => $targetAdBudget > 0 ? round($cashPayout / $targetAdBudget, 2) : null,
                 'marketplace_fee' => round($marketplaceFees, 2),
                 'affiliate_fee' => round($affiliateFees, 2),
                 'commission_fee' => round((float) ($row->commission_fee ?? 0), 2),
@@ -1064,14 +1062,13 @@ class MarketplaceAnalyticsSummaryService
 
     private function cashOrderGrossSales($row): float
     {
-        $grossSales = $this->cashOrderGrossSalesBeforeSellerDiscount($row, $alreadyDiscounted);
+        $grossSales = $this->cashOrderGrossSalesBeforeSellerDiscount($row);
 
-        return round(max(0, $grossSales - ($alreadyDiscounted ? 0 : $this->cashOrderSellerDiscount($row))), 2);
+        return round(max(0, $grossSales - $this->cashOrderSellerDiscount($row)), 2);
     }
 
-    private function cashOrderGrossSalesBeforeSellerDiscount($row, ?bool &$alreadyDiscounted = null): float
+    private function cashOrderGrossSalesBeforeSellerDiscount($row): float
     {
-        $alreadyDiscounted = false;
         $decode = function ($value): array {
             if (is_array($value)) {
                 return $value;
@@ -1095,8 +1092,6 @@ class MarketplaceAnalyticsSummaryService
                 $value = (float) ($source[$key] ?? 0);
                 if ($value > 0) {
                     $grossSales = $value;
-                    // This provider field already includes the seller discount.
-                    $alreadyDiscounted = $key === 'order_discounted_price';
                     break 2;
                 }
             }
@@ -1315,6 +1310,10 @@ class MarketplaceAnalyticsSummaryService
             'return_refund' => $this->returnRefundBase($filters),
             default => $this->cashBase($filters),
         };
+        $netBase = clone $base;
+        if (in_array($settlement, ['all', 'cancelled'], true)) {
+            $netBase->whereRaw($this->isRevenueStatus());
+        }
         $selectFields = [
             'mo.total_amount',
             'mo.total_paid_customer',
@@ -1324,21 +1323,16 @@ class MarketplaceAnalyticsSummaryService
             'ms.seller_voucher',
             'ms.raw_json as settlement_raw_json',
         ];
-        $base->select($selectFields);
-        $needsRevenueCheck = in_array($settlement, ['all', 'cancelled'], true);
-        if ($needsRevenueCheck) {
-            $base->selectRaw('CASE WHEN '.$this->isRevenueStatus().' THEN 1 ELSE 0 END AS revenue_eligible');
-        }
-
-        $grossSales = 0.0;
-        $netSales = 0.0;
-        foreach ($base->orderBy('mo.id')->lazy(250) as $row) {
-            $gross = $this->cashOrderGrossSalesBeforeSellerDiscount($row, $alreadyDiscounted);
-            $grossSales += $gross;
-            if (! $needsRevenueCheck || $row->revenue_eligible) {
-                $netSales += round(max(0, $gross - ($alreadyDiscounted ? 0 : $this->cashOrderSellerDiscount($row))), 2);
-            }
-        }
+        $grossSales = $base
+            ->select($selectFields)
+            ->orderBy('mo.id')
+            ->lazy(250)
+            ->sum(fn ($row) => $this->cashOrderGrossSalesBeforeSellerDiscount($row));
+        $netSales = $netBase
+            ->select($selectFields)
+            ->orderBy('mo.id')
+            ->lazy(250)
+            ->sum(fn ($row) => $this->cashOrderGrossSales($row));
 
         return [
             'gross_sales' => round((float) $grossSales, 2),
@@ -3733,78 +3727,6 @@ class MarketplaceAnalyticsSummaryService
         return $ledger;
     }
 
-    private function applyProfitLedger(array $snapshot, array $ledger): array
-    {
-        $total = $ledger['total'];
-        $audit = array_merge($snapshot['net_profit_after_ads_audit'] ?? [], [
-            'basis' => 'order_date_profit_ledger',
-            'settled_payout' => $total['cash_payout'],
-            'estimated_unsettled_payout' => $total['estimated_unsettled_payout'],
-            'estimated_payout' => $total['estimated_payout'],
-            'hpp_total' => $total['cogs'],
-            'hpp_settled' => $total['cogs_settled'],
-            'hpp_unsettled' => $total['cogs_unsettled'],
-            'net_sales' => $total['net_sales'],
-            'ad_cost' => $total['ad_cost'],
-            'calculated_net_profit' => $total['profit_after_ads'],
-            'reported_net_profit' => $total['profit_after_ads'],
-            'difference' => 0,
-            'status' => $total['is_incomplete'] ? 'review' : 'matched',
-            'margin_base' => $total['net_sales'],
-            'calculated_margin' => $total['margin_after_ads'],
-        ]);
-
-        return array_merge($snapshot, [
-            'net_profit_after_ads_audit' => $audit,
-            'profit_ledger' => $total,
-            'cash_payout' => $total['cash_payout'],
-            'cash_order_revenue' => $total['cash_net_sales'],
-            'cash_unsettled_order_revenue' => $total['unsettled_net_sales'],
-            'estimated_unsettled_payout' => $total['estimated_unsettled_payout'],
-            'hpp' => $total['cogs'],
-            'hpp_total' => $total['cogs'],
-            'hpp_settled' => $total['cogs_settled'],
-            'hpp_unsettled' => $total['cogs_unsettled'],
-            'gross_profit' => $total['profit_before_ads'],
-            'operating_profit' => $total['settled_operating_profit'],
-            'operating_profit_basis' => 'settled_payout_less_settled_cogs_and_period_ads',
-            'profit_margin' => $total['margin_after_ads'] ?? 0,
-            'margin_pct' => $total['margin_after_ads'] ?? 0,
-            'estimated_payout' => $total['estimated_payout'],
-            'total_deductions_estimate' => round($total['net_sales'] - $total['estimated_payout'], 2),
-            'estimated_unsettled_deductions' => round($total['unsettled_net_sales'] - $total['estimated_unsettled_payout'], 2),
-            'estimated_gross_profit' => $total['profit_before_ads'],
-            'estimated_profit' => $total['profit_after_ads'],
-            'estimated_net_profit' => $total['profit_after_ads'],
-            'net_profit_after_ads' => $total['profit_after_ads'],
-            'net_order_revenue' => $total['net_sales'],
-            'estimated_profit_margin' => $total['margin_after_ads'],
-            'margin_after_ads' => $total['margin_after_ads'],
-            'margin_before_ads' => $total['margin_before_ads'],
-        ]);
-    }
-
-    private function applyDailyProfitLedger(array $rows, array $ledger): array
-    {
-        $byDate = collect($rows)->keyBy('date');
-        foreach ($ledger['days'] as $date => $day) {
-            $byDate[$date] = array_merge($byDate[$date] ?? ['date' => $date], [
-                'profit_ledger' => $day,
-                'net_sales' => $day['net_sales'],
-                'payout' => $day['estimated_payout'],
-                'hpp' => $day['cogs'],
-                'ad_cost' => $day['ad_cost'],
-                'gross_profit' => $day['profit_before_ads'],
-                'operating_profit' => $day['settled_operating_profit'],
-                'estimated_profit' => $day['profit_after_ads'],
-                'margin_before_ads' => $day['margin_before_ads'],
-                'margin_after_ads' => $day['margin_after_ads'],
-                'margin_pct' => $day['margin_after_ads'],
-            ]);
-        }
-        return $byDate->sortKeys()->values()->all();
-    }
-
     private function withEstimatedFee(array $aggregate): array
     {
         $hasCashScope = array_key_exists('cash_order_revenue', $aggregate)
@@ -3834,10 +3756,7 @@ class MarketplaceAnalyticsSummaryService
             ? (float) $aggregate['estimated_unsettled_payout']
             : max(0, $unsettledGross * (1 - $feeRate));
         $estimatedPayout = $cashPayout + $estimatedUnsettledPayout;
-        // The difference between sales and payout also contains affiliate,
-        // shipping and other adjustments. Estimate marketplace fees separately.
-        $estimatedUnsettledMarketplaceFee = $unsettledGross * $feeRate;
-        $estimatedFee = max(0, $actualMarketplaceFee + $estimatedUnsettledMarketplaceFee);
+        $estimatedFee = max(0, $actualMarketplaceFee + ($unsettledGross - $estimatedUnsettledPayout));
         // cash/order revenue already comes from isRevenueStatus(), which
         // excludes cancelled and return/refund orders. Keep those exceptions
         // as separate audit metrics; do not subtract them a second time here.
@@ -3859,8 +3778,6 @@ class MarketplaceAnalyticsSummaryService
             'gross_order_revenue' => round($grossOrderRevenue, 2),
             'net_order_revenue' => round($netOrderRevenue, 2),
             'marketplace_fee_estimate_rate' => round($feeRate * 100, 2),
-            'estimated_unsettled_marketplace_fee' => round($estimatedUnsettledMarketplaceFee, 2),
-            'estimated_unsettled_deductions' => round($unsettledGross - $estimatedUnsettledPayout, 2),
             'marketplace_fee_rate_on_gmv' => $gmv > 0
                 ? round(($actualMarketplaceFee / $gmv) * 100, 2)
                 : 0.0,
@@ -3920,7 +3837,7 @@ class MarketplaceAnalyticsSummaryService
      * Resolve pending payout from Shopee income detail when available. Rows
      * without an estimate use their own store's observed net deduction rate
      * (including affiliate and other deductions). With no settled revenue,
-     * the 25% fallback remains an explicit estimate.
+     * the 21% fallback remains an explicit estimate.
      */
     private function estimatedUnsettledPayout(array $filters, array $settledCash): array
     {
