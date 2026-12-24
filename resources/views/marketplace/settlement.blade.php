@@ -515,7 +515,7 @@
 
         .settlement-kpi-grid{
             display:grid;
-            grid-template-columns:repeat(5,minmax(0,1fr));
+            grid-template-columns:repeat(6,minmax(0,1fr));
             gap:.65rem;
             margin-bottom:1rem;
         }
@@ -553,11 +553,12 @@
         .settlement-table-scroll{ max-height:65vh; overflow-x:auto; overflow-y:auto; }
         .settlement-ledger-table{ min-width:0; width:100%; table-layout:fixed; }
         .settlement-ledger-table thead th{ padding:.65rem .8rem; background:var(--card,#fff); }
-        .settlement-ledger-table thead th:nth-child(1){ width:22%; }
-        .settlement-ledger-table thead th:nth-child(2){ width:20%; }
-        .settlement-ledger-table thead th:nth-child(3){ width:15%; }
-        .settlement-ledger-table thead th:nth-child(4){ width:24%; }
-        .settlement-ledger-table thead th:nth-child(5){ width:19%; }
+        .settlement-ledger-table thead th:nth-child(1){ width:18%; }
+        .settlement-ledger-table thead th:nth-child(2){ width:17%; }
+        .settlement-ledger-table thead th:nth-child(3){ width:13%; }
+        .settlement-ledger-table thead th:nth-child(4){ width:13%; }
+        .settlement-ledger-table thead th:nth-child(5){ width:21%; }
+        .settlement-ledger-table thead th:nth-child(6){ width:18%; }
         .settlement-ledger-table tbody tr{ transition:background .15s ease; }
         .settlement-ledger-table tbody tr:hover{ background:rgba(91,92,226,.035); }
         .settlement-ledger-table tbody td{ padding:.72rem .8rem; border-top-color:var(--shp-border); overflow-wrap:anywhere; }
@@ -781,6 +782,10 @@
             <div class="oc-kpi-card">
                 <div class="oc-kpi-label" title="Total Biaya Iklan">Biaya Iklan</div>
                 <div class="oc-kpi-value" id="kpiAdCost">—</div>
+            </div>
+            <div class="oc-kpi-card">
+                <div class="oc-kpi-label" title="Total COGS / HPP">COGS / HPP</div>
+                <div class="oc-kpi-value" id="kpiCogs">—</div>
             </div>
             <div class="oc-kpi-card">
                 <div class="oc-kpi-label" id="kpiNetPayoutLabel" title="Dana Cair Final">Dana Cair (Final)</div>
@@ -2289,6 +2294,7 @@
         $('kpiBuyerTotal').textContent = fmtRp(meta.kpi_gross);
         $('kpiFeeTotal').textContent = fmtRp(meta.kpi_fees);
         $('kpiAdCost').textContent = fmtRp(meta.kpi_ad_cost || 0);
+        $('kpiCogs').textContent = fmtRp(meta.kpi_cogs || 0);
         $('kpiFeePercent').textContent = Number.isFinite(Number(meta.kpi_fee_pct))
             ? `${Number(meta.kpi_fee_pct).toFixed(1)}% dari gross setelah voucher`
             : '—';
@@ -2388,6 +2394,7 @@
                     <th>Order & Toko</th>
                     <th>Timeline</th>
                     <th class="text-end">Gross / Net</th>
+                    <th class="text-end">COGS / Laba</th>
                     <th>${feeHeading}</th>
                     <th>Potongan & Penyesuaian</th>
                 </tr>
@@ -2463,6 +2470,19 @@
                                 <span class="settlement-money-label">${isPending ? 'Estimasi net' : 'Net settlement'}</span>
                                 <strong class="settlement-money-value ${isPending ? 'pending' : 'net'}">${fmtRp(s.final_income)}</strong>
                                 <span class="settlement-money-source">${isPending ? (isTikTokFinance ? 'Menunggu statement' : estimateSourceLabel) : finalSourceLabel}</span>
+                            </div>
+                        </div>
+                    </td>
+
+                    <td class="text-end">
+                        <div class="settlement-money-stack">
+                            <div class="settlement-money-item">
+                                <span class="settlement-money-label">COGS / HPP</span>
+                                <strong class="settlement-money-value">${fmtRp(s.cogs || 0)}</strong>
+                            </div>
+                            <div class="settlement-money-item">
+                                <span class="settlement-money-label">Laba kotor</span>
+                                <strong class="settlement-money-value ${(Number(s.gross_profit || 0) >= 0) ? 'net' : 'pending'}">${fmtRp(s.gross_profit || 0)}</strong>
                             </div>
                         </div>
                     </td>

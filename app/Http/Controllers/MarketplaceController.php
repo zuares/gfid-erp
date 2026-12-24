@@ -4187,6 +4187,8 @@ class MarketplaceController extends Controller
                 'drc_adjustable_refund' => (float) $s->drc_adjustable_refund,
                 'escrow_tax' => (float) $s->escrow_tax,
                 'ad_cost' => (float) $s->ad_cost,
+                'cogs' => (float) $cogs,
+                'gross_profit' => (float) $grossProfit,
                 'final_income' => (float) $netIncome,
                 'estimated_escrow_amount' => $estimatedEscrowAmount !== null ? $estimatedEscrowAmount : null,
                 'estimated_payout_at' => ! $isFinalSettlement
