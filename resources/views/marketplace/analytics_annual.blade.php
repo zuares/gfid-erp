@@ -5,15 +5,6 @@
 @section('content')
 @php
     $today = now();
-    $detailMonth = $year === $today->year ? $today->copy()->startOfMonth() : $today->copy()->setDate($year, 1, 1)->startOfDay();
-    $monthlyUrl = route('marketplace.analytics', array_filter([
-        'date_from' => $detailMonth->toDateString(),
-        'date_to' => $year === $today->year ? $today->toDateString() : $detailMonth->copy()->endOfMonth()->toDateString(),
-        'platform' => $scope['platform'] ?? null,
-        'store_id' => $scope['store_id'] ?? null,
-        'compare_mode' => 'prev_year',
-        'view' => 'sales',
-    ]));
 @endphp
 <div class="dash py-3">
     <main class="page-wrap ads-shell an-page annual-report">
@@ -30,7 +21,6 @@
             </div>
             <div class="an-hero-meta"><span class="an-hero-chip"><i class="bi bi-grid-1x2" aria-hidden="true"></i>Decision workspace</span></div>
         </header>
-        @include('marketplace.partials._analytics_report_switch', ['annualActive' => true, 'annualYear' => $year, 'monthlyUrl' => $monthlyUrl])
         <div class="an-hero-controls">
         <div class="an-filter-intro">
             <span class="an-filter-icon"><i class="bi bi-sliders2" aria-hidden="true"></i></span>
@@ -38,6 +28,7 @@
         </div>
         <form class="an-filter-fields annual-filters" method="GET" action="{{ route('marketplace.analytics') }}">
             <input type="hidden" name="report" value="annual">
+            <input type="hidden" name="year" value="{{ $year }}">
             <x-gf.select-field name="platform" id="annualPlatform" label="Platform" icon="bi-shop" wrapper-class="an-field">
                 <option value="">Semua platform</option>
                 <option value="shopee" @selected(($scope['platform'] ?? '') === 'shopee')>Shopee</option>
@@ -55,11 +46,7 @@
                     @endif
                 @endforeach
             </x-gf.select-field>
-            <x-gf.select-field name="year" id="annualYear" label="Tahun" icon="bi-calendar3" wrapper-class="an-field">
-                @for($y = now()->year; $y >= 2000; $y--)
-                    <option value="{{ $y }}" @selected($year === $y)>{{ $y }}</option>
-                @endfor
-            </x-gf.select-field>
+            @include('marketplace.partials._analytics_period_picker', ['annualActive' => true, 'annualYear' => $year])
             <button class="an-btn an-btn-dark ds-btn ds-btn-primary" type="submit"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Terapkan</button>
         </form>
         </div>
@@ -218,8 +205,6 @@
     let currentFinancials = null, previousFinancials = null;
     let openMonth = null;
     const monthDetails = new Map();
-    const monthlyLink = document.querySelector('[data-report-monthly]');
-    const defaultMonthlyUrl = monthlyLink?.href;
     const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
     const ready = () => rows.every(r => ['complete','partial','future'].includes(r.status));
     const ratio = (value, base) => Number(base) > 0 ? Number(value) / Number(base) * 100 : null;
@@ -324,8 +309,6 @@
                 panel.querySelector('.annual-detail-panel').innerHTML = monthPanel(row);
             }
         });
-        const selected = rows.find(row => row.month === openMonth);
-        if (monthlyLink) monthlyLink.href = selected?.current ? detailUrl(selected) : defaultMonthlyUrl;
     }
     async function loadMonthDetail(month) {
         const row = rows.find(r => r.month === month);

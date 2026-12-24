@@ -1959,7 +1959,6 @@
                 <span class="an-hero-chip an-hero-chip-muted"><i class="bi bi-broadcast" aria-hidden="true"></i>Data aktif</span>
             </div>
         </div>
-        @include('marketplace.partials._analytics_report_switch')
         <div class="an-hero-controls" role="group" aria-label="Filter analytics">
             <div class="an-filter-intro">
                 <span class="an-filter-icon" aria-hidden="true"><i class="bi bi-sliders2"></i></span>
@@ -1968,7 +1967,7 @@
             <div class="an-filter-fields">
                 <x-gf.select-field id="anPlatform" label="Platform" icon="bi-shop" wrapper-class="an-field" aria-label="Filter platform"><option value="" @selected(empty($filters['platform']))>Semua platform</option><option value="shopee" @selected(($filters['platform'] ?? '') === 'shopee')>Shopee</option><option value="tiktok" @selected(($filters['platform'] ?? '') === 'tiktok')>TikTok Shop</option></x-gf.select-field>
                 <x-gf.select-field id="anStore" label="Filter toko" icon="bi-shop-window" wrapper-class="an-field" aria-label="Filter toko"><option value="">Semua toko</option></x-gf.select-field>
-                <div class="an-field an-period-field ds-flatpickr-field"><label for="anDateRange">Periode</label><div class="ds-flatpickr-control"><i class="bi bi-calendar3 ds-flatpickr-icon" aria-hidden="true"></i><input type="text" id="anDateRange" autocomplete="off" aria-label="Periode" value="{{ $filters['date_from'] }} — {{ $filters['date_to'] }}"></div></div>
+                @include('marketplace.partials._analytics_period_picker')
                 <x-gf.select-field id="anCompare" label="Bandingkan" icon="bi-arrow-left-right" wrapper-class="an-field"><option value="prev_period" @selected(($filters['compare_mode'] ?? '') === 'prev_period')>Periode lalu</option><option value="prev_month" @selected(($filters['compare_mode'] ?? 'prev_month') === 'prev_month')>Tanggal sama bulan lalu</option><option value="prev_quarter" @selected(($filters['compare_mode'] ?? '') === 'prev_quarter')>Tanggal sama 3 bulan lalu</option><option value="prev_year" @selected(($filters['compare_mode'] ?? '') === 'prev_year')>Tanggal sama tahun lalu</option></x-gf.select-field>
                 <input type="hidden" id="anDateFrom" value="{{ $filters['date_from'] }}"><input type="hidden" id="anDateTo" value="{{ $filters['date_to'] }}">
                 <button class="an-btn an-btn-dark ds-btn ds-btn-primary" id="anRefresh" type="button"><i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Refresh data</button>
@@ -2707,33 +2706,6 @@
         try { openCohortDetail(JSON.parse(button.dataset.cohortDetail)); } catch (error) { console.error('Cohort detail payload invalid', error); }
     });
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && $('cohortDetailModal').classList.contains('is-open')) closeCohortDetail(); });
-    if (window.flatpickr) flatpickr($('anDateRange'), {
-        mode: 'range',
-        dateFormat: 'Y-m-d',
-        locale: (flatpickr.l10ns && flatpickr.l10ns.id) ? 'id' : { firstDayOfWeek: 1 },
-        allowInput: false,
-        defaultDate: [from(), to()],
-        onReady(dates, _, fp) {
-            if (dates.length === 2) fp.input.value = `${fp.formatDate(dates[0], 'j F Y')} — ${fp.formatDate(dates[1], 'j F Y')}`;
-        },
-        onChange(dates, _, fp) {
-            if (dates.length === 1) {
-                $('anDateFrom').value = fp.formatDate(dates[0], 'Y-m-d');
-                $('anDateTo').value = '';
-                cancelPendingAnalytics();
-                setLoading('Pilih tanggal akhir untuk menerapkan filter…');
-                fp.input.value = `${fp.formatDate(dates[0], 'j F Y')} …`;
-                return;
-            }
-            if (dates.length === 2) {
-                $('anDateFrom').value = fp.formatDate(dates[0], 'Y-m-d');
-                $('anDateTo').value = fp.formatDate(dates[1], 'Y-m-d');
-                fp.input.value = `${fp.formatDate(dates[0], 'j F Y')} — ${fp.formatDate(dates[1], 'j F Y')}`;
-                syncUrl();
-                load();
-            }
-        },
-    });
     $('anPlatform').value = initialPlatform || '';
     $('anStore').value = initialStore || '';
     const initialParams = new URLSearchParams(location.search);
