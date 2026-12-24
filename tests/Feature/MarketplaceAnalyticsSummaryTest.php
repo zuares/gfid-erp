@@ -586,7 +586,9 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame(111000.0, (float) $audit['ad_cost']);
         $this->assertSame(-72000.0, (float) $audit['calculated_net_profit']);
         $this->assertSame(0.0, (float) $audit['difference']);
-        $this->assertSame('matched', $audit['status']);
+        $this->assertSame('review', $audit['status']);
+        $this->assertSame('estimated', $current['ads_data_quality']['status']);
+        $this->assertFalse($current['profit_ledger']['ads_data_quality']['is_complete']);
     }
 
     public function test_store_performance_separates_refund_from_actual_eligible_orders(): void

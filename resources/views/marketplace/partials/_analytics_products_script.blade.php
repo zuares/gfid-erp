@@ -56,6 +56,7 @@
         const profit = Number(product.operating_profit || 0);
         const margin = Number(product.margin_pct || 0);
         const hpp = Number(product.hpp || 0);
+        if (!product.ads_data_quality?.is_complete) return {key: 'ads_pending', label: 'Iklan belum final', tone: 'warn', icon: 'bi-clock-history'};
         if (hpp <= 0) return {key: 'missing_hpp', label: 'HPP belum lengkap', tone: 'warn', icon: 'bi-database-exclamation'};
         if (profit < 0) return {key: 'negative', label: 'Profit negatif', tone: 'bad', icon: 'bi-arrow-down-right'};
         if (margin < 10) return {key: 'thin_margin', label: 'Margin tipis', tone: 'warn', icon: 'bi-dash-circle'};
@@ -67,6 +68,7 @@
     }
     function renderProductInsights(rows) {
         const list = rows || [];
+        const adsQuality = list[0]?.ads_data_quality;
         const negative = list.filter(product => Number(product.operating_profit || 0) < 0).length;
         const missingHpp = list.filter(product => Number(product.hpp || 0) <= 0).length;
         const totalGross = list.reduce((sum, product) => sum + Number(product.gross_sales || 0), 0);
@@ -76,8 +78,13 @@
             ['Produk dianalisis', Number(list.length).toLocaleString('id-ID'), 'top 100 berdasarkan gross sales'],
             ['Gross sales eligible', money(totalGross), 'basis perbandingan portofolio'],
             ['Payout bersih', money(totalPayout), 'setelah fee settlement'],
-            ['Profit operasional', money(totalProfit), `${totalGross > 0 ? (totalProfit / totalGross * 100).toFixed(1) : '0.0'}% dari gross sales`],
+            ['Profit operasional', adsMoney(totalProfit, adsQuality), adsQuality?.is_complete ? `${totalGross > 0 ? (totalProfit / totalGross * 100).toFixed(1) : '0.0'}% dari gross sales` : adsQualityLabel(adsQuality)],
         ].map(([label,value,note]) => `<div class="an-pulse"><div class="an-pulse-label">${label}</div><div class="an-pulse-value">${esc(value)}</div><div class="an-pulse-note ${negative && label === 'Produk rugi' ? 'bad' : ''}">${note}</div></div>`).join('');
+        if (list.length && !adsQuality?.is_complete) {
+            $('anProductReading').innerHTML = `<i class="bi bi-info-circle"></i><span>${esc(adsQualityLabel(adsQuality))}. Profit dan margin produk masih sementara.</span>`;
+            $('anProductFocus').innerHTML = stateMarkup('empty', 'Peringkat profit menunggu data iklan lengkap');
+            return;
+        }
         const healthy = list.filter(product => productHealth(product).key === 'healthy').length;
         const coverage = list.length ? Math.round((list.length - missingHpp) / list.length * 100) : 0;
         $('anProductReading').innerHTML = `<i class="bi bi-info-circle"></i><span><strong>${healthy.toLocaleString('id-ID')} produk profit sehat</strong> · ${negative.toLocaleString('id-ID')} profit negatif · ${missingHpp.toLocaleString('id-ID')} belum punya HPP lengkap · coverage HPP ${coverage}%.</span>`;
@@ -97,6 +104,7 @@
         const pulse = $('anProductSnapshotPulse');
         const snapshotList = $('anProductSnapshotList');
         if (!pulse || !snapshotList) return;
+        const adsQuality = list[0]?.ads_data_quality;
         const totalGross = list.reduce((sum, product) => sum + Number(product.gross_sales || 0), 0);
         const totalProfit = list.reduce((sum, product) => sum + Number(product.operating_profit || 0), 0);
         const negative = list.filter(product => Number(product.operating_profit || 0) < 0).length;
@@ -107,7 +115,7 @@
         pulse.innerHTML = [
             ['Produk dianalisis', list.length.toLocaleString('id-ID'), 'top 100 gross sales'],
             ['Gross sales', money(totalGross), 'basis eligible'],
-            ['Profit operasional', money(totalProfit), `${totalGross > 0 ? (totalProfit / totalGross * 100).toFixed(1) : '0.0'}% margin`],
+            ['Profit operasional', adsMoney(totalProfit, adsQuality), adsQuality?.is_complete ? `${totalGross > 0 ? (totalProfit / totalGross * 100).toFixed(1) : '0.0'}% margin` : adsQualityLabel(adsQuality)],
             ['Perlu review', (negative + missingHpp).toLocaleString('id-ID'), `${negative} negatif · ${missingHpp} HPP belum lengkap`],
         ].map(([label, value, note]) => `<div class="an-pulse"><div class="an-pulse-label">${label}</div><div class="an-pulse-value">${esc(value)}</div><div class="an-pulse-note">${esc(note)}</div></div>`).join('');
         snapshotList.innerHTML = topProducts.length
@@ -126,11 +134,11 @@
             return matchesQuery && matchesHealth;
         });
         const sales = [...filteredRows].sort((a,b) => Number(b[sortKey] || 0) - Number(a[sortKey] || 0));
-        const worst = [...sales].sort((a,b) => a.operating_profit - b.operating_profit).slice(0, 6);
+        const worst = sales.filter(p => p.ads_data_quality?.is_complete).sort((a,b) => a.operating_profit - b.operating_profit).slice(0, 6);
         const max = Math.max(...sales.map(p => Math.abs(Number(p.operating_profit || 0))), 1);
         renderProductInsights(rows || []);
         renderProductSnapshot(rows || []);
         $('anProductResultCount').textContent = `${filteredRows.length.toLocaleString('id-ID')} dari ${rows.length.toLocaleString('id-ID')} produk`;
-        $('bestProductBody').innerHTML = sales.length ? sales.map((p,i) => `<tr><td class="an-product-value"><span class="an-rank ${i < 3 ? 'top' : ''}">${i+1}</span></td><td><span class="an-product"><span class="an-product-copy"><a class="an-product-link" href="${productUrl(p)}" title="Buka produk terkait"> <span class="an-product-name">${esc(p.product_name)}</span></a><span class="an-product-sku">Kode: ${esc(p.sku || '—')}</span></span></span></td><td>${Number(p.qty || 0).toLocaleString('id-ID')}</td><td class="an-product-value">${money(p.gross_sales)}<span class="an-table-subline">eligible gross sales</span></td><td class="an-product-value">${money(p.payout)}<span class="an-table-subline">setelah fee marketplace</span></td><td class="an-product-value">${money(p.hpp)}</td><td class="an-product-value" style="color:#b45309">${money(p.ad_cost)}<span class="an-table-subline">alokasi proporsional</span></td><td class="an-product-value" style="color:${p.gross_profit>=0?'#15803d':'#dc2626'}">${money(p.gross_profit)}<span class="an-table-subline">${Number(p.gross_sales || 0) > 0 ? (Number(p.gross_profit || 0) / Number(p.gross_sales) * 100).toFixed(1) : '0.0'}% gross sales</span></td><td class="an-product-value" style="color:${p.operating_profit>=0?'#15803d':'#dc2626'}">${money(p.operating_profit)}<span class="an-table-subline">${Number(p.margin_pct || 0).toFixed(1)}% margin</span></td><td>${productStatusMarkup(p)}</td></tr>`).join('') : `<tr><td colspan="10">${stateMarkup('empty', 'Tidak ada produk yang cocok', 'Tidak ada produk yang cocok dengan filter ini.')}</td></tr>`;
+        $('bestProductBody').innerHTML = sales.length ? sales.map((p,i) => `<tr><td class="an-product-value"><span class="an-rank ${i < 3 ? 'top' : ''}">${i+1}</span></td><td><span class="an-product"><span class="an-product-copy"><a class="an-product-link" href="${productUrl(p)}" title="Buka produk terkait"> <span class="an-product-name">${esc(p.product_name)}</span></a><span class="an-product-sku">Kode: ${esc(p.sku || '—')}</span></span></span></td><td>${Number(p.qty || 0).toLocaleString('id-ID')}</td><td class="an-product-value">${money(p.gross_sales)}<span class="an-table-subline">eligible gross sales</span></td><td class="an-product-value">${money(p.payout)}<span class="an-table-subline">setelah fee marketplace</span></td><td class="an-product-value">${money(p.hpp)}</td><td class="an-product-value" style="color:#b45309">${adsMoney(p.ad_cost, p.ads_data_quality)}<span class="an-table-subline">alokasi proporsional</span></td><td class="an-product-value" style="color:${p.gross_profit>=0?'#15803d':'#dc2626'}">${money(p.gross_profit)}<span class="an-table-subline">${Number(p.gross_sales || 0) > 0 ? (Number(p.gross_profit || 0) / Number(p.gross_sales) * 100).toFixed(1) : '0.0'}% gross sales</span></td><td class="an-product-value" style="color:${p.operating_profit>=0?'#15803d':'#dc2626'}">${adsMoney(p.operating_profit, p.ads_data_quality)}<span class="an-table-subline">${p.ads_data_quality?.is_complete ? adsMargin(p.margin_pct, p.ads_data_quality) + ' margin' : esc(adsQualityLabel(p.ads_data_quality))}</span></td><td>${productStatusMarkup(p)}</td></tr>`).join('') : `<tr><td colspan="10">${stateMarkup('empty', 'Tidak ada produk yang cocok', 'Tidak ada produk yang cocok dengan filter ini.')}</td></tr>`;
         $('worstProductBody').innerHTML = worst.length ? worst.map(p => `<div class="an-list-row"><div class="an-list-main"><div class="an-list-name"><span class="an-dot ${p.operating_profit<0?'red':''}"></span> <a class="an-product-link" href="${productUrl(p)}" title="Buka produk terkait">${esc(p.product_name)}</a></div><div class="an-list-meta">Kode: ${esc(p.sku || '—')} · ${Number(p.qty || 0).toLocaleString('id-ID')} pcs</div><div class="an-bar"><span style="width:${Math.max(4, Math.min(100, Math.round(Math.abs(Number(p.operating_profit || 0)) / max * 100)))}%;background:${p.operating_profit<0?'#ef4444':'#facc15'}"></span></div></div><div class="an-list-value" style="color:${p.operating_profit<0?'#dc2626':'#a16207'}">${money(p.operating_profit)}</div></div>`).join('') : stateMarkup('empty', 'Belum ada produk untuk ditinjau', 'Tidak ada produk yang membutuhkan perhatian.');
     }

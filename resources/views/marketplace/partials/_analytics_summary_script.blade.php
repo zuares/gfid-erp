@@ -1,3 +1,13 @@
+    const adsQualityLabel = quality => ({
+        complete: 'Data iklan lengkap',
+        zero: 'Nol iklan terverifikasi',
+        estimated: 'Data iklan sementara',
+        partial: 'Sebagian data iklan belum tersedia',
+        unavailable: 'Data iklan belum tersedia',
+    })[quality?.status] || 'Data iklan belum tersedia';
+    const adsMoney = (value, quality, formatter = money) => quality?.has_data ? formatter(value) : '—';
+    const adsMargin = (value, quality) => quality?.has_data && value != null
+        ? Number(value).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%' : '—';
     function setLoading(message) {
         const note = $('anSyncNote');
         if (note) note.textContent = message;
@@ -19,6 +29,7 @@
     }
     function renderKpis(rows) {
         const current = summary?.current || {};
+        const adsQuality = current.ads_data_quality;
         const adCost = Number(current.ad_cost ?? current.ads_spend ?? 0);
         const adCostBeforeTax = Number(current.ad_cost_before_tax ?? 0);
         const adCostVat = Number(current.ad_cost_vat ?? Math.max(0, adCost - adCostBeforeTax));
@@ -31,6 +42,7 @@
             settlement_with_platform_fallback: 'Settlement + fallback mutasi',
             ads_api_or_import_with_settlement_and_platform_fallback: 'Ads + settlement + mutasi',
         })[current.ad_cost_source] || 'Belum ada biaya iklan aktual';
+        const adCostSourceNote = current.ad_cost_is_estimate ? adCostSource + ' · estimasi' : adCostSource;
         const settledOrderRevenue = Number(current.cash_order_revenue || 0);
         const unsettledOrderRevenue = Number(current.cash_unsettled_order_revenue || 0);
         const orderRevenue = settledOrderRevenue + unsettledOrderRevenue || Number(current.gmv || 0);
@@ -111,10 +123,10 @@
         $('kpiEstimatedCash').textContent = money(estimatedPayout);
         $('kpiHpp').textContent = money(hppTotal);
         $('kpiGrossProfit').textContent = money(grossProfit);
-        $('kpiAdCost').textContent = money(adCost);
-        $('kpiEstimatedProfit').textContent = money(estimatedProfit);
+        $('kpiAdCost').textContent = adsMoney(adCost, adsQuality);
+        $('kpiEstimatedProfit').textContent = adsMoney(estimatedProfit, adsQuality);
         $('kpiPayout').textContent = money(cashPayout);
-        $('kpiOperatingProfit').textContent = money(operatingProfit);
+        $('kpiOperatingProfit').textContent = adsMoney(operatingProfit, adsQuality);
         $('kpiRefund').textContent = money(returnRefundAmount);
         $('kpiRevenueNote').innerHTML = `<span title="Sudah cair"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> ${money(settledOrderRevenue)}</span> · <span title="Estimasi belum cair"><i class="bi bi-clock-history" aria-hidden="true"></i> ${money(unsettledOrderRevenue)}</span> · <span title="Batal/refund dikecualikan"><i class="bi bi-shield-check" aria-hidden="true"></i> batal/refund dikecualikan</span>`;
         $('kpiEstimatedCashNote').innerHTML = `<span title="Net sudah cair"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> ${money(netSettled)}</span> · <span title="Estimasi net belum cair"><i class="bi bi-clock-history" aria-hidden="true"></i> ${money(estimatedUnsettledNet)}</span> · <span title="Batal/refund dikecualikan"><i class="bi bi-shield-check" aria-hidden="true"></i> batal/refund dikecualikan</span>`;
@@ -122,10 +134,10 @@
         $('kpiOrdersNote').innerHTML = `<span title="Sudah cair"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> ${settledOrderCount.toLocaleString('id-ID')}</span> · <span title="Belum cair"><i class="bi bi-clock-history" aria-hidden="true"></i> ${unsettledOrderCount.toLocaleString('id-ID')}</span>`;
         $('kpiHppKpiNote').innerHTML = `<span title="HPP sudah cair"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> ${money(hppSettled)}</span> · <span title="HPP belum cair"><i class="bi bi-clock-history" aria-hidden="true"></i> ${money(hppUnsettled)}</span> · <span title="HPP return/refund"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> ${money(hppReturnRefund)}</span>`;
         $('kpiHppNote').innerHTML = `<span title="Net revenue"><i class="bi bi-cash-stack" aria-hidden="true"></i> ${money(estimatedPayout)}</span> · <span title="Total HPP"><i class="bi bi-box-seam" aria-hidden="true"></i> ${money(hppTotal)}</span>`;
-        $('kpiAdCostNote').innerHTML = `<span title="Sumber biaya iklan">${adCostSource}</span> · <span title="Biaya iklan sebelum PPN"><i class="bi bi-receipt" aria-hidden="true"></i> ${money(adCostBeforeTax)}</span> · <span title="PPN 11%"><i class="bi bi-percent" aria-hidden="true"></i> ${money(adCostVat)}</span> · <span title="Biaya per order"><i class="bi bi-bag" aria-hidden="true"></i> ${money(adCostPerOrder)}</span>`;
-        $('kpiEstimatedProfitNote').innerHTML = `<span title="Margin estimasi"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> ${orderRevenue > 0 ? (estimatedProfit / orderRevenue * 100).toFixed(1) : '0.0'}%</span> · <span title="Net revenue − HPP − iklan"><i class="bi bi-calculator" aria-hidden="true"></i> estimasi</span>`;
+        $('kpiAdCostNote').innerHTML = !adsQuality?.is_complete || adsQuality.status === 'zero' ? esc(adsQualityLabel(adsQuality)) : `<span title="Sumber biaya iklan">${adCostSourceNote}</span> · <span title="Biaya iklan sebelum PPN"><i class="bi bi-receipt" aria-hidden="true"></i> ${money(adCostBeforeTax)}</span> · <span title="PPN 11%"><i class="bi bi-percent" aria-hidden="true"></i> ${money(adCostVat)}</span> · <span title="Biaya per order"><i class="bi bi-bag" aria-hidden="true"></i> ${money(adCostPerOrder)}</span>`;
+        $('kpiEstimatedProfitNote').innerHTML = !adsQuality?.is_complete ? esc(adsQualityLabel(adsQuality)) + ' · profit sementara' : `<span title="Margin estimasi"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> ${orderRevenue > 0 ? (estimatedProfit / orderRevenue * 100).toFixed(1) : '0.0'}%</span> · <span title="Net revenue − HPP − iklan"><i class="bi bi-calculator" aria-hidden="true"></i> estimasi</span>`;
         $('kpiPayoutNote').innerHTML = `<span title="Order settlement complete"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> ${Number(current.cash_order_count || 0).toLocaleString('id-ID')}</span> · <span title="Rasio omzet cair"><i class="bi bi-percent" aria-hidden="true"></i> ${payoutRate.toFixed(1)}%</span>`;
-        $('kpiOperatingProfitNote').innerHTML = `<span title="Omzet cair"><i class="bi bi-cash-coin" aria-hidden="true"></i> ${money(cashPayout)}</span> · <span title="HPP cair + seluruh iklan periode"><i class="bi bi-dash-circle" aria-hidden="true"></i> ${money(hppSettled + adCost)}</span>`;
+        $('kpiOperatingProfitNote').innerHTML = !adsQuality?.is_complete ? esc(adsQualityLabel(adsQuality)) + ' · profit sementara' : `<span title="Omzet cair"><i class="bi bi-cash-coin" aria-hidden="true"></i> ${money(cashPayout)}</span> · <span title="HPP cair + seluruh iklan periode"><i class="bi bi-dash-circle" aria-hidden="true"></i> ${money(hppSettled + adCost)}</span>`;
         $('kpiRefundNote').innerHTML = `<span title="Jumlah order refund"><i class="bi bi-bag" aria-hidden="true"></i> ${returnRefundCount.toLocaleString('id-ID')} order</span> · rate ${returnRefundRate.toFixed(1)}% · tidak masuk omzet/profit`;
         $('kpiOrdersInfo').dataset.tooltip = `Order berbayar ${Number(current.order_total || 0).toLocaleString('id-ID')} · ditempatkan ${placedOrderCount.toLocaleString('id-ID')} · cair ${settledOrderCount.toLocaleString('id-ID')} · belum cair ${unsettledOrderCount.toLocaleString('id-ID')} · belum bayar tidak dihitung`;
         $('kpiCancelledInfo').dataset.tooltip = `${cancelledCount.toLocaleString('id-ID')} order batal · nilai ${money(cancelledAmount)} · tidak masuk omzet/profit`;
@@ -182,8 +194,13 @@
             const valueElement = $(valueId);
             const card = valueElement?.closest('.an-kpi');
             if (!card) return;
-            const comparison = comparisonText(value, baseline, formatter);
+
             const comparisonRow = card.querySelector(`[data-kpi-comparison="${valueId}"]`);
+            const legacy = card.querySelector('.an-kpi-compare');
+            if (comparisonRow) comparisonRow.style.display = value == null || baseline == null ? 'none' : '';
+            if (legacy) legacy.style.display = value == null || baseline == null ? 'none' : '';
+            if (value == null || baseline == null) return;
+            const comparison = comparisonText(value, baseline, formatter);
             if (comparisonRow) {
                 const period = comparisonRow.querySelector('[data-kpi-compare-period]');
                 const previousValue = comparisonRow.querySelector('[data-kpi-compare-value]');
@@ -199,14 +216,14 @@
                 }
                 return;
             }
-            let legacy = card.querySelector('.an-kpi-compare');
-            if (!legacy) {
-                legacy = document.createElement('span');
-                card.appendChild(legacy);
+            let legacyElement = legacy;
+            if (!legacyElement) {
+                legacyElement = document.createElement('span');
+                card.appendChild(legacyElement);
             }
-            legacy.className = `an-kpi-compare ${comparison.className}`;
-            legacy.title = 'Nilai periode pembanding dan perubahan';
-            legacy.innerHTML = comparison.text;
+            legacyElement.className = `an-kpi-compare ${comparison.className}`;
+            legacyElement.title = 'Nilai periode pembanding dan perubahan';
+            legacyElement.innerHTML = comparison.text;
         };
         const countFormatter = value => Number(value || 0).toLocaleString('id-ID');
         const percentFormatter = value => `${Number(value || 0).toFixed(1).replace('.', ',')}%`;
@@ -216,20 +233,21 @@
         setKpiComparison('kpiAdminFee', estimatedFee, previousEstimatedFee);
         setKpiComparison('kpiEstimatedCash', estimatedPayout, previousEstimatedPayout);
         setKpiComparison('kpiHpp', hppTotal, previousHppTotal);
-        setKpiComparison('kpiAdCost', adCost, previousAdCost);
+        const compareAds = adsQuality?.is_complete && previous.ads_data_quality?.is_complete;
+        setKpiComparison('kpiAdCost', compareAds ? adCost : null, compareAds ? previousAdCost : null);
         setKpiComparison('kpiPayout', cashPayout, previousCashPayout);
         setKpiComparison('kpiCancelled', cancelledCount, Number(previous.cancelled_count || 0), countFormatter);
         setKpiComparison('kpiRefund', returnRefundAmount, previousReturnRefundAmount);
         setKpiComparison('kpiGrossProfit', grossProfit, previousGrossProfit);
-        setKpiComparison('kpiEstimatedProfit', estimatedProfit, previousEstimatedProfit);
-        setKpiComparison('kpiOperatingProfit', operatingProfit, previousOperatingProfit);
+        setKpiComparison('kpiEstimatedProfit', compareAds ? estimatedProfit : null, compareAds ? previousEstimatedProfit : null);
+        setKpiComparison('kpiOperatingProfit', compareAds ? operatingProfit : null, compareAds ? previousOperatingProfit : null);
     }
 
     function chartPoints(rows) {
         return (rows || []).map(row => ({
             date: row.date,
             rev: n(row.gmv || row.gross_sales),
-            prof: n(row.estimated_profit ?? row.operating_profit),
+            prof: row.profit_ledger?.ads_data_quality?.has_data ? n(row.estimated_profit ?? row.operating_profit) : null,
         }));
     }
     function loadChartLibrary() {
@@ -375,7 +393,7 @@
             ['Order selesai', Number(current.completed_count || 0), Number(current.completed_count || 0)],
             ['Order dibatalkan', Number(current.cancelled_count || 0), Number(current.cancelled_count || 0)],
             ['Return / refund', Number(current.return_refund_count || 0), Number(current.return_refund_count || 0)],
-            ['Laba operasional', money(current.operating_profit), Math.max(Number(current.operating_profit || 0), 0)],
+            ['Laba operasional', adsMoney(current.operating_profit, current.ads_data_quality), current.ads_data_quality?.has_data ? Math.max(Number(current.operating_profit || 0), 0) : 0],
         ];
         $('anFlowStatus').textContent = `${Number(current.order_total || 0).toLocaleString('id-ID')} eligible · ${Number(current.completed_count || 0).toLocaleString('id-ID')} selesai`;
         $('salesFunnel').innerHTML = data.map(([label,value,amount]) => `<div class="an-funnel-row"><span>${label}</span><div class="an-funnel-track"><span style="width:${Math.max(5,Math.round(amount / max * 100))}%"></span></div><strong class="an-funnel-value">${typeof value === 'number' ? value.toLocaleString('id-ID') : value}</strong></div>`).join('');
@@ -383,6 +401,9 @@
     function renderFinancePulse() {
         const current = summary?.current || {};
         const previous = summary?.previous || {};
+        const adsQuality = current.ads_data_quality;
+        const compareAds = adsQuality?.is_complete && previous.ads_data_quality?.is_complete;
+        const adsCompare = (value, baseline, formatter = money) => compareAds ? compare(value, baseline, formatter) : esc(adsQualityLabel(adsQuality));
         const adSpend = Number(current.ad_cost || 0);
         const previousAdSpend = Number(previous.ad_cost || 0);
         const cogs = Number(current.hpp_total ?? current.hpp ?? 0);
@@ -407,11 +428,11 @@
             return `<span class="an-pulse-compare ${className}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> ${formatter(previousValue)} · ${change > 0 ? '+' : ''}${change.toFixed(1).replace('.', ',')}%</span>`;
         };
         const cards = [
-            ['bi-megaphone', 'Spend iklan', money(adSpend), compare(adSpend, previousAdSpend), 'Biaya iklan periode ini'],
+            ['bi-megaphone', 'Spend iklan', adsMoney(adSpend, adsQuality), adsCompare(adSpend, previousAdSpend), 'Biaya iklan periode ini'],
             ['bi-box-seam', 'COGS', money(cogs), compare(cogs, previousCogs), 'Total HPP / COGS periode ini'],
-            ['bi-piggy-bank', 'Est. Net Profit', money(estimatedNetProfit), compare(estimatedNetProfit, previousEstimatedNetProfit), 'Estimasi net profit setelah fee, return/refund, COGS, dan iklan'],
-            ['bi-graph-up-arrow', 'ROI', `${roi.toFixed(1).replace('.', ',')}%`, compare(roi, previousRoi, value => `${Number(value || 0).toFixed(1).replace('.', ',')}%`), 'Net profit ÷ (COGS + spend iklan)'],
-            ['bi-person-check', 'ROE estimasi', `${roe.toFixed(1).replace('.', ',')}%`, compare(roe, previousRoe, value => `${Number(value || 0).toFixed(1).replace('.', ',')}%`), 'Proxy modal barang: net profit ÷ COGS'],
+            ['bi-piggy-bank', 'Est. Net Profit', adsMoney(estimatedNetProfit, adsQuality), adsCompare(estimatedNetProfit, previousEstimatedNetProfit), 'Estimasi net profit setelah fee, return/refund, COGS, dan iklan'],
+            ['bi-graph-up-arrow', 'ROI', adsQuality?.has_data ? `${roi.toFixed(1).replace('.', ',')}%` : '—', adsCompare(roi, previousRoi, value => `${Number(value || 0).toFixed(1).replace('.', ',')}%`), 'Net profit ÷ (COGS + spend iklan)'],
+            ['bi-person-check', 'ROE estimasi', adsQuality?.has_data ? `${roe.toFixed(1).replace('.', ',')}%` : '—', adsCompare(roe, previousRoe, value => `${Number(value || 0).toFixed(1).replace('.', ',')}%`), 'Proxy modal barang: net profit ÷ COGS'],
         ];
         $('anFinancePulse').innerHTML = cards.map(([icon, label, value, note, title]) => `<div class="an-pulse" title="${title}"><div class="an-pulse-label"><i class="bi ${icon} me-1" aria-hidden="true"></i>${label}</div><div class="an-pulse-value">${value}</div><div class="an-pulse-note">${note}</div></div>`).join('');
     }
@@ -447,6 +468,7 @@
     function renderStorePerformance({ pulseId, costPulseId, ledgerBodyId, compactLedger = false }) {
         const list = summary?.stores || [];
         const contributing = list.filter(store => Number(store.placed_order_count || 0) > 0 || Number(store.gmv || 0) > 0);
+        const adsQuality = summary?.current?.ads_data_quality;
         const totalGross = list.reduce((sum, store) => sum + Number(store.gmv || 0), 0);
         const totalAdminFee = list.reduce((sum, store) => sum + Number(store.admin_fee_actual || 0), 0);
         const totalAdCost = list.reduce((sum, store) => sum + Number(store.ad_cost || 0), 0);
@@ -459,12 +481,12 @@
             pulseElement.innerHTML = [
                 ['GMV portofolio', money(totalGross), 'GMV akrual periode aktif'],
                 ['Adm fee', money(totalAdminFee), `${totalGross > 0 ? (totalAdminFee / totalGross * 100).toFixed(1) : '0.0'}% dari GMV`],
-                ['Biaya iklan', money(totalAdCost), `${totalGross > 0 ? (totalAdCost / totalGross * 100).toFixed(1) : '0.0'}% dari GMV`],
-                ['Profit cair setelah iklan', money(totalProfit), `${totalGross > 0 ? (totalProfit / totalGross * 100).toFixed(1) : '0.0'}% margin`],
+                ['Biaya iklan', adsMoney(totalAdCost, adsQuality), !adsQuality?.is_complete ? adsQualityLabel(adsQuality) : `${totalGross > 0 ? (totalAdCost / totalGross * 100).toFixed(1) : '0.0'}% dari GMV`],
+                ['Profit cair setelah iklan', adsMoney(totalProfit, adsQuality), !adsQuality?.is_complete ? adsQualityLabel(adsQuality) : `${totalGross > 0 ? (totalProfit / totalGross * 100).toFixed(1) : '0.0'}% margin`],
                 ['Toko aktif', Number(contributing.length || 0).toLocaleString('id-ID'), 'dengan order aktual pada periode'],
                 ['Kontributor utama', top?.store_name || '—', top ? `${(Number(top.gmv || 0) / Math.max(totalGross,1) * 100).toFixed(1)}% GMV akrual` : '—'],
-                ['Margin terbaik', bestMargin?.store_name || '—', bestMargin ? `${Number(bestMargin.margin_pct || 0).toFixed(1)}% profit cair setelah iklan` : '—'],
-                ['Toko rugi', Number(lossMakingStores.length || 0).toLocaleString('id-ID'), 'profit cair setelah iklan negatif'],
+                ['Margin terbaik', adsQuality?.is_complete ? bestMargin?.store_name || '—' : '—', adsQuality?.is_complete && bestMargin ? `${Number(bestMargin.margin_pct || 0).toFixed(1)}% profit cair setelah iklan` : '—'],
+                ['Toko rugi', adsQuality?.is_complete ? Number(lossMakingStores.length || 0).toLocaleString('id-ID') : '—', 'profit cair setelah iklan negatif'],
             ].map(([label,value,note]) => `<div class="an-pulse"><div class="an-pulse-label">${label}</div><div class="an-pulse-value" style="font-size:${String(value).length > 16 ? '.78rem' : '1rem'}">${esc(value)}</div><div class="an-pulse-note">${note}</div></div>`).join('');
         }
         const storeBase = Math.max(totalGross, 1);
@@ -475,7 +497,7 @@
                 ['Fee marketplace / GMV', list.reduce((sum, store) => sum + Number(store.marketplace_fees || 0), 0) / storeBase * 100],
                 ['HPP / GMV akrual', list.reduce((sum, store) => sum + Number(store.hpp_total || 0), 0) / storeBase * 100],
                 ['Iklan / GMV akrual', list.reduce((sum, store) => sum + Number(store.ad_cost || 0), 0) / storeBase * 100],
-            ].map(([label,value]) => `<div class="an-health-row"><span>${label}<small>basis: GMV akrual</small></span><div class="an-health-track"><span style="width:${Math.min(100, Math.max(0, value))}%"></span></div><strong>${Number(value || 0).toFixed(1)}%</strong></div>`).join('');
+            ].map(([label,value], index) => `<div class="an-health-row"><span>${label}<small>${index === 3 && !adsQuality?.is_complete ? esc(adsQualityLabel(adsQuality)) : 'basis: GMV akrual'}</small></span><div class="an-health-track"><span style="width:${index === 3 && !adsQuality?.has_data ? 0 : Math.min(100, Math.max(0, value))}%"></span></div><strong>${index === 3 && !adsQuality?.has_data ? '—' : Number(value || 0).toFixed(1) + '%'}</strong></div>`).join('');
         }
         const ledgerElement = $(ledgerBodyId);
         if (ledgerElement) {
@@ -498,7 +520,7 @@
                     settlement_with_platform_fallback: 'Settlement TikTok dengan fallback mutasi platform',
                     ads_api_or_import_with_settlement_and_platform_fallback: 'Ads API / import dengan fallback settlement TikTok dan mutasi platform',
                 })[store.ad_cost_source] || 'Ads API / import';
-                return `<tr><td style="text-align:left;font-weight:850;color:#0f172a">${esc(store.store_name || 'Tanpa toko')}</td><td>${Number(store.placed_order_count || 0).toLocaleString('id-ID')}</td>${statusCells}<td style="font-weight:900">${money(store.gmv)}<span class="an-table-subline">Akrual</span></td><td style="font-weight:900;color:#b45309">${money(store.admin_fee_actual)}<span class="an-table-subline">Tercatat</span></td><td style="font-weight:900;color:#b45309">${money(store.unsettled_gmv)}<span class="an-table-subline">${Number(store.unsettled_order_count || 0).toLocaleString('id-ID')} order</span></td><td style="font-weight:900;color:#b45309">${money(store.return_refund_amount)}<span class="an-table-subline">${Number(store.return_refund_count || 0).toLocaleString('id-ID')} order</span></td><td style="font-weight:900">${money(store.payout)}<span class="an-table-subline">Tercatat</span></td><td style="font-weight:900;color:#7c3aed">${money(store.hpp_settled)}<span class="an-table-subline">Cair · total ${money(store.hpp_total)}</span></td><td style="font-weight:900;color:#b45309" title="${adSourceTitle}">${money(store.ad_cost)}<span class="an-table-subline">${adSourceLabel}</span></td><td style="font-weight:900;color:${store.operating_profit>=0?'#15803d':'#dc2626'}">${money(store.operating_profit)}<span class="an-table-subline">Profit cair setelah iklan</span></td></tr>`;
+                return `<tr><td style="text-align:left;font-weight:850;color:#0f172a">${esc(store.store_name || 'Tanpa toko')}</td><td>${Number(store.placed_order_count || 0).toLocaleString('id-ID')}</td>${statusCells}<td style="font-weight:900">${money(store.gmv)}<span class="an-table-subline">Akrual</span></td><td style="font-weight:900;color:#b45309">${money(store.admin_fee_actual)}<span class="an-table-subline">Tercatat</span></td><td style="font-weight:900;color:#b45309">${money(store.unsettled_gmv)}<span class="an-table-subline">${Number(store.unsettled_order_count || 0).toLocaleString('id-ID')} order</span></td><td style="font-weight:900;color:#b45309">${money(store.return_refund_amount)}<span class="an-table-subline">${Number(store.return_refund_count || 0).toLocaleString('id-ID')} order</span></td><td style="font-weight:900">${money(store.payout)}<span class="an-table-subline">Tercatat</span></td><td style="font-weight:900;color:#7c3aed">${money(store.hpp_settled)}<span class="an-table-subline">Cair · total ${money(store.hpp_total)}</span></td><td style="font-weight:900;color:#b45309" title="${adSourceTitle}">${adsMoney(store.ad_cost, store.ads_data_quality)}<span class="an-table-subline">${store.ads_data_quality?.is_complete ? adSourceLabel : esc(adsQualityLabel(store.ads_data_quality))}</span></td><td style="font-weight:900;color:${store.operating_profit>=0?'#15803d':'#dc2626'}">${adsMoney(store.operating_profit, store.ads_data_quality)}<span class="an-table-subline">${store.ads_data_quality?.is_complete ? 'Profit cair setelah iklan' : 'Profit sementara'}</span></td></tr>`;
             }).join('') : `<tr><td colspan="${compactLedger ? 10 : 15}">${stateMarkup('empty', 'Belum ada data performa toko', 'Belum ada order pada filter aktif.')}</td></tr>`;
         }
     }
@@ -514,7 +536,13 @@
             ['HPP total', current.hpp_total ?? current.hpp],
         ];
         const element = $(targetId);
-        if (element) element.innerHTML = rows.map(([label,value]) => `<div class="an-cost-row"><span>${label} <small style="color:#94a3b8">(${(Number(value || 0) / base * 100).toFixed(1)}%)</small></span><strong>${money(value)}</strong><div class="an-bar" style="grid-column:1/-1"><span style="width:${Math.min(100, Math.max(0, Number(value || 0) / base * 100))}%"></span></div></div>`).join('');
+        if (element) element.innerHTML = rows.map(([label,value], index) => {
+            const quality = current.ads_data_quality;
+            const unavailable = index === 2 && !quality?.has_data;
+            const rate = unavailable ? 0 : Number(value || 0) / base * 100;
+            const note = index === 2 && !quality?.is_complete ? esc(adsQualityLabel(quality)) : '(' + rate.toFixed(1) + '%)';
+            return `<div class="an-cost-row"><span>${label} <small style="color:#94a3b8">${note}</small></span><strong>${unavailable ? '—' : money(value)}</strong><div class="an-bar" style="grid-column:1/-1"><span style="width:${Math.min(100, Math.max(0, rate))}%"></span></div></div>`;
+        }).join('');
     }
     function renderEnterprise() {
         const current = summary?.current || {};
@@ -701,13 +729,16 @@
             extraClass: selectedPulseMetric === metric ? 'is-active' : '',
             clickable: true,
         })).join('');
+        const adsQuality = current.ads_data_quality;
+        const compareAds = adsQuality?.is_complete && previous.ads_data_quality?.is_complete;
+        const unavailableChange = { previousText: '—', changeText: 'Data sementara' };
         const decisionPulse = [
             ['GMV', money(gmv), { text: 'Order eligible', className: gmvChange.className }, gmvChange, 'cash'],
             ['Dana cair', money(cashPayout), { text: `${payoutRealization.toFixed(1)}% dari estimasi`, className: cashPayoutChange.className }, decisionPayoutChange, 'cash'],
             ['Dana belum cair', money(pendingPayout), { text: `${pendingPayoutRate.toFixed(1)}% dari estimasi`, className: decisionPendingPayoutChange.className }, decisionPendingPayoutChange, 'cash'],
             ['Fee marketplace tercatat', money(recordedMarketplaceFee), { text: recordedFeeNote, className: exceptionChange(decisionRecordedFeeChange).className }, decisionRecordedFeeChange, 'cost'],
-            ['Biaya iklan', money(adCost), { text: `${adCostRate.toFixed(1)}% dari omzet net`, className: exceptionChange(adCostChange).className }, decisionAdCostChange, 'cost'],
-            ['Est. profit marketplace', money(estimatedNetProfit), { text: `${estimatedMargin.toFixed(1)}% margin`, className: netProfitChange.className }, netProfitChange, 'profit'],
+            ['Biaya iklan', adsMoney(adCost, adsQuality), { text: adsQuality?.is_complete ? `${adCostRate.toFixed(1)}% dari omzet net` : adsQualityLabel(adsQuality) }, compareAds ? decisionAdCostChange : unavailableChange, 'cost'],
+            ['Est. profit marketplace', adsMoney(estimatedNetProfit, adsQuality), { text: adsQuality?.is_complete ? `${estimatedMargin.toFixed(1)}% margin` : adsQualityLabel(adsQuality) }, compareAds ? netProfitChange : unavailableChange, 'profit'],
         ];
         const auditNote = $('anProfitAuditNote');
         if (auditNote) {
@@ -732,6 +763,7 @@
             ['Data readiness', readyRate, false, `${Number(quality.ready || 0).toLocaleString('id-ID')} siap profit · ${Number(quality.waiting || 0).toLocaleString('id-ID')} menunggu selesai`],
             ['Profit margin', Math.max(0, Number(current.profit_margin || 0)), false, `${Number(current.profit_margin || 0).toFixed(1)}% operasional`],
         ];
+        if (!adsQuality?.is_complete) health.pop();
         const healthScore = health.reduce((total, [, value, inverse]) => total + Math.max(0, Math.min(100, inverse ? 100 - value : value)), 0) / Math.max(health.length, 1);
         $('anHealthScore').textContent = `${healthScore.toFixed(0)} / 100`;
         $('anHealthList').innerHTML = health.map(([label,value,inverse,note]) => `<div class="an-health-row"><span>${label}<small>${note}</small></span><div class="an-health-track"><span class="${healthClass(value,inverse)}" style="width:${Math.min(100, Math.max(0, inverse ? 100 - value : value))}%"></span></div><strong>${Number(value || 0).toFixed(1)}%</strong></div>`).join('');
@@ -739,13 +771,14 @@
         if (Number(quality.incomplete || 0) + Number(quality.unknown || 0) > 0) alerts.push(['warn','bi-clipboard2-x','Data finansial belum lengkap',`${(Number(quality.incomplete || 0) + Number(quality.unknown || 0)).toLocaleString('id-ID')} order belum siap dihitung profit`,'Audit data']);
         if (Number(current.cancel_rate || 0) >= 10) alerts.push(['bad','bi-x-octagon','Cancellation tinggi',`${Number(current.cancel_rate).toFixed(1)}% dari order masuk`,'Review operasional']);
         else if (Number(current.cancel_rate || 0) >= 5) alerts.push(['warn','bi-exclamation-triangle','Cancellation perlu dipantau',`${Number(current.cancel_rate).toFixed(1)}% dari order masuk`,'Monitor']);
-        if (Number(current.profit_margin || 0) < 10) alerts.push(['bad','bi-graph-down-arrow','Margin operasional rendah',`Margin saat ini ${Number(current.profit_margin || 0).toFixed(1)}%`,'Review pricing']);
-        if (Number(summary?.changes?.operating_profit || 0) < 0) alerts.push(['warn','bi-arrow-down-right','Laba turun dari periode lalu',`${delta('operating_profit').text}`,'Analisis biaya']);
+        if (!adsQuality?.is_complete) alerts.push(['warn','bi-exclamation-circle','Data iklan belum final',adsQualityLabel(adsQuality),'Periksa sinkronisasi']);
+        if (adsQuality?.is_complete && Number(current.profit_margin || 0) < 10) alerts.push(['bad','bi-graph-down-arrow','Margin operasional rendah',`Margin saat ini ${Number(current.profit_margin || 0).toFixed(1)}%`,'Review pricing']);
+        if (compareAds && Number(summary?.changes?.operating_profit || 0) < 0) alerts.push(['warn','bi-arrow-down-right','Laba turun dari periode lalu',`${delta('operating_profit').text}`,'Analisis biaya']);
         if (!alerts.length) alerts.push(['','bi-check2-circle','Tidak ada alert kritis','Performa dan kualitas data berada dalam batas aman','—']);
         $('anAlertCount').textContent = alerts[0][1] === 'bi-check2-circle' ? 'Aman' : `${alerts.length} prioritas`;
         $('anAlerts').innerHTML = alerts.map(([level,icon,title,note,action]) => `<div class="an-alert ${level}"><span class="an-alert-icon"><i class="bi ${icon}"></i></span><div><div class="an-alert-title">${title}</div><div class="an-alert-note">${note}</div></div><span class="an-alert-action">${action}</span></div>`).join('');
         const maxStore = Math.max(...topStores.map(store => Number(store.gross_sales || 0)), 1);
-        $('anTopStores').innerHTML = topStores.length ? topStores.map(store => `<div class="an-contribution-row"><div><div class="an-contribution-name">${esc(store.store_name || 'Tanpa toko')}</div><div class="an-contribution-meta">${Number(store.order_count || 0).toLocaleString('id-ID')} order financial-ready · profit ${money(store.operating_profit)}</div><div class="an-contribution-bar"><span style="width:${Math.max(4, Number(store.gross_sales || 0) / maxStore * 100)}%"></span></div></div><div class="an-contribution-value">${money(store.gross_sales)}</div></div>`).join('') : stateMarkup('empty', 'Belum ada kontribusi toko', 'Belum ada kontribusi toko pada periode ini.');
+        $('anTopStores').innerHTML = topStores.length ? topStores.map(store => `<div class="an-contribution-row"><div><div class="an-contribution-name">${esc(store.store_name || 'Tanpa toko')}</div><div class="an-contribution-meta">${Number(store.order_count || 0).toLocaleString('id-ID')} order financial-ready · profit ${adsMoney(store.operating_profit, store.ads_data_quality)}</div><div class="an-contribution-bar"><span style="width:${Math.max(4, Number(store.gross_sales || 0) / maxStore * 100)}%"></span></div></div><div class="an-contribution-value">${money(store.gross_sales)}</div></div>`).join('') : stateMarkup('empty', 'Belum ada kontribusi toko', 'Belum ada kontribusi toko pada periode ini.');
         renderStorePerformance({ pulseId: 'anOverviewStorePulse', costPulseId: 'anOverviewStoreCostPulse', ledgerBodyId: 'overviewStoreLedgerBody', compactLedger: true });
         const settledGross = Number(current.cash_order_revenue ?? current.cash_gross_sales ?? 0);
         const unsettledGross = Number(current.cash_unsettled_order_revenue ?? Math.max(0, Number(current.gmv || 0) - settledGross));
@@ -775,5 +808,5 @@
             ['HPP', hppTotal, hppTotal > 0 ? 100 : 0, '#64748b'],
             ['Biaya iklan incl. PPN 11%', Number(current.ad_cost || 0), economicsBase ? Number(current.ad_cost || 0) / economicsBase * 100 : 0, '#dc2626'],
         ];
-        $('anEconomics').innerHTML = economics.map(([label,amount,rate,color], index) => { const isOmzet = index === 0; const isReturn = index === 1; const isFee = index === 2; const isAffiliate = index === 3; const isHpp = index === 4; const interactive = isOmzet || isReturn || isFee; const progress = isOmzet ? `<div class="an-omzet-progress"><span class="an-omzet-progress-settled" style="width:${settledPct}%"></span><span class="an-omzet-progress-unsettled" style="width:${unsettledPct}%"></span></div><div class="an-omzet-progress-meta"><span>Cair ${money(settledGross)}</span><span>Belum cair ${money(unsettledGross)}</span></div>` : (isHpp ? `<div class="an-omzet-progress"><span class="an-omzet-progress-settled" style="width:${hppSettledPct}%"></span><span class="an-omzet-progress-unsettled" style="width:${hppUnsettledPct}%"></span><span class="an-hpp-progress-return" style="width:${Math.min(100, Math.max(0, hppReturnRefundPct))}%"></span></div><div class="an-omzet-progress-meta an-hpp-progress-meta"><span>HPP cair ${money(hppSettled)} · ${hppSettledPct.toFixed(1)}%</span><span>HPP belum cair ${money(hppUnsettled)} · ${hppUnsettledPct.toFixed(1)}%</span><span>Return/refund ${money(hppReturnRefund)} · ${hppReturnRefundPct.toFixed(1)}%</span></div>` : `<div class="an-contribution-bar"><span style="width:${Math.min(100, Math.max(0, rate))}%;background:${color}"></span></div>`); const actionAttrs = isOmzet ? 'role="button" tabindex="0" aria-controls="cashOrdersModal" aria-label="Lihat status pencairan order" data-open-cash-orders' : (isReturn ? 'role="button" tabindex="0" aria-controls="returnOrdersModal" aria-label="Lihat return dan pengiriman gagal" data-open-return-orders' : (isFee ? 'role="button" tabindex="0" aria-controls="cashOrdersModal" aria-label="Lihat rincian fee marketplace" data-open-fee-orders' : '')); const actionHint = interactive ? '<span class="an-economics-action">Lihat detail</span>' : ''; const basisLabel = isFee ? 'GMV' : (isAffiliate ? 'omzet cair' : 'total omzet'); return `<div class="an-contribution-row an-economics-row ${interactive ? 'an-economics-clickable' : ''}" ${actionAttrs}><div class="an-economics-copy"><div class="an-contribution-name">${label}</div>${progress}</div><div class="an-contribution-value an-economics-value">${money(amount)}<span class="an-table-subline">${isOmzet ? 'total omzet' : isHpp ? '100.0% dari total HPP' : `${rate.toFixed(1)}% dari ${basisLabel}`}${actionHint}</span></div></div>`; }).join('');
+        $('anEconomics').innerHTML = economics.map(([label,amount,rate,color], index) => { const isOmzet = index === 0; const isReturn = index === 1; const isFee = index === 2; const isAffiliate = index === 3; const isHpp = index === 4; const interactive = isOmzet || isReturn || isFee; const progress = isOmzet ? `<div class="an-omzet-progress"><span class="an-omzet-progress-settled" style="width:${settledPct}%"></span><span class="an-omzet-progress-unsettled" style="width:${unsettledPct}%"></span></div><div class="an-omzet-progress-meta"><span>Cair ${money(settledGross)}</span><span>Belum cair ${money(unsettledGross)}</span></div>` : (isHpp ? `<div class="an-omzet-progress"><span class="an-omzet-progress-settled" style="width:${hppSettledPct}%"></span><span class="an-omzet-progress-unsettled" style="width:${hppUnsettledPct}%"></span><span class="an-hpp-progress-return" style="width:${Math.min(100, Math.max(0, hppReturnRefundPct))}%"></span></div><div class="an-omzet-progress-meta an-hpp-progress-meta"><span>HPP cair ${money(hppSettled)} · ${hppSettledPct.toFixed(1)}%</span><span>HPP belum cair ${money(hppUnsettled)} · ${hppUnsettledPct.toFixed(1)}%</span><span>Return/refund ${money(hppReturnRefund)} · ${hppReturnRefundPct.toFixed(1)}%</span></div>` : `<div class="an-contribution-bar"><span style="width:${Math.min(100, Math.max(0, rate))}%;background:${color}"></span></div>`); const actionAttrs = isOmzet ? 'role="button" tabindex="0" aria-controls="cashOrdersModal" aria-label="Lihat status pencairan order" data-open-cash-orders' : (isReturn ? 'role="button" tabindex="0" aria-controls="returnOrdersModal" aria-label="Lihat return dan pengiriman gagal" data-open-return-orders' : (isFee ? 'role="button" tabindex="0" aria-controls="cashOrdersModal" aria-label="Lihat rincian fee marketplace" data-open-fee-orders' : '')); const actionHint = interactive ? '<span class="an-economics-action">Lihat detail</span>' : ''; const basisLabel = isFee ? 'GMV' : (isAffiliate ? 'omzet cair' : 'total omzet'); return `<div class="an-contribution-row an-economics-row ${interactive ? 'an-economics-clickable' : ''}" ${actionAttrs}><div class="an-economics-copy"><div class="an-contribution-name">${label}</div>${progress}</div><div class="an-contribution-value an-economics-value">${index === 5 ? adsMoney(amount, current.ads_data_quality) : money(amount)}<span class="an-table-subline">${index === 5 && !current.ads_data_quality?.is_complete ? esc(adsQualityLabel(current.ads_data_quality)) : isOmzet ? 'total omzet' : isHpp ? '100.0% dari total HPP' : `${rate.toFixed(1)}% dari ${basisLabel}`}${actionHint}</span></div></div>`; }).join('');
     }

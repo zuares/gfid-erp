@@ -239,7 +239,10 @@ class ShopeeAdsSyncService
             throw new \Exception("Gagal mengambil shop daily: " . ($res['message'] ?? $res['error']));
         }
         
-        $list = data_get($res, 'response.day_list') ?? data_get($res, 'response.daily_performance') ?? (is_array($res['response'] ?? null) && array_is_list($res['response']) ? $res['response'] : []);
+        $list = data_get($res, 'response.day_list') ?? data_get($res, 'response.daily_performance') ?? (is_array($res['response'] ?? null) && array_is_list($res['response']) ? $res['response'] : null);
+        if (! is_array($list)) {
+            throw new \RuntimeException('Respons Shopee Ads Daily tidak memiliki daftar harian yang valid.');
+        }
         $run->total_received += count($list);
         
         foreach ($list as $d) {

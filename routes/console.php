@@ -184,6 +184,13 @@ Schedule::call(fn () => Artisan::call('marketplace:sync-tiktok-financial-transac
     ->name('sync-recent-tiktok-financial-transactions')
     ->withoutOverlapping(60);
 
+// Periksa cakupan API iklan dan antrekan hanya rentang yang tertinggal.
+Schedule::command('marketplace:ads-sync-health --days=3 --repair')
+    ->everyThirtyMinutes()
+    ->name('repair-recent-ads-sync-coverage')
+    ->withoutOverlapping(25)
+    ->appendOutputTo(storage_path('logs/ads-sync-health.log'));
+
 // Mutasi wallet Shopee disimpan lokal agar halaman transaksi tidak perlu
 // memanggil API Shopee setiap kali filter atau pagination berubah.
 Schedule::call(fn () => Artisan::call('marketplace:sync-shopee-wallet-transactions', [

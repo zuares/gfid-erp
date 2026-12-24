@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Store;
+use App\Services\Marketplace\Ads\MarketplaceAdsSyncHealthService;
 use App\Services\Marketplace\TikTokShop\TikTokFinancialTransactionService;
 use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
@@ -64,12 +65,15 @@ class SyncTikTokFinancialTransactionsJob implements ShouldQueue
         ], 3600);
 
         try {
-            $result = $service->syncStoredTransactions(
+            $sync = fn (): array => $service->syncStoredTransactions(
                 $store,
                 Carbon::createFromFormat('!Y-m-d', $this->dateFrom, config('app.timezone'))->startOfDay(),
                 Carbon::createFromFormat('!Y-m-d', $this->dateTo, config('app.timezone'))->endOfDay(),
                 $this->source,
             );
+            $result = $this->source === 'all'
+                ? app(MarketplaceAdsSyncHealthService::class)->track($this->storeId, MarketplaceAdsSyncHealthService::TIKTOK_FINANCE, $this->dateFrom, $this->dateTo, $sync)
+                : $sync();
             $resultLabel = ($result['truncated'] ?? false)
                 ? "Finance TikTok {$store->name} selesai sebagian: {$result['total']} transaksi disimpan; rentang melebihi batas halaman API."
                 : "Finance TikTok {$store->name} selesai: {$result['total']} transaksi disimpan.";

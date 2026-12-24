@@ -160,6 +160,9 @@ class ShopeeWalletTransactionStorageService
                 $this->assertSuccessfulResponse($response);
 
                 $root = $this->responseRoot($response);
+                if (! isset($root['transaction_list']) || ! is_array($root['transaction_list'])) {
+                    throw new RuntimeException('Respons wallet Shopee tidak memiliki daftar transaksi yang valid.');
+                }
                 $rows = $this->transactionRows($root);
                 $fetched += count($rows);
                 $now = now();

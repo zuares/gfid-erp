@@ -99,6 +99,8 @@
             return;
         }
 
+        const adsQuality = current.ads_data_quality;
+        const compareAds = adsQuality?.is_complete && previous.ads_data_quality?.is_complete;
         const netProfit = Number(current.net_profit_after_ads ?? current.estimated_net_profit ?? current.estimated_profit ?? 0);
         const previousNetProfit = Number(previous.net_profit_after_ads ?? previous.estimated_net_profit ?? previous.estimated_profit ?? 0);
         const margin = Number(current.margin_after_ads ?? current.estimated_profit_margin ?? 0);
@@ -125,7 +127,7 @@
         const marginChange = comparison(margin, previousMargin, value => `${Number(value || 0).toFixed(1)}%`);
         const audit = current.net_profit_after_ads_audit || {};
         const auditStatus = current.profit_ledger?.is_incomplete
-            ? 'Estimasi perlu pemeriksaan COGS / retur'
+            ? 'Estimasi perlu pemeriksaan iklan, COGS / retur'
             : (audit.status === 'matched' ? 'Rekonsiliasi sesuai' : 'Perlu review');
         const auditStatusClass = audit.status === 'matched' ? 'is-matched' : 'is-review';
         const adSourceLabels = {
@@ -147,7 +149,7 @@
             ['PPN ads', audit.ad_cost_vat],
             ['Total ads', audit.ad_cost],
             ['Net profit after ads', audit.calculated_net_profit],
-        ].map(([label, value]) => `<div class="an-fee-profit-audit-row"><span>${esc(label)}</span><strong>${esc(auditMoney(value))}</strong></div>`).join('');
+        ].map(([label, value], index) => `<div class="an-fee-profit-audit-row"><span>${esc(label)}</span><strong>${esc(index >= 4 ? adsMoney(value, adsQuality, auditMoney) : auditMoney(value))}</strong></div>`).join('');
         const comparisonKpi = ({ label, value, description, icon, change, extraClass }) => `<article class="ds-comparison-kpi an-kpi an-pulse ${extraClass}" aria-label="${esc(label)}">
             <div class="ds-comparison-kpi-main">
                 <div>
@@ -167,14 +169,14 @@
         const profitClass = netProfit >= 0 ? 'an-fee-profit-net' : 'an-fee-profit-negative';
 
         target.innerHTML = [
-            comparisonKpi({ label: 'Net profit after ads', value: money(netProfit), description: `Estimated payout − HPP − ads · basis ${money(revenueBasis)} net sales`, icon: 'bi-piggy-bank', change: profitChange, extraClass: profitClass }),
-            comparisonKpi({ label: 'Margin after ads', value: hasMarginBase ? `${margin.toFixed(1)}%` : '—', description: 'Net profit after ads ÷ net sales', icon: 'bi-percent', change: marginChange, extraClass: 'an-fee-profit-margin' }),
+            comparisonKpi({ label: 'Net profit after ads', value: adsMoney(netProfit, adsQuality), description: `Estimated payout − HPP − ads · basis ${money(revenueBasis)} net sales`, icon: 'bi-piggy-bank', change: compareAds ? profitChange : { previousText: '—', changeText: 'Data sementara', direction: 'neutral' }, extraClass: profitClass }),
+            comparisonKpi({ label: 'Margin after ads', value: hasMarginBase ? adsMargin(margin, adsQuality) : '—', description: 'Net profit after ads ÷ net sales', icon: 'bi-percent', change: compareAds ? marginChange : { previousText: '—', changeText: 'Data sementara', direction: 'neutral' }, extraClass: 'an-fee-profit-margin' }),
             `<details class="an-fee-profit-audit" open>
                 <summary><span><i class="bi bi-shield-check" aria-hidden="true"></i> Audit perhitungan</span><span class="an-fee-profit-audit-status ${auditStatusClass}">${esc(auditStatus)}</span></summary>
                 <div class="an-fee-profit-audit-grid">${auditRows}</div>
                 <div class="an-fee-profit-audit-foot">
                     <span>Formula: estimated payout − HPP total − total ads</span>
-                    ${current.profit_ledger?.is_incomplete ? `<span>Periksa HPP dan kondisi retur. COGS retur yang belum terverifikasi tetap dibebankan. HPP tidak lengkap: ${esc(current.profit_ledger.missing_cogs_count)} order.</span>` : ''}
+                    ${current.profit_ledger?.is_incomplete ? `<span>${esc(adsQualityLabel(adsQuality))}. Periksa HPP dan kondisi retur. COGS retur yang belum terverifikasi tetap dibebankan. HPP tidak lengkap: ${esc(current.profit_ledger.missing_cogs_count)} order.</span>` : ''}
                     <span>Basis margin: ${esc(auditMoney(audit.margin_base ?? revenueBasis))} net sales · Ads: ${esc(adSourceLabels[audit.ad_cost_source] || audit.ad_cost_source || 'Tidak diketahui')}</span>
                 </div>
             </details>`,
@@ -600,6 +602,7 @@
         const table = groups.length ? groups.map(group => `<section class="an-cash-group">${renderTable(group.rows, isAll ? group.label : '')}</section>`).join('') : stateMarkup('empty', 'Belum ada order', 'Tidak ada order pada periode ini.');
         sellerFeeDetailCache = new Map();
         const feeKpis = payload.fee_kpis || {};
+        const feeAdsQuality = feeKpis.ads_data_quality;
         const ratioDisplay = value => value === null || value === undefined ? '—' : `${n(value).toFixed(2)}x`;
         const percentDisplay = value => value === null || value === undefined ? '—' : `${n(value).toFixed(1)}%`;
         const feeKpiSection = `<section class="an-fee-order-kpi-section" aria-label="KPI performa iklan dan profit per order">
@@ -607,12 +610,12 @@
             <div class="an-fee-order-kpi-grid">
                 ${cashStat('Net Sales', money(feeKpis.net_sales), 'Basis revenue aktif', 'accent')}
                 ${cashStat('Payout', money(feeKpis.payout), 'Dana cair pada scope aktif', 'settled')}
-                ${cashStat('Ads Spend', money(feeKpis.ad_cost), feeKpis.ad_cost > 0 ? 'Total biaya iklan termasuk PPN' : 'Belum ada biaya iklan', 'fee')}
-                ${cashStat('ROAS Aktual', ratioDisplay(feeKpis.actual_roas), feeKpis.actual_roas === null || feeKpis.actual_roas === undefined ? 'Belum ada ads spend' : 'Blended Net Sales ÷ Ads Spend', 'primary')}
+                ${cashStat('Ads Spend', adsMoney(feeKpis.ad_cost, feeAdsQuality), adsQualityLabel(feeAdsQuality), 'fee')}
+                ${cashStat('ROAS Aktual', ratioDisplay(feeAdsQuality?.is_complete ? feeKpis.actual_roas : null), !feeAdsQuality?.is_complete ? adsQualityLabel(feeAdsQuality) : feeKpis.actual_roas === null || feeKpis.actual_roas === undefined ? 'Belum ada ads spend' : 'Blended Net Sales ÷ Ads Spend', 'primary')}
                 ${cashStat('ROAS Target', ratioDisplay(feeKpis.target_roas), `Target margin ${percentDisplay(feeKpis.target_net_margin)}`, 'accent')}
                 ${cashStat('BEP ROAS', ratioDisplay(feeKpis.break_even_roas), 'Batas impas; di bawah ini rugi', 'neutral')}
                 ${cashStat('Net Profit after Ads', feeKpis.is_profit_available ? signedMoney(feeKpis.net_profit_after_ads) : '—', feeKpis.is_profit_available ? `${percentDisplay(feeKpis.margin_after_ads)} margin setelah ads` : 'Perlu payout cair dan HPP lengkap', feeKpis.is_profit_available && feeKpis.net_profit_after_ads >= 0 ? 'settled' : 'fee')}
-                ${cashStat('Margin after Ads', percentDisplay(feeKpis.margin_after_ads), `Target margin ${percentDisplay(feeKpis.target_net_margin)}`, feeKpis.margin_after_ads !== null && feeKpis.margin_after_ads >= 0 ? 'accent' : 'fee')}
+                ${cashStat('Margin after Ads', percentDisplay(feeKpis.is_profit_available ? feeKpis.margin_after_ads : null), `Target margin ${percentDisplay(feeKpis.target_net_margin)}`, feeKpis.margin_after_ads !== null && feeKpis.margin_after_ads >= 0 ? 'accent' : 'fee')}
             </div>
         </section>`;
         const feeProfitGuardrail = `<div class="an-fee-profit-guardrail" role="note"><div><strong>Target margin bersih 15%</strong><small>Margin minimum setelah marketplace cost dan iklan.</small></div><div><strong>Target ROAS</strong><small>ROAS minimum agar target margin 15% tercapai; BEP tetap menunjukkan batas impas.</small></div></div>`;

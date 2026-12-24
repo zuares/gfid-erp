@@ -1,8 +1,9 @@
- <?php
+<?php
 
-// namespace App\Jobs;
+namespace App\Jobs;
 
 use App\Models\Store;
+use App\Services\Marketplace\Ads\MarketplaceAdsSyncHealthService;
 use App\Services\Marketplace\Shopee\ShopeeWalletTransactionStorageService;
 use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
@@ -62,10 +63,16 @@ class SyncShopeeWalletTransactionsJob implements ShouldQueue
         ], 3600);
 
         try {
-            $result = $service->sync(
-                $store,
-                Carbon::createFromFormat('!Y-m-d', $this->dateFrom, config('app.timezone'))->startOfDay(),
-                Carbon::createFromFormat('!Y-m-d', $this->dateTo, config('app.timezone'))->endOfDay(),
+            $result = app(MarketplaceAdsSyncHealthService::class)->track(
+                $this->storeId,
+                MarketplaceAdsSyncHealthService::SHOPEE_WALLET,
+                $this->dateFrom,
+                $this->dateTo,
+                fn (): array => $service->sync(
+                    $store,
+                    Carbon::createFromFormat('!Y-m-d', $this->dateFrom, config('app.timezone'))->startOfDay(),
+                    Carbon::createFromFormat('!Y-m-d', $this->dateTo, config('app.timezone'))->endOfDay(),
+                ),
             );
             $suffix = ($result['truncated'] ?? false) ? ' sebagian karena batas halaman API tercapai' : '';
 

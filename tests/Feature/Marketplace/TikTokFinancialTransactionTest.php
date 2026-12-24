@@ -363,7 +363,7 @@ class TikTokFinancialTransactionTest extends TestCase
         $this->assertNotNull($store->fresh()->tiktok_financial_last_synced_at);
     }
 
-    public function test_tiktok_cash_out_reconciliation_does_not_become_analytics_ad_cost(): void
+    public function test_analytics_counts_explicit_tiktok_ads_but_not_generic_payments(): void
     {
         $store = $this->createStore();
         MarketplaceTikTokFinancialTransaction::create([
@@ -416,10 +416,10 @@ class TikTokFinancialTransactionTest extends TestCase
             'compare_mode' => 'prev_period',
         ]);
 
-        $this->assertSame(0.0, (float) $summary['current']['ad_cost_before_tax']);
-        $this->assertSame(0.0, (float) $summary['current']['ad_cost']);
-        $this->assertSame('none', $summary['current']['ad_cost_source']);
-        $this->assertSame(0.0, (float) data_get($summary, 'daily.0.ad_cost'));
+        $this->assertSame(9009.01, (float) $summary['current']['ad_cost_before_tax']);
+        $this->assertSame(10000.0, (float) $summary['current']['ad_cost']);
+        $this->assertSame('platform_transaction_fallback', $summary['current']['ad_cost_source']);
+        $this->assertSame(10000.0, (float) data_get($summary, 'daily.0.ad_cost'));
     }
 
     public function test_upsert_is_idempotent_and_non_tiktok_store_is_rejected(): void

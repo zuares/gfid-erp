@@ -43,7 +43,7 @@ class SyncShopeeWalletAdCostCommand extends Command
         $stores = Store::query()
             ->where('status', 'active')
             ->where('is_active', true)
-            ->whereHas('channel', fn ($q) => $q->whereIn('code', ['shopee', 'shp', 'SHOPEE']))
+            ->whereHas('channel', fn ($q) => $q->whereRaw('LOWER(code) IN (?, ?)', ['shopee', 'shp']))
             ->when($storeId, fn ($q) => $q->whereKey((int) $storeId))
             ->orderBy('id')
             ->get();

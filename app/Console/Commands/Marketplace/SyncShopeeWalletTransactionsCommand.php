@@ -37,7 +37,7 @@ class SyncShopeeWalletTransactionsCommand extends Command
             ->with('channel')
             ->where('status', 'active')
             ->where('is_active', true)
-            ->whereHas('channel', fn ($query) => $query->whereIn('code', ['shopee', 'shp', 'SHOPEE']))
+            ->whereHas('channel', fn ($query) => $query->whereRaw('LOWER(code) IN (?, ?)', ['shopee', 'shp']))
             ->when($storeOption !== 'all', fn ($query) => $query->whereKey((int) $storeOption))
             ->orderBy('id')
             ->get();

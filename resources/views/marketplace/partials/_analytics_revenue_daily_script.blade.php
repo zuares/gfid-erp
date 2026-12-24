@@ -23,19 +23,20 @@
             targets.forEach(target => { target.innerHTML = stateMarkup('empty', 'Belum ada data pada periode ini'); });
             return;
         }
+        const quality = ledger.ads_data_quality;
         const kpi = (label, value, note, tone) => `<article class="an-revenue-daily-kpi ${tone}"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(note)}</small></article>`;
         $('revenueDailyKpis').innerHTML = [
             kpi('Sudah cair', money(ledger.cash_payout), 'Payout tercatat', 'is-success'),
             kpi('Belum cair', money(ledger.estimated_unsettled_payout), 'Estimasi payout', 'is-warning'),
             kpi('Profit before ads', revenueProfit(ledger.profit_before_ads), revenueMargin(ledger.margin_before_ads) + ' margin', ''),
-            kpi('Profit after ads', revenueProfit(ledger.profit_after_ads), revenueMargin(ledger.margin_after_ads) + ' margin estimasi', ledger.profit_after_ads < 0 ? 'is-danger' : 'is-success'),
+            kpi('Profit after ads', adsMoney(ledger.profit_after_ads, quality, revenueProfit), adsMargin(ledger.margin_after_ads, quality) + ' margin · ' + adsQualityLabel(quality), quality?.has_data ? (ledger.profit_after_ads < 0 ? 'is-danger' : 'is-success') : ''),
         ].join('');
-        const notice = ledger.is_incomplete ? '<p class="an-revenue-daily-note" role="note"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> Estimasi perlu pemeriksaan HPP, payout, atau kondisi retur.</p>' : '';
+        const notice = ledger.is_incomplete ? '<p class="an-revenue-daily-note" role="note"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> Data iklan atau komponen profit perlu diperiksa. Profit setelah iklan masih sementara. Periksa HPP, payout, dan retur.</p>' : '';
         const headers = ['Tanggal order', 'Sudah cair', 'Belum cair*', 'Est. profit after ads'];
         const cells = (date, item, link) => [
             link ? `<button class="an-revenue-date-link" type="button" data-revenue-date="${esc(date)}" aria-label="Lihat breakdown ${esc(revenueDateLabel(date))}">${esc(revenueDateLabel(date))} <i class="bi bi-chevron-right" aria-hidden="true"></i></button>` : '<strong>Total</strong>',
             esc(money(item.cash_payout)), esc(money(item.estimated_unsettled_payout)),
-            `<strong class="${item.profit_after_ads < 0 ? 'an-revenue-loss' : 'an-revenue-profit'}">${esc(revenueProfit(item.profit_after_ads))}</strong><small class="an-revenue-cell-note">${esc(revenueMargin(item.margin_after_ads))}</small>`,
+            `<strong class="${item.ads_data_quality?.has_data ? (item.profit_after_ads < 0 ? 'an-revenue-loss' : 'an-revenue-profit') : ''}">${esc(adsMoney(item.profit_after_ads, item.ads_data_quality, revenueProfit))}</strong><small class="an-revenue-cell-note">${esc(adsMargin(item.margin_after_ads, item.ads_data_quality))} · ${esc(adsQualityLabel(item.ads_data_quality))}</small>`,
         ];
         dailyTarget.innerHTML = notice + revenueTable(headers,
             rows.map(row => revenueRow(headers, cells(row.date, row.profit_ledger, true))),
@@ -43,7 +44,7 @@
         const selected = revenueSelectedDate ? rows.filter(row => row.date === revenueSelectedDate) : rows;
         $('revenueProfitClearDate').hidden = !revenueSelectedDate;
         const profitHeaders = ['Tanggal', 'Net Sales', 'COGS', 'Iklan', 'Profit before ads', 'Margin before', 'Profit after ads', 'Margin after'];
-        const profitCells = (label, item) => [label, esc(money(item.net_sales)), esc(money(item.cogs)), esc(money(item.ad_cost)), esc(revenueProfit(item.profit_before_ads)), esc(revenueMargin(item.margin_before_ads)), esc(revenueProfit(item.profit_after_ads)), esc(revenueMargin(item.margin_after_ads))];
+        const profitCells = (label, item) => [label, esc(money(item.net_sales)), esc(money(item.cogs)), esc(adsMoney(item.ad_cost, item.ads_data_quality)) + `<small class="an-revenue-cell-note">${esc(adsQualityLabel(item.ads_data_quality))}</small>`, esc(revenueProfit(item.profit_before_ads)), esc(revenueMargin(item.margin_before_ads)), esc(adsMoney(item.profit_after_ads, item.ads_data_quality, revenueProfit)), esc(adsMargin(item.margin_after_ads, item.ads_data_quality))];
         $('revenueProfitTable').innerHTML = selected.length ? notice + revenueTable(profitHeaders,
             selected.map(row => revenueRow(profitHeaders, profitCells(esc(revenueDateLabel(row.date)), row.profit_ledger))),
             revenueSelectedDate ? '' : revenueRow(profitHeaders, profitCells('<strong>Total</strong>', ledger))) : stateMarkup('empty', 'Tanggal tidak tersedia');

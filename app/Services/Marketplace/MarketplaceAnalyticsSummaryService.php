@@ -3,6 +3,7 @@
 namespace App\Services\Marketplace;
 
 use App\Models\MarketplaceOrderSettlement;
+use App\Services\Marketplace\Ads\MarketplaceAdsDataQualityService;
 use App\Services\Marketplace\TikTokShop\TikTokWalletAdCostService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -28,6 +29,8 @@ class MarketplaceAnalyticsSummaryService
 
     private array $adsFactsMemo = [];
 
+    private array $adsQualityMemo = [];
+
     private const SHOPEE_CHANNEL_CODES = ['shopee', 'shp'];
 
     private const TIKTOK_CHANNEL_CODES = ['tiktok', 'ttk', 'tkt', 'tt'];
@@ -42,9 +45,6 @@ class MarketplaceAnalyticsSummaryService
         '450',
         'paid_ads_charge',
         'paid-ads-charge',
-        'SPM_DEDUCT',
-        'spm_deduct',
-        'spm-deduct',
     ];
 
     private const SHOPEE_AD_REFUND_TYPES = [
@@ -89,6 +89,7 @@ class MarketplaceAnalyticsSummaryService
     public function __construct(
         private MarketplaceProfitReportService $profitReport,
         private TikTokWalletAdCostService $tiktokWalletAdCost,
+        private MarketplaceAdsDataQualityService $adsDataQuality,
     ) {}
 
     public function summary(array $filters): array
@@ -163,7 +164,7 @@ class MarketplaceAnalyticsSummaryService
      */
     private function kpiSnapshot(array $filters): array
     {
-        $key = 'marketplace:analytics:snapshot:v3:'.$this->aggregateScopeKey($filters);
+        $key = 'marketplace:analytics:snapshot:v5:'.$this->aggregateScopeKey($filters);
 
         return Cache::remember($key, now()->addSeconds(20), fn (): array => $this->computeKpiSnapshot($filters));
     }
@@ -216,10 +217,26 @@ class MarketplaceAnalyticsSummaryService
         ], $operational), $ads));
 
         $ledger = $this->profitLedger($filters, $cash);
+        $adsQuality = $this->adsQuality($filters);
+        $ledger['total']['ads_data_quality'] = $adsQuality['total'];
+        $ledger['total']['is_incomplete'] = $ledger['total']['is_incomplete'] || ! $adsQuality['total']['is_complete'];
+        foreach ($ledger['days'] as $date => &$day) {
+            $day['ads_data_quality'] = $adsQuality['days'][$date] ?? null;
+            $day['is_incomplete'] = $day['is_incomplete'] || ! ($day['ads_data_quality']['is_complete'] ?? false);
+        }
+        unset($day);
+        $snapshot['ads_data_quality'] = $adsQuality['total'];
         $snapshot = $this->applyProfitLedger($snapshot, $ledger);
         $snapshot['_profit_ledger_days'] = $ledger['days'];
 
         return $snapshot;
+    }
+
+    private function adsQuality(array $filters): array
+    {
+        $key = $this->aggregateScopeKey($filters);
+
+        return $this->adsQualityMemo[$key] ??= $this->adsDataQuality->evaluate($filters, $this->adsFacts($filters));
     }
 
     public function products(array $filters, int $limit = 100): array
@@ -252,12 +269,13 @@ class MarketplaceAnalyticsSummaryService
             ->values()
             ->all();
         $adsCost = (float) ($this->adsAggregate($filters)['ad_cost'] ?? 0);
+        $adsQuality = $this->adsQuality($filters)['total'];
         $totalGrossSales = (float) collect($items)->sum(fn (array $row) => (float) ($row['gross_sales'] ?? 0));
 
         return collect($items)
             ->sortByDesc('gross_sales')
             ->take($limit)
-            ->map(function (array $row) use ($adsCost, $totalGrossSales): array {
+            ->map(function (array $row) use ($adsCost, $totalGrossSales, $adsQuality): array {
                 $grossSales = (float) ($row['gross_sales'] ?? 0);
                 $payout = (float) ($row['payout'] ?? 0);
                 $hpp = (float) ($row['hpp'] ?? 0);
@@ -274,6 +292,7 @@ class MarketplaceAnalyticsSummaryService
                     'payout' => round($payout, 2),
                     'hpp' => round($hpp, 2),
                     'ad_cost' => round($allocatedAdCost, 2),
+                    'ads_data_quality' => $adsQuality,
                     'ad_cost_settlement' => round((float) ($row['ad_cost'] ?? 0), 2),
                     'gross_profit' => round($grossProfit, 2),
                     'operating_profit' => round($operatingProfit, 2),
@@ -570,6 +589,7 @@ class MarketplaceAnalyticsSummaryService
                 }
             }, 'mo.id', 'id');
         $ads = $this->adsAggregate($filters);
+        $adsQuality = $this->adsQuality($filters)['total'];
         $netSales = max(0, (float) ($cashSummary['cash_order_revenue'] ?? 0));
         $payout = (float) ($cashSummary['cash_payout'] ?? 0);
         $adCost = max(0, (float) ($ads['ad_cost'] ?? 0));
@@ -578,7 +598,7 @@ class MarketplaceAnalyticsSummaryService
         $targetNetMargin = self::TARGET_NET_MARGIN_RATE * 100;
         $targetAdBudget = round(max(0, $grossProfit - ($netSales * self::TARGET_NET_MARGIN_RATE)), 2);
         $netProfitAfterAds = round($grossProfit - $adCost, 2);
-        $profitAvailable = $settlement === 'settled' && $missingCogs === 0;
+        $profitAvailable = $settlement === 'settled' && $missingCogs === 0 && $adsQuality['has_data'];
 
         return [
             'scope' => $settlement,
@@ -587,6 +607,8 @@ class MarketplaceAnalyticsSummaryService
             'payout' => round($payout, 2),
             'hpp' => round($hppBasis, 2),
             'ad_cost' => round($adCost, 2),
+            'ads_data_quality' => $adsQuality,
+            'is_profit_final' => $profitAvailable && $adsQuality['is_complete'],
             'ad_cost_source' => (string) ($ads['ad_cost_source'] ?? 'none'),
             'actual_roas' => $adCost > 0 ? round($netSales / $adCost, 2) : null,
             'actual_acos' => $netSales > 0 ? round(($adCost / $netSales) * 100, 2) : null,
@@ -2177,6 +2199,7 @@ class MarketplaceAnalyticsSummaryService
         $cogs = $this->storeCogsSummary($filters)->keyBy(fn ($row) => (string) $row->store_id);
         $operational = $this->operationalStoreSummary($filters)->keyBy(fn ($row) => (string) $row->store_id);
         $ads = $this->adsStoreSummary($filters)->keyBy(fn ($row) => (string) $row->store_id);
+        $adsQualityByStore = $this->adsQuality($filters)['stores'];
         $returnRefunds = $this->returnRefundStoreSummary($filters);
         $unsettled = $this->unsettledStoreSummary($filters);
         $ids = $financial->keys()
@@ -2187,7 +2210,7 @@ class MarketplaceAnalyticsSummaryService
             ->merge($unsettled->keys())
             ->unique();
 
-        return $ids->map(function (string $id) use ($financial, $cogs, $operational, $ads, $returnRefunds, $unsettled, $filters) {
+        return $ids->map(function (string $id) use ($financial, $cogs, $operational, $ads, $adsQualityByStore, $returnRefunds, $unsettled, $filters) {
             $finance = $financial->get($id);
             $cogsRow = $cogs->get($id);
             $ops = $operational->get($id);
@@ -2210,6 +2233,7 @@ class MarketplaceAnalyticsSummaryService
 
             return $this->withRates($this->applyAdCost(array_merge([
                 'store_id' => (int) $id,
+                'ads_data_quality' => $adsQualityByStore[(int) $id] ?? null,
                 'store_name' => $finance?->store_name ?? $ops?->store_name ?? $ad?->store_name ?? 'Tanpa toko',
                 'placed_order_count' => (int) ($ops->placed_order_count ?? 0),
                 'order_total' => (int) ($ops->order_total ?? 0),
@@ -2232,6 +2256,7 @@ class MarketplaceAnalyticsSummaryService
                 'ad_cost_vat' => (float) ($ad->ad_cost_vat ?? 0),
                 'ad_cost' => (float) ($ad->ad_cost ?? 0),
                 'ad_cost_source' => (string) ($ad->ad_cost_source ?? 'none'),
+                'ad_cost_is_estimate' => (bool) ($ad->ad_cost_is_estimate ?? false),
             ]));
         })->sortByDesc('gross_sales')->values()->all();
     }
@@ -2599,6 +2624,7 @@ class MarketplaceAnalyticsSummaryService
                     'ad_cost_before_tax' => (float) ($row['ad_cost_before_tax'] ?? 0),
                     'ad_cost_vat' => (float) ($row['ad_cost_vat'] ?? 0),
                     'ad_cost' => (float) ($row['ad_cost'] ?? 0),
+                    'ad_cost_is_estimate' => (bool) ($row['ad_cost_is_estimate'] ?? false),
                 ]);
             }
 
@@ -2611,6 +2637,7 @@ class MarketplaceAnalyticsSummaryService
                 $row['ad_cost_before_tax'] = round((float) ($adCostByDate['ad_cost_before_tax'] ?? 0), 2);
                 $row['ad_cost_vat'] = round((float) ($adCostByDate['ad_cost_vat'] ?? 0), 2);
                 $row['ad_cost'] = round((float) ($adCostByDate['ad_cost'] ?? 0), 2);
+                $row['ad_cost_is_estimate'] = (bool) ($adCostByDate['ad_cost_is_estimate'] ?? false);
             }
             $row['gross_profit'] = round((float) ($row['payout'] ?? 0) - (float) ($row['hpp'] ?? 0), 2);
             $row['operating_profit'] = round($row['gross_profit'] - (float) ($row['ad_cost'] ?? 0), 2);
@@ -2773,13 +2800,13 @@ class MarketplaceAnalyticsSummaryService
             'ad_cost_vat' => round($beforeTax * self::ADS_VAT_RATE, 2),
             'ad_cost' => round($beforeTax * (1 + self::ADS_VAT_RATE), 2),
             'ad_cost_source' => $source,
-            'ad_cost_is_estimate' => false,
+            'ad_cost_is_estimate' => collect($facts)->contains(fn (array $row): bool => (bool) ($row['is_estimate'] ?? false)),
         ];
     }
 
     private function resolveAdCostSource($facts, float $beforeTax): string
     {
-        if ($beforeTax <= 0) {
+        if (collect($facts)->isEmpty()) {
             return 'none';
         }
 
@@ -2828,6 +2855,7 @@ class MarketplaceAnalyticsSummaryService
                     'ad_cost_before_tax' => round($beforeTax, 2),
                     'ad_cost_vat' => round($beforeTax * self::ADS_VAT_RATE, 2),
                     'ad_cost' => round($beforeTax * (1 + self::ADS_VAT_RATE), 2),
+                    'ad_cost_is_estimate' => $rows->contains(fn (array $row): bool => (bool) ($row['is_estimate'] ?? false)),
                 ];
             })
             ->values()
@@ -2846,13 +2874,9 @@ class MarketplaceAnalyticsSummaryService
                 $rows,
                 (float) $rows->sum(fn (array $row): float => (float) ($row['spend'] ?? 0)),
             ));
-
-        $platformTransactionSpend = $this->platformTransactionAdSpendByStore($filters);
-
-        $storeIds = $spendByStore->keys()
-            ->merge($platformTransactionSpend->keys())
-            ->unique()
-            ->values();
+        $estimateByStore = $adsFacts->groupBy('store_id')
+            ->map(fn ($rows): bool => $rows->contains(fn (array $row): bool => (bool) ($row['is_estimate'] ?? false)));
+        $storeIds = $spendByStore->keys();
 
         if ($storeIds->isEmpty()) {
             return collect();
@@ -2861,113 +2885,17 @@ class MarketplaceAnalyticsSummaryService
         return DB::table('stores as st')
             ->whereIn('st.id', $storeIds->all())
             ->get(['st.id as store_id', 'st.name as store_name'])
-            ->map(function ($row) use ($spendByStore, $sourceByStore, $platformTransactionSpend) {
+            ->map(function ($row) use ($spendByStore, $sourceByStore, $estimateByStore) {
                 $storeId = (int) $row->store_id;
-                $adsDailyBeforeTax = (float) ($spendByStore->get($storeId) ?? 0);
-                $platformTransactionCost = (float) ($platformTransactionSpend->get($storeId) ?? 0);
-
-                if ($adsDailyBeforeTax > 0) {
-                    $row->ad_cost_before_tax = round($adsDailyBeforeTax, 2);
-                    $row->ad_cost_vat = round($adsDailyBeforeTax * self::ADS_VAT_RATE, 2);
-                    $row->ad_cost = round($adsDailyBeforeTax * (1 + self::ADS_VAT_RATE), 2);
-                    $row->ad_cost_source = (string) ($sourceByStore->get($storeId) ?? 'ads_api_or_import');
-
-                    return $row;
-                }
-
-                // Ads Daily can be empty even though the platform has already
-                // recorded an actual advertising deduction. Use the platform
-                // mutation only for that store, never on top of Ads Daily.
-                $row->ad_cost = round(max($platformTransactionCost, 0), 2);
-                $row->ad_cost_before_tax = round($row->ad_cost / (1 + self::ADS_VAT_RATE), 2);
-                $row->ad_cost_vat = round($row->ad_cost - $row->ad_cost_before_tax, 2);
-                $row->ad_cost_source = $row->ad_cost > 0
-                    ? 'platform_transaction_fallback'
-                    : 'none';
+                $beforeTax = (float) ($spendByStore->get($storeId) ?? 0);
+                $row->ad_cost_before_tax = round($beforeTax, 2);
+                $row->ad_cost_vat = round($beforeTax * self::ADS_VAT_RATE, 2);
+                $row->ad_cost = round($beforeTax * (1 + self::ADS_VAT_RATE), 2);
+                $row->ad_cost_source = (string) ($sourceByStore->get($storeId) ?? 'none');
+                $row->ad_cost_is_estimate = (bool) ($estimateByStore->get($storeId) ?? false);
 
                 return $row;
             });
-    }
-
-    /**
-     * Resolve actual TikTok platform advertising mutations per store for the
-     * store-ledger fallback. Shopee is intentionally excluded because its
-     * analytics source policy is Ads Daily only.
-     */
-    private function platformTransactionAdSpendByStore(array $filters)
-    {
-        $storePlatforms = DB::table('stores as st')
-            ->leftJoin('channels as ch', 'ch.id', '=', 'st.channel_id')
-            ->whereIn('st.id', $filters['store_ids'])
-            ->pluck('ch.code', 'st.id')
-            ->map(fn ($code): string => strtolower(trim((string) $code)));
-
-        $spendByStore = collect();
-        $tiktokStoreIds = $storePlatforms
-            ->filter(fn (string $platform): bool => in_array($platform, self::TIKTOK_CHANNEL_CODES, true))
-            ->keys()
-            ->map(fn ($id): int => (int) $id)
-            ->values()
-            ->all();
-
-        if ($tiktokStoreIds !== []) {
-            $tiktokDaily = $this->tiktokWalletAdCost->storeDaily(
-                $tiktokStoreIds,
-                null,
-                $filters['date_from'],
-                $filters['date_to'],
-            );
-            $tiktokDaily
-                ->groupBy(fn (float $value, string $key): string => explode('|', $key, 2)[1])
-                ->each(function ($rows, string $storeId) use ($spendByStore): void {
-                    $spendByStore->put((int) $storeId, round((float) $rows->sum(), 2));
-                });
-        }
-
-        return $spendByStore;
-    }
-
-    private function shopeePlatformAdSpendByStore(array $storeIds, string $dateFrom, string $dateTo): array
-    {
-        if ($storeIds === []) {
-            return [];
-        }
-
-        $spendByStore = $this->aggregateShopeeAdMutations(
-            $storeIds,
-            $dateFrom,
-            $dateTo,
-        );
-
-        $result = [];
-        foreach ($spendByStore as $storeId => $spend) {
-            $storeId = (int) $storeId;
-            if ((float) $spend > 0) {
-                $result[$storeId] = round((float) $spend, 2);
-            }
-        }
-
-        return $result;
-    }
-
-    private function aggregateShopeeAdMutations(array $storeIds, string $dateFrom, string $dateTo): array
-    {
-        $rows = $this->shopeeAdMutationRows($storeIds, $dateFrom, $dateTo);
-
-        return $rows
-            ->groupBy('store_id')
-            ->map(function ($storeRows): float {
-                $total = $storeRows->sum(function ($row): float {
-                    $type = strtolower(str_replace('-', '_', trim((string) $row->transaction_type)));
-                    $isRefund = $type === '451' || str_contains($type, 'refund');
-                    $amount = abs((float) ($row->amount ?? 0));
-
-                    return $isRefund ? -$amount : $amount;
-                });
-
-                return round(max((float) $total, 0), 2);
-            })
-            ->all();
     }
 
     /**
@@ -3018,7 +2946,8 @@ class MarketplaceAnalyticsSummaryService
     /**
      * Return one authoritative ad-spend fact per store/day.
      *
-     * Ads Daily/API facts are the only advertising source for Shopee.
+     * Shopee Ads Daily takes precedence per store/day, with usage charges
+     * and refunds as a provisional wallet fallback. Wallet top-ups are excluded.
      * Imported income reports (including TikTok advertising deductions) fill
      * the gap when a non-Shopee store/day has no positive API spend, matching
      * AdsDashboardService's source policy.
@@ -3084,6 +3013,9 @@ class MarketplaceAnalyticsSummaryService
             ->map(fn ($id): int => (int) $id)
             ->all();
         $shopeeStoreLookup = array_fill_keys($shopeeStoreIds, true);
+        $platformRows = $platformRows->merge(
+            $this->shopeePlatformAdFacts($shopeeStoreIds, $filters['date_from'], $filters['date_to']),
+        );
 
         $apiByKey = $apiRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
         $importedByKey = $importedRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
@@ -3105,8 +3037,10 @@ class MarketplaceAnalyticsSummaryService
             $isShopeeStore = isset($shopeeStoreLookup[(int) $storeId]);
             $source = 'ads_api_or_import';
             if ($isShopeeStore) {
-                $spend = $apiSpend > 0 ? $apiSpend : 0;
-                $source = $apiSpend > 0 ? 'ads_api_or_import' : 'none';
+                // Ads Daily takes precedence for each store/day. Wallet charges
+                // and refunds provide a provisional fallback for missing days.
+                $spend = $apiSpend > 0 ? $apiSpend : $platformSpend;
+                $source = $apiSpend > 0 ? 'ads_api_or_import' : 'platform_transaction_fallback';
             } else {
                 $spend = $platformMutationIsPrimary && $platformSpend > 0
                     ? $platformSpend
@@ -3121,17 +3055,17 @@ class MarketplaceAnalyticsSummaryService
                                 : ($platformSpend > 0 ? $platformSpend : 0))));
             }
 
-            if (! $isShopeeStore && $platformMutationIsPrimary && $platformSpend > 0) {
-                // Platform wallet mutation is the actual cash movement and
-                // must win over other cost sources for the same store/day.
-                $source = 'platform_transaction_fallback';
-            } elseif ($apiSpend <= 0 && $importedSpend <= 0 && $settlementSpend > 0) {
-                $source = 'settlement_fallback';
-            } elseif ($apiSpend <= 0 && $importedSpend <= 0 && $settlementSpend <= 0 && $platformSpend > 0) {
-                $source = 'platform_transaction_fallback';
+            if (! $isShopeeStore) {
+                if ($platformMutationIsPrimary && $platformSpend > 0) {
+                    $source = 'platform_transaction_fallback';
+                } elseif ($apiSpend <= 0 && $importedSpend <= 0 && $settlementSpend > 0) {
+                    $source = 'settlement_fallback';
+                } elseif ($apiSpend <= 0 && $importedSpend <= 0 && $settlementSpend <= 0 && $platformSpend > 0) {
+                    $source = 'platform_transaction_fallback';
+                }
             }
 
-            if ($spend <= 0) {
+            if ($spend == 0 && ! ($isShopeeStore && $apiSpend <= 0 && $platform !== null)) {
                 continue;
             }
 
@@ -3140,6 +3074,7 @@ class MarketplaceAnalyticsSummaryService
                 'date' => $date,
                 'spend' => $spend,
                 'source' => $source,
+                'is_estimate' => $isShopeeStore && $apiSpend <= 0,
                 'primary' => false,
             ];
         }
@@ -3159,12 +3094,6 @@ class MarketplaceAnalyticsSummaryService
      */
     private function platformTransactionAdFacts(array $filters): array
     {
-        $storePlatforms = DB::table('stores as st')
-            ->leftJoin('channels as ch', 'ch.id', '=', 'st.channel_id')
-            ->whereIn('st.id', $filters['store_ids'])
-            ->pluck('ch.code', 'st.id')
-            ->map(fn ($code): string => strtolower(trim((string) $code)));
-
         $facts = collect();
         $tiktokStoreIds = DB::table('stores as st')
             ->join('channels as ch', 'ch.id', '=', 'st.channel_id')
@@ -3198,9 +3127,9 @@ class MarketplaceAnalyticsSummaryService
     }
 
     /**
-     * Resolve Shopee wallet advertising mutations at store/day grain.
-     * Wallet amounts include tax, so convert the net actual deduction to the
-     * before-tax basis used by Ads Daily before adsAggregate adds VAT.
+     * Resolve Shopee usage charges and refunds at store/day grain.
+     * Treat wallet amounts as tax-inclusive under the existing wallet
+     * convention. These facts remain estimates until the tax basis is verified.
      *
      * Both Shopee wallet tables are read and deduplicated by provider
      * transaction ID. This keeps legacy-only rows during the migration while
@@ -3222,18 +3151,14 @@ class MarketplaceAnalyticsSummaryService
 
         $rows = [];
         foreach ($spendByDate as $key => $actualCost) {
-            $spend = round(max($actualCost, 0) / (1 + self::ADS_VAT_RATE), 2);
-
-            if ($spend <= 0) {
-                continue;
-            }
+            $spend = round($actualCost / (1 + self::ADS_VAT_RATE), 2);
 
             [$storeId, $date] = explode('|', $key, 2);
             $rows[] = [
                 'store_id' => (int) $storeId,
                 'date' => $date,
                 'spend' => $spend,
-                'primary' => true,
+                'primary' => false,
             ];
         }
 
@@ -3246,17 +3171,27 @@ class MarketplaceAnalyticsSummaryService
 
         return $rows
             ->filter(fn ($row): bool => filled($row->transaction_created_at))
+            ->filter(fn ($row): bool => in_array(
+                strtolower(str_replace('-', '_', trim((string) $row->transaction_type))),
+                ['450', 'paid_ads_charge', '451', 'paid_ads_refund'],
+                true,
+            ))
             ->groupBy(fn ($row): string => (int) $row->store_id.'|'.substr((string) $row->transaction_created_at, 0, 10))
             ->map(function ($storeDayRows): float {
                 $total = $storeDayRows->sum(function ($row): float {
                     $type = strtolower(str_replace('-', '_', trim((string) $row->transaction_type)));
-                    $isRefund = $type === '451' || str_contains($type, 'refund');
+                    // SPM_DEDUCT is a wallet top-up. Only usage charges and
+                    // refunds belong in advertising expense.
+                    if (! in_array($type, ['450', 'paid_ads_charge', '451', 'paid_ads_refund'], true)) {
+                        return 0.0;
+                    }
+                    $isRefund = in_array($type, ['451', 'paid_ads_refund'], true);
                     $amount = abs((float) ($row->amount ?? 0));
 
                     return $isRefund ? -$amount : $amount;
                 });
 
-                return round(max((float) $total, 0), 2);
+                return round((float) $total, 2);
             })
             ->all();
     }

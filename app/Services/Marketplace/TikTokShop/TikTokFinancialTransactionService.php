@@ -168,7 +168,11 @@ class TikTokFinancialTransactionService
             $items = array_merge($items, $page['items']);
             $lastPage = $page;
             $next = (string) data_get($page, 'pagination.next_page_token', '');
-            if ($next === '' || $next === $pageToken) {
+            if ($next === '') {
+                break;
+            }
+            if ($next === $pageToken) {
+                $truncated = true;
                 break;
             }
             if ($pages >= 100) {
@@ -555,7 +559,11 @@ class TikTokFinancialTransactionService
             }
 
             $nextStatementToken = $this->nextPageToken($statementResponse);
-            if ($nextStatementToken === '' || $nextStatementToken === $statementToken) {
+            if ($nextStatementToken === '') {
+                break;
+            }
+            if ($nextStatementToken === $statementToken) {
+                $truncated = true;
                 break;
             }
             if ($statementPages >= $maxPages) {
@@ -641,7 +649,11 @@ class TikTokFinancialTransactionService
             }
 
             $nextPageToken = $this->nextPageToken($response);
-            if ($nextPageToken === '' || $nextPageToken === $pageToken) {
+            if ($nextPageToken === '') {
+                break;
+            }
+            if ($nextPageToken === $pageToken) {
+                $truncated = true;
                 break;
             }
             if ($pages >= $maxPages) {
@@ -869,7 +881,7 @@ class TikTokFinancialTransactionService
             }
         }
 
-        return [];
+        throw new RuntimeException('Respons Finance TikTok tidak memiliki daftar transaksi yang valid.');
     }
 
     private function persist(array $item): void
@@ -1059,7 +1071,7 @@ class TikTokFinancialTransactionService
             }
         }
 
-        return [];
+        throw new RuntimeException('Respons Finance TikTok tidak memiliki daftar statement yang valid.');
     }
 
     /** @return array<int, array<string, mixed>> */
@@ -1075,7 +1087,7 @@ class TikTokFinancialTransactionService
             }
         }
 
-        return [];
+        throw new RuntimeException('Respons Finance TikTok tidak memiliki daftar transaksi statement yang valid.');
     }
 
     private function nextPageToken(array $response): string

@@ -45,7 +45,7 @@ class SyncTikTokFinancialTransactionsCommand extends Command
             ->with('channel')
             ->where('status', 'active')
             ->where('is_active', true)
-            ->whereHas('channel', fn ($query) => $query->whereIn('code', ['tiktok', 'ttk', 'tkt', 'tt']))
+            ->whereHas('channel', fn ($query) => $query->whereRaw('LOWER(code) IN (?, ?, ?, ?)', ['tiktok', 'ttk', 'tkt', 'tt']))
             ->when($storeOption !== 'all', fn ($query) => $query->whereKey((int) $storeOption))
             ->get();
 

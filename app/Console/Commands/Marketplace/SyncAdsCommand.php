@@ -46,7 +46,7 @@ class SyncAdsCommand extends Command
             $from = $minFrom;
         }
 
-        $query = Store::whereHas('channel', fn ($q) => $q->whereIn('code', ['SHOPEE', 'SHP', 'shopee']))
+        $query = Store::whereHas('channel', fn ($q) => $q->whereRaw('LOWER(code) IN (?, ?)', ['shopee', 'shp']))
             ->where('status', 'active')
             ->where('is_active', true)
             // Token yang dicabut/expired tidak boleh memicu penarikan otomatis.
