@@ -4151,6 +4151,8 @@ class MarketplaceController extends Controller
             $voucherTokoTotal = 0.0;
             $voucherPlatformTotal = 0.0;
             $adCostTotal = 0.0;
+            $embeddedTikTokAds = 0.0;
+            $tiktokStoreIds = array_fill_keys(app(MarketplaceIncomeAdSpendService::class)->tiktokStoreIds(), true);
             $countSelesai = 0;
             $countBatal = 0;
             $countPenyesuaian = 0;
@@ -4299,6 +4301,9 @@ class MarketplaceController extends Controller
                     $kpiMarketplace += max($feeSeller - $affiliateCommission, 0);
                     $sellerFeeTotal += $feeSeller;
                     $kpiNet += (float) $s->final_income;
+                    if ($isFinalSettlement && isset($tiktokStoreIds[(int) $s->store_id])) {
+                        $embeddedTikTokAds += (float) $s->ad_cost;
+                    }
                 }
             }
 
@@ -4341,7 +4346,7 @@ class MarketplaceController extends Controller
                 'estimate_shopee_count' => $estimatedShopeeCount,
                 'estimate_manual_count' => $estimatedManualCount,
                 'estimate_last_synced_at' => $estimateLastSyncedAt?->toISOString(),
-                ...app(MarketplaceIncomeAdSpendService::class)->profitSummary($request, $kpiNet - $kpiCogs),
+                ...app(MarketplaceIncomeAdSpendService::class)->profitSummary($request, $kpiNet - $kpiCogs, $embeddedTikTokAds),
             ];
         } else {
             $meta = null; // Frontend can preserve previous KPI state on page change

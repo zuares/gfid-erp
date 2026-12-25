@@ -164,6 +164,8 @@ class MarketplaceFinanceController extends Controller
         }
 
         $settlements = $settlementQuery->get();
+        $embeddedTikTokAds = 0.0;
+        $tiktokStoreIds = array_fill_keys(app(MarketplaceIncomeAdSpendService::class)->tiktokStoreIds(), true);
 
         // Tab Produk harus tetap mencakup order pending yang belum sempat
         // mempunyai row settlement. Row sintetis ini hanya untuk agregasi UI;
@@ -269,6 +271,10 @@ class MarketplaceFinanceController extends Controller
                     $estimatedNetIncomeOrder = $estimatedEscrowAmount;
                 } elseif (! $isSettled && $estimatedNetIncomeOrder <= 0) {
                     $estimatedNetIncomeOrder = max($grossAfterVoucherTokoOrder * 0.76, 0);
+                }
+                if ($isSettled && ! $isCancelledOrReturned && ! $isReturning
+                    && isset($tiktokStoreIds[(int) $settlement->store_id])) {
+                    $embeddedTikTokAds += (float) $settlement->ad_cost * $share;
                 }
                 $lineIncome = $estimatedNetIncomeOrder * $share;
                 $lineProfit = $lineIncome - $lineCogs;
@@ -438,7 +444,7 @@ class MarketplaceFinanceController extends Controller
                 'top_profit_list' => $topProfitList,
                 'top_qty_list' => $topQtyList,
                 'top_margin_list' => $topMarginList,
-                ...app(MarketplaceIncomeAdSpendService::class)->profitSummary($request, $totalProfit),
+                ...app(MarketplaceIncomeAdSpendService::class)->profitSummary($request, $totalProfit, $embeddedTikTokAds),
             ],
         ]);
     }
