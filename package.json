@@ -3,7 +3,7 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "build": "vite build",
+        "build": "vite build && node tools/verify-vite-build.mjs",
         "dev": "vite",
         "ngrok-connect": "ngrok http --url=unframed-sprang-sequence.ngrok-free.dev --host-header=gfid-dev.test 80",
         "ngrok": "ngrok http --url=unframed-sprang-sequence.ngrok-free.dev --host-header=gfid-dev.test 80"
