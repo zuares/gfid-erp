@@ -25,3 +25,19 @@ node tools/verify-vite-build.mjs
 ```
 
 Then open `/design-system` while signed in and confirm the interface loads.
+
+## Server without Node.js
+
+Build locally from the deployed revision. Copy the resulting `public/build`
+directory to a private staging directory on the server. From the project root,
+run the PHP installer from this repository with the staging path:
+
+```sh
+php tools/install-design-system-build.php /path/to/staged-build
+```
+
+The installer copies the design system assets, backs up the existing manifest in
+`storage/app/design-system-deploy-backups`, and atomically updates the relevant
+manifest entries. Existing application entries are preserved. Keep the backup
+until the signed-in page has been checked. Remove the staging directory after
+verification. If shared entries conflict, deploy the full matching build instead.
