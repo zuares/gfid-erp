@@ -1058,6 +1058,7 @@
     .an-sales-trend-summary-content { min-width: 0; }
     .an-sales-trend-summary-label { overflow: hidden; color: var(--dsh-muted, #6b7280); font-size: .56rem; font-weight: 800; letter-spacing: .035em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
     .an-sales-trend-summary-value { overflow: hidden; margin-top: .08rem; color: var(--text, #0f172a); font-size: .74rem; font-weight: 850; text-overflow: ellipsis; white-space: nowrap; }
+    .an-sales-trend-summary-tax { display: block; margin-top: .12rem; color: var(--dsh-muted, #6b7280); font-size: .62rem; font-weight: 750; }
     .an-sales-trend-summary-delta { display: inline-flex; margin-top: .07rem; font-size: .56rem; font-weight: 800; }
     .an-sales-trend-summary-delta.good { color: #15803d; }
     .an-sales-trend-summary-delta.bad { color: #b91c1c; }
@@ -2170,11 +2171,12 @@
             grossProfit,
             profit: n(row?.operating_profit ?? (grossProfit - adCost)),
             adCost,
+            adCostBeforeTax: row?.ad_cost_before_tax != null ? n(row.ad_cost_before_tax)
+                : (row?.ads_available && adCost === 0 ? 0 : null),
             adsAvailable: row?.ads_available ?? (row?.ad_cost != null),
             adsComplete: Boolean(row?.ads_data_quality?.is_complete),
             orders,
             qty: n(row?.qty),
-            avgOrder: orders > 0 ? grossSales / orders : 0,
         };
     };
     const salesDelta = (value, baseline, lowerIsBetter = false) => {
@@ -2205,13 +2207,18 @@
             ['Penjualan harian', 'sales', 'bi-graph-up-arrow', false],
             ['Estimasi payout', 'payout', 'bi-wallet2', false],
             ['Profit operasional', 'profit', 'bi-bar-chart-line', false],
-            ['Biaya iklan', 'adCost', 'bi-megaphone', true],
+            ['Biaya iklan · termasuk PPN', 'adCost', 'bi-megaphone', true],
         ];
+        const beforeTaxRows = currentRows.filter(row => row.adsAvailable && row.adCostBeforeTax != null);
+        const beforeTaxTotal = beforeTaxRows.reduce((sum, row) => sum + row.adCostBeforeTax, 0);
         $('anSalesTrendSummary').innerHTML = items.map(([label, key, icon, lowerIsBetter]) => {
             const delta = salesDelta(currentTotals[key], previousTotals[key], lowerIsBetter);
             const adsPartial = key === 'adCost' && currentRows.some(row => !row.adsComplete);
-            const adsMissing = key === 'adCost' && currentRows.length > 0 && !currentRows.some(row => row.adsAvailable);
-            return `<div class="an-sales-trend-summary-card"><span class="an-sales-trend-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span><div class="an-sales-trend-summary-content"><div class="an-sales-trend-summary-label">${label}</div><div class="an-sales-trend-summary-value">${adsMissing ? 'Belum tersedia' : money(currentTotals[key])}</div><span class="an-sales-trend-summary-delta ${adsPartial ? 'neutral' : delta.tone}">${adsPartial ? 'Sinkronisasi belum lengkap' : delta.label + ' vs pembanding'}</span></div></div>`;
+            const adsMissing = key === 'adCost' && !currentRows.some(row => row.adsAvailable);
+            const taxDetail = key === 'adCost'
+                ? `<span class="an-sales-trend-summary-tax">Sebelum PPN · ${beforeTaxRows.length ? money(beforeTaxTotal) : 'Belum tersedia'}</span>`
+                : '';
+            return `<div class="an-sales-trend-summary-card"><span class="an-sales-trend-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span><div class="an-sales-trend-summary-content"><div class="an-sales-trend-summary-label">${label}</div><div class="an-sales-trend-summary-value">${adsMissing ? 'Belum tersedia' : money(currentTotals[key])}</div>${taxDetail}<span class="an-sales-trend-summary-delta ${adsPartial ? 'neutral' : delta.tone}">${adsPartial ? 'Sinkronisasi belum lengkap' : delta.label + ' vs pembanding'}</span></div></div>`;
         }).join('');
         $('anSalesTrendTotal').textContent = money(currentTotals.sales);
         return { currentTotals, previousTotals };
@@ -2310,14 +2317,14 @@
                     true, '', row.adsComplete ? '' : 'Sementara');
             const cells = [
                 tableCell(row.orders, previousRow.orders, number), tableCell(row.qty, previousRow.qty, number),
-                tableCell(row.avgOrder, previousRow.avgOrder, money), tableCell(row.grossSales, previousRow.grossSales),
+                tableCell(row.grossSales, previousRow.grossSales),
                 tableCell(row.netSales, previousRow.netSales), tableCell(row.paid, previousRow.paid), feeCell,
                 tableCell(row.payout, previousRow.payout), tableCell(row.cogs, previousRow.cogs, money, true),
                 metricCell(row.grossProfit, row.netSales, previousRow.grossProfit, false, row.grossProfit < 0 ? 'is-negative' : 'is-positive'),
                 adsCell, metricCell(row.profit, row.netSales, previousRow.profit, false, row.profit < 0 ? 'is-negative' : 'is-positive')
             ];
             return `<tr><th scope="row">${esc(salesPeriodLabel(row.date))}</th>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`;
-        }).join('') : `<tr><td colspan="13">${stateMarkup('empty', 'Belum ada rincian harian', 'Belum ada rincian harian pada periode ini.')}</td></tr>`;
+        }).join('') : `<tr><td colspan="12">${stateMarkup('empty', 'Belum ada rincian harian', 'Belum ada rincian harian pada periode ini.')}</td></tr>`;
         const dailyNote = $('anSalesDailyNote');
         if (dailyNote) {
             dailyNote.textContent = currentRows.length
@@ -2354,8 +2361,12 @@
     };
     async function loadStores() {
         if (storesLoaded) return stores;
-        stores = await api('/api/marketplace/stores?active_only=0').catch(() => []);
-        storesLoaded = true;
+        try {
+            stores = await api('/api/marketplace/stores?active_only=0');
+            storesLoaded = true;
+        } catch (error) {
+            console.warn('Daftar toko belum dapat dimuat', error);
+        }
         fillStores();
         return stores;
     }
@@ -2685,7 +2696,13 @@
     });
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && $('cohortDetailModal').classList.contains('is-open')) closeCohortDetail(); });
     $('anPlatform').value = initialPlatform || '';
-    $('anStore').value = initialStore || '';
+    // A select cannot retain a value until its option exists. Seed the
+    // selection before the first analytics request and replace its label
+    // when the store list has loaded.
+    if (initialStore) {
+        const storeId = String(initialStore);
+        $('anStore').add(new Option(`Toko #${storeId}`, storeId, true, true));
+    }
     const initialParams = new URLSearchParams(location.search);
     const initialView = initialParams.get('view') || initialParams.get('tab');
     const normalizedInitialView = initialView === 'summary' ? 'overview' : initialView;

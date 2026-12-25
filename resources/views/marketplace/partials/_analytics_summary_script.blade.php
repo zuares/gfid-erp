@@ -13,7 +13,7 @@
         if (note) note.textContent = message;
     }
     function fillStores() {
-        const current = selectedStore() || String(initialStore || '');
+        const current = selectedStore();
         const platform = selectedPlatform();
         const platformCodes = platform === 'shopee' ? ['shopee', 'shp'] : ['tiktok', 'ttk', 'tkt', 'tt'];
         const unique = new Map(stores
@@ -21,6 +21,8 @@
             .filter(store => !platform || platformCodes.includes(String(store.channel?.code || '').toLowerCase()))
             .filter(store => store.is_active !== false || String(store.id) === current)
             .map(store => [String(store.id), store.name || `Toko #${store.id}`]));
+        // Keep the active selection while store options are still loading.
+        if (current && !storesLoaded && !unique.has(current)) unique.set(current, `Toko #${current}`);
         $('anStore').innerHTML = '<option value="">Semua toko</option>' + [...unique.entries()]
             .sort((a,b) => a[1].localeCompare(b[1]))
             .map(([id,name]) => `<option value="${esc(id)}">${esc(name)}</option>`)

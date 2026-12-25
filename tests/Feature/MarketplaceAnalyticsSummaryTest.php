@@ -20,6 +20,41 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_selected_store_scopes_daily_sales_fees_and_ads(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $stores = [];
+        foreach (['A' => 100000, 'B' => 300000] as $code => $sales) {
+            $store = Store::create([
+                'channel_id' => $channel->id, 'code' => 'FILTER-'.$code,
+                'name' => $code, 'status' => 'active', 'is_active' => true,
+            ]);
+            $stores[$code] = $store;
+            $order = $this->order($store, 'COMPLETED', $sales);
+            MarketplaceOrderSettlement::create([
+                'store_id' => $store->id, 'order_id' => $order->id,
+                'channel_order_id' => $order->channel_order_id, 'final_income' => $sales * .8,
+                'commission_fee' => $sales * .2, 'settlement_time' => '2026-09-18 10:00:00',
+            ]);
+            DB::table('marketplace_ads_dailies')->insert([
+                'store_id' => $store->id, 'date' => '2026-09-17', 'spend' => $sales / 10,
+            ]);
+        }
+        $service = app(MarketplaceAnalyticsSummaryService::class);
+        foreach (['A' => 100000, 'B' => 300000] as $code => $sales) {
+            $summary = $service->summary([
+                'store_id' => $stores[$code]->id, 'platform' => 'shopee',
+                'date_from' => '2026-09-17', 'date_to' => '2026-09-17',
+            ]);
+            $day = $summary['daily'][0];
+            $this->assertEquals($sales, $summary['current']['gmv']);
+            $this->assertEquals($sales, $day['net_sales']);
+            $this->assertEquals($sales * .2, $day['marketplace_fees']);
+            $this->assertEquals($sales * .111, $day['ad_cost']);
+            $this->assertSame([$code], collect($summary['stores'])->pluck('store_name')->all());
+        }
+    }
+
     public function test_daily_sales_exposes_marketplace_fees_for_all_revenue_orders(): void
     {
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
