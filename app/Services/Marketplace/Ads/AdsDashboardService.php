@@ -296,11 +296,11 @@ class AdsDashboardService
 
                 if ($shopRow && ($shopHasData || (! $campaignHasData && ! $gmsHasData))) {
                     return [$date => [
-                        'spend' => (float) ($shopRow->spend ?? 0),
-                        'impressions' => (int) ($shopRow->impressions ?? 0),
-                        'clicks' => (int) ($shopRow->clicks ?? 0),
-                        'orders' => (int) ($shopRow->orders ?? 0),
-                        'gmv' => (float) ($shopRow->gmv ?? 0),
+                        'spend' => (float) ($shopRow->spend ?? 0) + (float) ($gmsRow->spend ?? 0),
+                        'impressions' => (int) ($shopRow->impressions ?? 0) + (int) ($gmsRow->impressions ?? 0),
+                        'clicks' => (int) ($shopRow->clicks ?? 0) + (int) ($gmsRow->clicks ?? 0),
+                        'orders' => (int) ($shopRow->orders ?? 0) + (int) ($gmsRow->orders ?? 0),
+                        'gmv' => (float) ($shopRow->gmv ?? 0) + (float) ($gmsRow->gmv ?? 0),
                     ]];
                 }
 
@@ -704,20 +704,17 @@ class AdsDashboardService
             $dates = $shop->keys()->merge($campaign->keys())->merge($gms->keys())->unique()->sort()->values();
 
             return $dates->mapWithKeys(function (string $date) use ($shop, $campaign, $gms) {
-                // Shop daily adalah total Seller Center dan menjadi sumber
-                // utama seluruh tipe iklan. Jangan tambahkan GMS lagi di sini;
-                // GMV Max Auto hanya ditampilkan sebagai rincian terpisah.
-                // Campaign regular + GMS hanya menjadi fallback ketika shop
-                // daily tidak tersedia untuk tanggal tersebut.
+                // Shop daily covers CPC. GMS is a separate parent total;
+                // item-level GMS must not be added to the same total.
                 $shopRow = $shop->get($date);
                 if ($shopRow) {
                     return [$date => (object) [
                         'date' => $date,
-                        'impressions' => (int) ($shopRow->impressions ?? 0),
-                        'clicks' => (int) ($shopRow->clicks ?? 0),
-                        'spend' => (float) ($shopRow->spend ?? 0),
-                        'orders' => (int) ($shopRow->orders ?? 0),
-                        'gmv' => (float) ($shopRow->gmv ?? 0),
+                        'impressions' => (int) ($shopRow->impressions ?? 0) + (int) ($gms->get($date)->impressions ?? 0),
+                        'clicks' => (int) ($shopRow->clicks ?? 0) + (int) ($gms->get($date)->clicks ?? 0),
+                        'spend' => (float) ($shopRow->spend ?? 0) + (float) ($gms->get($date)->spend ?? 0),
+                        'orders' => (int) ($shopRow->orders ?? 0) + (int) ($gms->get($date)->orders ?? 0),
+                        'gmv' => (float) ($shopRow->gmv ?? 0) + (float) ($gms->get($date)->gmv ?? 0),
                     ]];
                 }
 

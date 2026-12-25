@@ -408,7 +408,7 @@ class MarketplaceAnalyticsSummaryService
      */
     private function kpiSnapshot(array $filters): array
     {
-        $key = 'marketplace:analytics:snapshot:v10:'.$this->aggregateScopeKey($filters);
+        $key = 'marketplace:analytics:snapshot:v11:'.$this->aggregateScopeKey($filters);
 
         return Cache::remember($key, now()->addSeconds(20), fn (): array => $this->computeKpiSnapshot($filters));
     }
@@ -3337,7 +3337,7 @@ class MarketplaceAnalyticsSummaryService
         $campaignRows = DB::table('marketplace_ad_campaign_dailies')
             ->whereBetween('date', [$filters['date_from'], $filters['date_to']])
             ->whereIn('store_id', $filters['store_ids'])
-            ->selectRaw('store_id, date, COALESCE(SUM(expense), 0) AS spend')
+            ->selectRaw("store_id, date, COALESCE(SUM(expense), 0) AS spend, COALESCE(SUM(CASE WHEN channel_campaign_id LIKE 'GMS-%' THEN expense ELSE 0 END), 0) AS gms_spend")
             ->groupBy('store_id', 'date')
             ->get();
 
@@ -3399,6 +3399,7 @@ class MarketplaceAnalyticsSummaryService
             $platform = $platformByKey->get($key);
             $apiSpend = (float) ($api->spend ?? 0);
             $campaignSpend = (float) ($campaign->spend ?? 0);
+            $gmsSpend = (float) ($campaign->gms_spend ?? 0);
             $importedSpend = (float) ($imported->spend ?? 0);
             $settlementSpend = (float) ($settlement->spend ?? 0);
             $platformSpend = (float) ($platform['spend'] ?? 0);
@@ -3409,9 +3410,11 @@ class MarketplaceAnalyticsSummaryService
             if ($isShopeeStore) {
                 // Prefer the shop total. Campaign, import and wallet data
                 // cover days when the shop total is missing or zero.
-                $spend = $apiSpend > 0 ? $apiSpend
+                // Shop Daily is CPC-only. The GMS parent is a separate store
+                // total; item-level GMS rows must never be added again.
+                $spend = $apiSpend > 0 ? $apiSpend + $gmsSpend
                     : ($campaignSpend > 0 ? $campaignSpend : ($importedSpend > 0 ? $importedSpend : $platformSpend));
-                $source = $apiSpend > 0 ? 'ads_api_or_import'
+                $source = $apiSpend > 0 ? ($gmsSpend > 0 ? 'shopee_cpc_gms_daily' : 'ads_api_or_import')
                     : ($campaignSpend > 0 ? 'campaign_daily_fallback'
                         : ($importedSpend > 0 ? 'imported_spend' : 'platform_transaction_fallback'));
             } else {

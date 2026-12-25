@@ -230,8 +230,25 @@ class ShopeeAdsSyncService
         }
     }
 
-    public function syncShopDailyPerformance(Store $store, string $dateFrom, string $dateTo, MarketplaceAdsSyncRun $run): void
+    public function syncShopDailyPerformance(Store $store, string $dateFrom, string $dateTo, MarketplaceAdsSyncRun $run): array
     {
+        $start = Carbon::parse($dateFrom)->startOfDay();
+        $end = Carbon::parse($dateTo)->startOfDay();
+        if ($start->gt($end)) {
+            throw new \InvalidArgumentException('Tanggal awal iklan melewati tanggal akhir.');
+        }
+        if ($start->diffInDays($end) >= 30) {
+            $covered = [];
+            $partial = false;
+            for ($day = $start->copy(); $day->lte($end); $day->addDays(30)) {
+                $chunkEnd = $day->copy()->addDays(29)->min($end);
+                $result = $this->syncShopDailyPerformance($store, $day->toDateString(), $chunkEnd->toDateString(), $run);
+                $covered = array_merge($covered, $result['covered_dates']);
+                $partial = $partial || $result['partial'];
+            }
+
+            return ['partial' => $partial, 'covered_dates' => $covered];
+        }
         $run->total_requests++;
         $res = $this->api->getAdsShopDailyPerformance($store, Carbon::parse($dateFrom)->format('d-m-Y'), Carbon::parse($dateTo)->format('d-m-Y'));
         
@@ -245,9 +262,17 @@ class ShopeeAdsSyncService
         }
         $run->total_received += count($list);
         
+        $seen = [];
+        $covered = [];
+        $invalid = false;
         foreach ($list as $d) {
-            if (empty($d['date'])) continue;
-            $dateObj = Carbon::createFromFormat('d-m-Y', $d['date']);
+            $date = is_array($d) ? $this->normalizeAdsMetricDate($d['date'] ?? null) : null;
+            if (! $date || $date < $dateFrom || $date > $dateTo || isset($seen[$date])) {
+                $invalid = true;
+                continue;
+            }
+            $seen[$date] = true;
+            $dateObj = Carbon::parse($date);
             $record = MarketplaceAdsDaily::where('store_id', $store->id)
                 ->whereDate('date', $dateObj)
                 ->first();
@@ -256,7 +281,6 @@ class ShopeeAdsSyncService
                 'impressions' => $d['impression'] ?? $d['impressions'] ?? 0,
                 'clicks'      => $d['clicks'] ?? $d['click'] ?? 0,
                 'ctr'         => $d['ctr'] ?? null,
-                'spend'       => $d['expense'] ?? $d['spend'] ?? 0,
                 'orders'      => $d['broad_order'] ?? $d['direct_order'] ?? $d['orders'] ?? 0,
                 'gmv'         => $d['broad_gmv'] ?? $d['gmv'] ?? (isset($d['expense'], $d['direct_roi']) ? $d['expense'] * $d['direct_roi'] : ($d['direct_order_amount'] ?? 0)),
                 'roas'        => $d['broad_roi'] ?? $d['direct_roi'] ?? $d['roas'] ?? null,
@@ -264,6 +288,16 @@ class ShopeeAdsSyncService
                 'cvr'         => $d['conversion_rate'] ?? null,
                 'raw_json'    => $d,
             ];
+            if (is_numeric($d['expense'] ?? $d['spend'] ?? null)) {
+                $payload['spend'] = max(0, (float) ($d['expense'] ?? $d['spend']));
+                $covered[] = $date;
+            } else {
+                // A missing metric must not erase a previously synced spend.
+                $invalid = true;
+                if (! $record) {
+                    continue;
+                }
+            }
             
             if ($record) {
                 $record->update($payload);
@@ -276,6 +310,10 @@ class ShopeeAdsSyncService
             
             $run->total_updated++;
         }
+
+        $expected = (int) Carbon::parse($dateFrom)->diffInDays(Carbon::parse($dateTo)) + 1;
+
+        return ['partial' => $invalid || count($covered) < $expected, 'covered_dates' => $covered];
     }
 
     public function syncCampaignDailyPerformance(Store $store, string $dateFrom, string $dateTo, MarketplaceAdsSyncRun $run): bool
@@ -296,11 +334,16 @@ class ShopeeAdsSyncService
         $chunks = array_chunk($campaigns, self::CAMPAIGN_PERFORMANCE_CHUNK_SIZE);
         $hasFailure = false;
 
-        foreach ($chunks as $chunk) {
-            usleep(250000); // Rate limiter: 0.25 detik
+        $start = Carbon::parse($dateFrom)->startOfDay();
+        $end = Carbon::parse($dateTo)->startOfDay();
+        for ($day = $start; $day->lte($end); $day->addDays(30)) {
+            $chunkEnd = $day->copy()->addDays(29)->min($end)->toDateString();
+            foreach ($chunks as $chunk) {
+                usleep(250000); // Rate limiter: 0.25 detik
 
-            if (! $this->syncCampaignDailyChunk($store, $chunk, $dateFrom, $dateTo, $run)) {
-                $hasFailure = true;
+                if (! $this->syncCampaignDailyChunk($store, $chunk, $day->toDateString(), $chunkEnd, $run)) {
+                    $hasFailure = true;
+                }
             }
         }
 
@@ -492,17 +535,24 @@ class ShopeeAdsSyncService
 
         foreach (['d-m-Y', 'Y-m-d', 'd/m/Y', 'Y/m/d'] as $format) {
             try {
-                return Carbon::createFromFormat($format, $value)->toDateString();
+                $date = Carbon::createFromFormat('!'.$format, $value);
+                if ($date && $date->format($format) === $value) {
+                    return $date->toDateString();
+                }
             } catch (\Throwable) {
                 // Coba format API berikutnya.
             }
         }
 
-        try {
-            return Carbon::parse($value)->toDateString();
-        } catch (\Throwable) {
-            return null;
+        if (preg_match('/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/', $value)) {
+            try {
+                return Carbon::parse($value)->toDateString();
+            } catch (\Throwable) {
+                return null;
+            }
         }
+
+        return null;
     }
 
     /**
@@ -578,29 +628,11 @@ class ShopeeAdsSyncService
         }
     }
 
-    public function syncGmsDailyPerformance(Store $store, string $dateFrom, string $dateTo, MarketplaceAdsSyncRun $run): bool
+    public function syncGmsDailyPerformance(Store $store, string $dateFrom, string $dateTo, MarketplaceAdsSyncRun $run, bool $includeItems = true): bool
     {
-        // Hanya sync kampanye yang AKTIF (status ongoing/paused, bukan ended/deleted)
-        // Ini mengurangi 405 kampanye menjadi hanya ~10-30 yang relevan
-        $campaigns = MarketplaceAdCampaign::where('store_id', $store->id)
-            ->whereIn('campaign_status', ['ongoing', 'normal', 'paused'])
-            ->pluck('channel_campaign_id')
-            ->toArray();
-            
-        // Fallback: jika semua campaign_status null/kosong, ambil yang punya data baru-baru ini
-        if (empty($campaigns)) {
-            $campaigns = MarketplaceAdCampaign::where('store_id', $store->id)
-                ->whereNotIn('campaign_status', ['ended', 'deleted', 'abnormal'])
-                ->pluck('channel_campaign_id')
-                ->toArray();
-        }
-        
-        if (empty($campaigns)) {
-            Log::info("[ShopeeAdsSync] No active GMS campaigns for store {$store->id}, skipping.");
-            return true;
-        }
-        
-        Log::info("[ShopeeAdsSync] GMS sync for store {$store->id}: {$dateFrom} to {$dateTo}, " . count($campaigns) . " active campaigns.");
+        // The store-level endpoint also covers campaigns that have ended or
+        // have not yet been discovered locally. It needs no campaign ID.
+        Log::info("[ShopeeAdsSync] GMS sync for store {$store->id}: {$dateFrom} to {$dateTo}.");
         
         $start = Carbon::parse($dateFrom);
         $end = Carbon::parse($dateTo);
@@ -638,7 +670,15 @@ class ShopeeAdsSyncService
                 if (!empty($res['error'])) {
                     $hasFailure = true;
                     Log::warning("[ShopeeAdsSync] GMS Campaign API error: " . ($res['message'] ?? $res['error']));
-                } elseif (!empty($res['response']['report'])) {
+                } elseif (data_get($res, 'response.report') === []) {
+                    $hasFailure = $hasFailure || MarketplaceAdCampaignDaily::where('store_id', $store->id)
+                        ->where('channel_campaign_id', 'GMS-'.$store->id)->where('date', $dbCurrent)->where('expense', '>', 0)->exists();
+                } elseif (! is_array(data_get($res, 'response.report')) || ! is_numeric(data_get($res, 'response.report.expense'))) {
+                    // An absent report cannot prove that a previously stored
+                    // GMS spend is zero. Preserve it and retry via health.
+                    $hasFailure = true;
+                    Log::warning('[ShopeeAdsSync] GMS daily report incomplete', ['store_id' => $store->id, 'date' => $dbCurrent]);
+                } else {
                     $report = $res['response']['report'];
                     
                     // Pastikan ada parent campaign untuk GMS agar muncul di Daftar Kampanye
@@ -679,6 +719,10 @@ class ShopeeAdsSyncService
             } catch (\Throwable $e) {
                 $hasFailure = true;
                 Log::warning("[ShopeeAdsSync] GMS Campaign Sync failed: " . $e->getMessage());
+            }
+
+            if (! $includeItems) {
+                continue;
             }
 
             // 2. Item Performance

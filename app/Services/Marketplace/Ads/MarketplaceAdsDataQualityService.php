@@ -38,7 +38,7 @@ class MarketplaceAdsDataQualityService
         $needed = [];
         foreach ($stores as $id => $channel) {
             $needed[$id] = match (strtolower(trim((string) $channel))) {
-                'shopee', 'shp' => [MarketplaceAdsSyncHealthService::SHOPEE_DAILY, MarketplaceAdsSyncHealthService::SHOPEE_WALLET],
+                'shopee', 'shp' => [MarketplaceAdsSyncHealthService::SHOPEE_DAILY, MarketplaceAdsSyncHealthService::SHOPEE_GMS, MarketplaceAdsSyncHealthService::SHOPEE_WALLET],
                 'tiktok', 'ttk', 'tkt', 'tt' => [MarketplaceAdsSyncHealthService::TIKTOK_FINANCE],
                 default => [],
             };
@@ -52,6 +52,7 @@ class MarketplaceAdsDataQualityService
                 ->where('date_to', '>=', $checkedFrom->toDateString())
                 ->whereIn('source', [
                     MarketplaceAdsSyncHealthService::SHOPEE_DAILY,
+                    MarketplaceAdsSyncHealthService::SHOPEE_GMS,
                     MarketplaceAdsSyncHealthService::SHOPEE_WALLET,
                     MarketplaceAdsSyncHealthService::TIKTOK_FINANCE,
                 ])
@@ -118,6 +119,7 @@ class MarketplaceAdsDataQualityService
     private function cellState(string $channel, string $date, ?array $fact, array $coverage): string
     {
         $daily = $coverage[MarketplaceAdsSyncHealthService::SHOPEE_DAILY][$date] ?? 'missing';
+        $gms = $coverage[MarketplaceAdsSyncHealthService::SHOPEE_GMS][$date] ?? 'missing';
         $wallet = $coverage[MarketplaceAdsSyncHealthService::SHOPEE_WALLET][$date] ?? 'missing';
         $finance = $coverage[MarketplaceAdsSyncHealthService::TIKTOK_FINANCE][$date] ?? 'missing';
         $todayOrFuture = $date >= now()->toDateString();
@@ -126,12 +128,12 @@ class MarketplaceAdsDataQualityService
             if (($fact['is_estimate'] ?? false) || $todayOrFuture) {
                 return 'estimated';
             }
-            $healthy = in_array($channel, ['shopee', 'shp'], true) ? $daily === 'healthy' : $finance === 'healthy';
+            $healthy = in_array($channel, ['shopee', 'shp'], true) ? $daily === 'healthy' && $gms === 'healthy' : $finance === 'healthy';
 
             return $healthy && ($fact['source'] ?? '') !== 'settlement_fallback' ? 'available' : 'estimated';
         }
         $checked = match ($channel) {
-            'shopee', 'shp' => $daily === 'healthy' && $wallet === 'healthy',
+            'shopee', 'shp' => $daily === 'healthy' && $gms === 'healthy' && $wallet === 'healthy',
             'tiktok', 'ttk', 'tkt', 'tt' => $finance === 'healthy',
             default => false,
         };

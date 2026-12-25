@@ -43,8 +43,8 @@ class AdsAnalyticsService
     }
 
     /**
-     * Ringkasan level toko. Campaign regular + GMS hanya menjadi fallback
-     * ketika data level toko belum tersinkron untuk tanggal tersebut.
+     * Shop Daily mencakup CPC dan laporan GMS disimpan sebagai parent terpisah.
+     * Campaign regular menjadi fallback ketika Shop Daily belum tersinkron.
      */
     protected function aggregateDailyRows(int|array $storeId, string $dateFrom, string $dateTo): array
     {
@@ -75,13 +75,14 @@ class AdsAnalyticsService
         return $dates->mapWithKeys(function (string $date) use ($shop, $campaign, $gms) {
             $shopRow = $shop->get($date);
             if ($shopRow) {
+                $gmsRow = $gms->get($date);
                 return [$date => (object) [
                     'date' => $date,
-                    'spend' => (float) ($shopRow->spend ?? 0),
-                    'gmv' => (float) ($shopRow->gmv ?? 0),
-                    'impressions' => (int) ($shopRow->impressions ?? 0),
-                    'clicks' => (int) ($shopRow->clicks ?? 0),
-                    'orders' => (int) ($shopRow->orders ?? 0),
+                    'spend' => (float) ($shopRow->spend ?? 0) + (float) ($gmsRow->spend ?? 0),
+                    'gmv' => (float) ($shopRow->gmv ?? 0) + (float) ($gmsRow->gmv ?? 0),
+                    'impressions' => (int) ($shopRow->impressions ?? 0) + (int) ($gmsRow->impressions ?? 0),
+                    'clicks' => (int) ($shopRow->clicks ?? 0) + (int) ($gmsRow->clicks ?? 0),
+                    'orders' => (int) ($shopRow->orders ?? 0) + (int) ($gmsRow->orders ?? 0),
                 ]];
             }
 

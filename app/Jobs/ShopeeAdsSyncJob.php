@@ -27,7 +27,7 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
     public $backoff = [30, 60, 120, 300, 600];
     public $uniqueFor = 2100; // Selaras dengan umur lock WithoutOverlapping.
     
-    public function __construct(Store $store, Carbon $dateFrom, Carbon $dateTo, bool $isHourly = false, bool $skipMeta = false, bool $shopDailyOnly = false)
+    public function __construct(Store $store, Carbon $dateFrom, Carbon $dateTo, bool $isHourly = false, bool $skipMeta = false, bool $shopDailyOnly = false, bool $gmsOnly = false)
     {
         $this->store = $store;
         $this->storeId = (int) $store->id;
@@ -36,6 +36,7 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
         $this->isHourly = $isHourly;
         $this->skipMeta = $skipMeta;
         $this->shopDailyOnly = $shopDailyOnly;
+        $this->gmsOnly = $gmsOnly;
         // Queue prioritas: jangan antre di belakang ratusan job download resi.
         $this->onQueue('ads');
     }
@@ -55,7 +56,7 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
             $this->isHourly ? 'hourly' : 'daily',
         ]);
 
-        return $this->shopDailyOnly ? $key.':shop-daily-only' : $key;
+        return $this->gmsOnly ? $key.':gms-only' : ($this->shopDailyOnly ? $key.':shop-daily-only' : $key);
     }
 
     public function middleware()
@@ -75,6 +76,7 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
     // dipakai chunk backfill ke-2 dst yang datanya sama dengan chunk pertama).
     protected bool $skipMeta = false;
     protected bool $shopDailyOnly = false;
+    protected bool $gmsOnly = false;
     public ?int $syncRunId = null;
     public int $storeId;
 
@@ -89,7 +91,7 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
         if (!isset($run) || !$run) {
             $run = MarketplaceAdsSyncRun::create([
                 'store_id' => $this->store->id,
-                'sync_type' => $this->shopDailyOnly ? 'shop_daily_health' : ($this->isHourly ? 'hourly_all' : 'daily_all'),
+                'sync_type' => $this->gmsOnly ? 'gms_daily_health' : ($this->shopDailyOnly ? 'shop_daily_health' : ($this->isHourly ? 'hourly_all' : 'daily_all')),
                 'date_from' => $this->dateFrom->toDateString(),
                 'date_to' => $this->dateTo->toDateString(),
                 'status' => 'processing',
@@ -155,7 +157,7 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
             // Balance + campaigns/settings TIDAK di-sync pada mode hourly
             // (jalan tiap jam — datanya sudah ditangani sync daily tiap 4 jam;
             // menghemat ±10 call API per jam) dan pada chunk backfill lanjutan.
-            if (! $this->isHourly && ! $this->skipMeta) {
+            if (! $this->isHourly && ! $this->skipMeta && ! $this->gmsOnly) {
                 // 1. Sync Balance
                 $syncService->syncBalance($this->store, $run);
                 $updateUIProgress(15, "Menyinkronkan Saldo");
@@ -177,7 +179,7 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
             // ditarik ulang — data lama Shopee tidak berubah. Klik "6 Bulan"
             // saat 3 bulan sudah ada = hanya 3 chunk lama yang benar-benar
             // menembak API; sisanya selesai seketika.
-            if (! $this->isHourly && ! $this->shopDailyOnly && $this->isChunkComplete()) {
+            if (! $this->isHourly && ! $this->shopDailyOnly && ! $this->gmsOnly && $this->isChunkComplete()) {
                 $run->update([
                     'status'        => 'success',
                     'error_message' => 'Dilewati — data rentang ini sudah lengkap (0 call API).',
@@ -186,7 +188,11 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
                 return;
             }
 
-            if ($this->isHourly) {
+            if ($this->gmsOnly) {
+                if (! $this->syncGmsWithHealth($syncService, $run, false)) {
+                    $componentFailures[] = 'GMS';
+                }
+            } elseif ($this->isHourly) {
                 // Hourly hanya menerima 1 hari, jadi loop per hari
                 $start = clone $this->dateFrom;
                 $totalDays = $start->diffInDays($this->dateTo) + 1;
@@ -204,15 +210,18 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
                 }
             } else {
                 // 3. Sync Shop Daily
-                app(MarketplaceAdsSyncHealthService::class)->track(
+                $dailyResult = app(MarketplaceAdsSyncHealthService::class)->track(
                     $this->storeId,
                     MarketplaceAdsSyncHealthService::SHOPEE_DAILY,
                     $this->dateFrom->toDateString(),
                     $this->dateTo->toDateString(),
-                    function () use ($syncService, $run): void {
-                        $syncService->syncShopDailyPerformance($this->store, $this->dateFrom->toDateString(), $this->dateTo->toDateString(), $run);
+                    function () use ($syncService, $run) {
+                        return $syncService->syncShopDailyPerformance($this->store, $this->dateFrom->toDateString(), $this->dateTo->toDateString(), $run);
                     },
                 );
+                if (is_array($dailyResult) && ($dailyResult['partial'] ?? false)) {
+                    $componentFailures[] = 'CPC harian';
+                }
                 $updateUIProgress(50, "Menyinkronkan Performa Harian");
 
                 if ($this->isRunCancelled($run)) {
@@ -226,7 +235,7 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
                     }
                     $updateUIProgress(80, "Menyinkronkan Performa Iklan CPC");
 
-                    if (! $syncService->syncGmsDailyPerformance($this->store, $this->dateFrom->toDateString(), $this->dateTo->toDateString(), $run)) {
+                    if (! $this->syncGmsWithHealth($syncService, $run, true)) {
                         $componentFailures[] = 'GMS';
                     }
                     $updateUIProgress(95, "Menyinkronkan Performa Iklan Otomatis (GMS)");
@@ -336,6 +345,23 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
         }
     }
 
+    private function syncGmsWithHealth(ShopeeAdsSyncService $service, MarketplaceAdsSyncRun $run, bool $includeItems): bool
+    {
+        $success = true;
+        $health = app(MarketplaceAdsSyncHealthService::class);
+        for ($day = $this->dateFrom->copy()->startOfDay(); $day->lte($this->dateTo); $day->addDay()) {
+            if ($this->isRunCancelled($run)) {
+                return false;
+            }
+            $date = $day->toDateString();
+            $ok = $health->track($this->storeId, MarketplaceAdsSyncHealthService::SHOPEE_GMS, $date, $date,
+                fn () => $service->syncGmsDailyPerformance($this->store, $date, $date, $run, $includeItems));
+            $success = $success && $ok;
+        }
+
+        return $success;
+    }
+
     /**
      * Chunk dianggap lengkap bila: bukan rentang 3 hari terakhir (yang selalu
      * di-refresh), semua tanggal punya baris shop-daily, dan semua hari
@@ -351,6 +377,12 @@ class ShopeeAdsSyncJob implements ShouldQueue, ShouldBeUnique
 
         $from = $this->dateFrom->toDateString();
         $to = $this->dateTo->toDateString();
+        $gmsCoverage = app(MarketplaceAdsSyncHealthService::class)->coverage(
+            $this->storeId, MarketplaceAdsSyncHealthService::SHOPEE_GMS, $from, $to,
+        );
+        if (collect($gmsCoverage)->contains(fn (array $day): bool => $day['state'] !== 'healthy')) {
+            return false;
+        }
         $daysTotal = abs($this->dateTo->diffInDays($this->dateFrom)) + 1;
 
         $shopDays = \App\Models\MarketplaceAdsDaily::where('store_id', $this->store->id)

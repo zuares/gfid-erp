@@ -47,7 +47,7 @@ class AdsSyncHealthCommand extends Command
 
         foreach ($stores as $store) {
             $sourceList = match (strtolower(trim((string) $store->channel?->code))) {
-                'shopee', 'shp' => [MarketplaceAdsSyncHealthService::SHOPEE_DAILY, MarketplaceAdsSyncHealthService::SHOPEE_WALLET],
+                'shopee', 'shp' => [MarketplaceAdsSyncHealthService::SHOPEE_DAILY, MarketplaceAdsSyncHealthService::SHOPEE_GMS, MarketplaceAdsSyncHealthService::SHOPEE_WALLET],
                 'tiktok', 'ttk', 'tkt', 'tt' => [MarketplaceAdsSyncHealthService::TIKTOK_FINANCE],
                 default => [],
             };
@@ -64,7 +64,7 @@ class AdsSyncHealthCommand extends Command
                             $retryDates[] = $date;
                         }
                     } elseif ($this->option('refresh-daily')
-                        && $source === MarketplaceAdsSyncHealthService::SHOPEE_DAILY
+                        && in_array($source, [MarketplaceAdsSyncHealthService::SHOPEE_DAILY, MarketplaceAdsSyncHealthService::SHOPEE_GMS], true)
                         && $date >= now()->subDay()->toDateString()
                         && $day['last_attempt_at'] !== null
                         && Carbon::parse($day['last_attempt_at'])->lte(now()->subHour())) {
@@ -94,6 +94,8 @@ class AdsSyncHealthCommand extends Command
                 try {
                     if ($source === MarketplaceAdsSyncHealthService::SHOPEE_DAILY) {
                         ShopeeAdsSyncJob::dispatch($store, Carbon::parse($windowFrom), Carbon::parse($windowTo), false, true, true);
+                    } elseif ($source === MarketplaceAdsSyncHealthService::SHOPEE_GMS) {
+                        ShopeeAdsSyncJob::dispatch($store, Carbon::parse($windowFrom), Carbon::parse($windowTo), false, true, false, true);
                     } else {
                         $command = $source === MarketplaceAdsSyncHealthService::SHOPEE_WALLET
                             ? 'marketplace:sync-shopee-wallet-transactions'

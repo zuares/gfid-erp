@@ -45,6 +45,8 @@ class MarketplaceAdsDataQualityTest extends TestCase
         $this->assertFalse($result['total']['has_data']);
 
         $health->track($store->id, $health::SHOPEE_WALLET, '2026-12-22', '2026-12-24', fn () => []);
+        $this->assertFalse($quality->evaluate($filters, [])['days']['2026-12-22']['is_complete']);
+        $health->track($store->id, $health::SHOPEE_GMS, '2026-12-22', '2026-12-24', fn () => []);
         $result = $quality->evaluate($filters, []);
         $this->assertSame('estimated', $result['total']['status']);
         $this->assertSame('zero', $result['days']['2026-12-22']['status']);
@@ -61,6 +63,7 @@ class MarketplaceAdsDataQualityTest extends TestCase
         $tiktok = $this->store('tiktok');
         $health = app(MarketplaceAdsSyncHealthService::class);
         $health->track($shopee->id, $health::SHOPEE_DAILY, '2026-12-22', '2026-12-22', fn () => []);
+        $health->track($shopee->id, $health::SHOPEE_GMS, '2026-12-22', '2026-12-22', fn () => []);
         $quality = app(MarketplaceAdsDataQualityService::class);
         $result = $quality->evaluate($this->filters([$shopee->id, $tiktok->id], '2026-12-22', '2026-12-23'), [
             ['store_id' => $shopee->id, 'date' => '2026-12-22', 'spend' => 100, 'source' => 'ads_api_or_import'],

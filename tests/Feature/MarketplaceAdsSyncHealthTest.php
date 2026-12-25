@@ -7,6 +7,8 @@ use App\Jobs\SyncShopeeWalletTransactionsJob;
 use App\Jobs\SyncTikTokFinancialTransactionsJob;
 use App\Models\Channel;
 use App\Models\Store;
+use App\Models\MarketplaceAdsSyncRun;
+use App\Services\Marketplace\Ads\ShopeeAdsApiService;
 use App\Services\Marketplace\Ads\MarketplaceAdsSyncHealthService;
 use App\Services\Marketplace\Ads\ShopeeAdsSyncService;
 use App\Services\Marketplace\Shopee\ShopeeWalletTransactionStorageService;
@@ -81,11 +83,11 @@ class MarketplaceAdsSyncHealthTest extends TestCase
         $this->store('SHP');
         $this->store('TTK');
         $this->assertSame(1, Artisan::call('marketplace:ads-sync-health', ['--days' => 3, '--repair' => true]));
-        Queue::assertPushed(ShopeeAdsSyncJob::class, 1);
+        Queue::assertPushed(ShopeeAdsSyncJob::class, 2);
         Queue::assertPushed(SyncShopeeWalletTransactionsJob::class, 1);
         Queue::assertPushed(SyncTikTokFinancialTransactionsJob::class, 1);
         Artisan::call('marketplace:ads-sync-health', ['--days' => 3, '--repair' => true]);
-        Queue::assertPushed(ShopeeAdsSyncJob::class, 1);
+        Queue::assertPushed(ShopeeAdsSyncJob::class, 2);
         Queue::assertPushed(SyncShopeeWalletTransactionsJob::class, 1);
         Queue::assertPushed(SyncTikTokFinancialTransactionsJob::class, 1);
         $this->assertSame(0, DB::table('marketplace_ads_sync_health_runs')->count());
@@ -99,7 +101,7 @@ class MarketplaceAdsSyncHealthTest extends TestCase
         Store::query()->update(['is_active' => false]);
         $store = $this->store('shopee');
         $health = app(MarketplaceAdsSyncHealthService::class);
-        foreach ([MarketplaceAdsSyncHealthService::SHOPEE_DAILY, MarketplaceAdsSyncHealthService::SHOPEE_WALLET] as $source) {
+        foreach ([MarketplaceAdsSyncHealthService::SHOPEE_DAILY, MarketplaceAdsSyncHealthService::SHOPEE_GMS, MarketplaceAdsSyncHealthService::SHOPEE_WALLET] as $source) {
             $health->track($store->id, $source, '2026-12-23', '2026-12-25', fn () => []);
         }
         $this->travel(59)->minutes();
@@ -109,9 +111,9 @@ class MarketplaceAdsSyncHealthTest extends TestCase
 
         $this->travel(2)->minutes();
         Artisan::call('marketplace:ads-sync-health', $options);
-        Queue::assertPushed(ShopeeAdsSyncJob::class, 1);
+        Queue::assertPushed(ShopeeAdsSyncJob::class, 2);
         Artisan::call('marketplace:ads-sync-health', $options);
-        Queue::assertPushed(ShopeeAdsSyncJob::class, 1);
+        Queue::assertPushed(ShopeeAdsSyncJob::class, 2);
     }
 
     public function test_jobs_record_completed_daily_and_partial_wallet_coverage(): void
@@ -133,6 +135,69 @@ class MarketplaceAdsSyncHealthTest extends TestCase
         $this->assertDatabaseHas('marketplace_ads_sync_health_runs', [
             'store_id' => $store->id, 'source' => MarketplaceAdsSyncHealthService::SHOPEE_WALLET, 'status' => 'partial',
         ]);
+    }
+
+    public function test_daily_sync_preserves_known_spend_when_response_is_incomplete(): void
+    {
+        $store = $this->store('shopee');
+        DB::table('marketplace_ads_dailies')->insert(['store_id' => $store->id, 'date' => '2026-12-23', 'spend' => 12345]);
+        $api = \Mockery::mock(ShopeeAdsApiService::class);
+        $api->shouldReceive('getAdsShopDailyPerformance')->once()->andReturn(['response' => [
+            ['date' => '2026-12-23', 'impression' => 10],
+            ['date' => '24-12-2026', 'expense' => 20000],
+            ['date' => '31-02-2026', 'expense' => 99999],
+        ]]);
+        $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
+        $result = (new ShopeeAdsSyncService($api))->syncShopDailyPerformance($store, '2026-12-23', '2026-12-24', $run);
+        $this->assertTrue($result['partial']);
+        $this->assertDatabaseHas('marketplace_ads_dailies', ['store_id' => $store->id, 'date' => '2026-12-23', 'spend' => 12345]);
+        $this->assertDatabaseHas('marketplace_ads_dailies', ['store_id' => $store->id, 'date' => '2026-12-24', 'spend' => 20000]);
+        $this->assertDatabaseCount('marketplace_ads_dailies', 2);
+    }
+
+    public function test_partial_sync_preserves_coverage_of_verified_days(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-25 12:00:00'));
+        $store = $this->store('shopee');
+        $health = app(MarketplaceAdsSyncHealthService::class);
+        $health->track($store->id, $health::SHOPEE_DAILY, '2026-12-23', '2026-12-24', fn () => [
+            'partial' => true, 'covered_dates' => ['2026-12-24'],
+        ]);
+        $coverage = $health->coverage($store->id, $health::SHOPEE_DAILY, '2026-12-23', '2026-12-24');
+        $this->assertSame('partial', $coverage['2026-12-23']['state']);
+        $this->assertSame('healthy', $coverage['2026-12-24']['state']);
+    }
+
+    public function test_gms_daily_can_sync_without_local_campaigns(): void
+    {
+        $store = $this->store('shopee');
+        $api = \Mockery::mock(ShopeeAdsApiService::class);
+        $api->shouldReceive('getGmsCampaignPerformance')->once()->andReturn(['response' => ['report' => ['expense' => 15000]]]);
+        $api->shouldNotReceive('getGmsItemPerformance');
+        $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
+        $this->assertTrue((new ShopeeAdsSyncService($api))->syncGmsDailyPerformance($store, '2026-12-23', '2026-12-23', $run, false));
+        $this->assertDatabaseHas('marketplace_ad_campaign_dailies', [
+            'store_id' => $store->id, 'channel_campaign_id' => 'GMS-'.$store->id, 'date' => '2026-12-23', 'expense' => 15000,
+        ]);
+    }
+
+    public function test_daily_backfill_splits_requests_into_supported_windows(): void
+    {
+        $store = $this->store('shopee');
+        $api = \Mockery::mock(ShopeeAdsApiService::class);
+        $api->shouldReceive('getAdsShopDailyPerformance')->twice()->andReturnUsing(function ($store, $from, $to) {
+            $rows = [];
+            for ($day = Carbon::parse($from); $day->lte(Carbon::parse($to)); $day->addDay()) {
+                $rows[] = ['date' => $day->format('d-m-Y'), 'expense' => 100];
+            }
+
+            return ['response' => $rows];
+        });
+        $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
+        $result = (new ShopeeAdsSyncService($api))->syncShopDailyPerformance($store, '2026-09-01', '2026-10-01', $run);
+        $this->assertFalse($result['partial']);
+        $this->assertCount(31, $result['covered_dates']);
+        $this->assertDatabaseCount('marketplace_ads_dailies', 31);
     }
 
     public function test_database_queue_health_detects_old_relevant_jobs(): void

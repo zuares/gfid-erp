@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Schema;
 class MarketplaceAdsSyncHealthService
 {
     public const SHOPEE_DAILY = 'shopee_ads_daily';
+    public const SHOPEE_GMS = 'shopee_gms_daily';
     public const SHOPEE_WALLET = 'shopee_wallet';
     public const TIKTOK_FINANCE = 'tiktok_finance';
     public const TODAY_STALE_MINUTES = 120;
@@ -33,12 +34,30 @@ class MarketplaceAdsSyncHealthService
 
         try {
             $result = $callback();
-            $status = is_array($result) && ($result['truncated'] ?? false) ? 'partial' : 'success';
+            $partial = $result === false || (is_array($result) && (($result['truncated'] ?? false) || ($result['partial'] ?? false)));
+            $status = $partial ? 'partial' : 'success';
             DB::table('marketplace_ads_sync_health_runs')->where('id', $id)->update([
                 'status' => $status,
-                'error_type' => $status === 'partial' ? 'pagination_truncated' : null,
+                'error_type' => $partial ? (is_array($result) && ($result['truncated'] ?? false) ? 'pagination_truncated' : 'component_incomplete') : null,
                 'finished_at' => now(),
             ]);
+            if ($partial && is_array($result) && ! empty($result['covered_dates'])) {
+                // Keep verified days healthy even when the provider omitted
+                // other dates in the same response.
+                $rows = [];
+                foreach (array_unique($result['covered_dates']) as $date) {
+                    if ($date < $from || $date > $to) {
+                        continue;
+                    }
+                    $rows[] = [
+                        'store_id' => $storeId, 'source' => $source, 'date_from' => $date, 'date_to' => $date,
+                        'status' => 'success', 'started_at' => now(), 'finished_at' => now(),
+                    ];
+                }
+                foreach (array_chunk($rows, 100) as $chunk) {
+                    DB::table('marketplace_ads_sync_health_runs')->insert($chunk);
+                }
+            }
 
             return $result;
         } catch (\Throwable $exception) {

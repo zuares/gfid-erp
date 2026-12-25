@@ -547,6 +547,25 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame(246420.0, (float) $dailyRow['ad_cost']);
     }
 
+    public function test_shopee_daily_includes_cpc_and_gms_parent_without_duplicate_campaign_or_items(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'CPC-GMS', 'name' => 'Ads', 'status' => 'active', 'is_active' => true]);
+        $this->order($store, 'SHIPPED', 100000);
+        DB::table('marketplace_ads_dailies')->insert(['store_id' => $store->id, 'date' => '2026-09-17', 'spend' => 10000]);
+        foreach ([['123', 10000], ['GMS-'.$store->id, 5000]] as [$id, $spend]) {
+            DB::table('marketplace_ad_campaign_dailies')->insert([
+                'store_id' => $store->id, 'date' => '2026-09-17', 'channel_campaign_id' => $id, 'expense' => $spend,
+            ]);
+        }
+        $service = app(MarketplaceAnalyticsSummaryService::class);
+        $filters = ['store_id' => $store->id, 'date_from' => '2026-09-17', 'date_to' => '2026-09-17'];
+        $day = $service->summary($filters)['daily'][0];
+        $this->assertEquals(15000, $day['ad_cost_before_tax']);
+        $this->assertEquals(16650, $day['ad_cost']);
+        $this->assertEquals($day['ad_cost'], $service->salesDaySnapshot($filters)['ad_cost']);
+    }
+
     public function test_shopee_ads_migrated_duplicates_do_not_change_with_date_range(): void
     {
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);

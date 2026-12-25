@@ -133,9 +133,9 @@ class AdsModuleTest extends TestCase
         ]);
 
         $pending = \Mockery::mock();
-        $pending->shouldReceive('onQueue')->once()->with('ads');
+        $pending->shouldNotReceive('onQueue');
         \Illuminate\Support\Facades\Artisan::shouldReceive('queue')
-            ->once()
+            ->never()
             ->andReturn($pending);
 
         $dashboardService = \Mockery::mock(\App\Services\Marketplace\Ads\AdsDashboardService::class);
@@ -166,17 +166,17 @@ class AdsModuleTest extends TestCase
         $this->assertSame($renderedView, $result);
     }
 
-    public function test_dashboard_auto_sync_uses_selected_recent_range()
+    public function test_dashboard_reads_selected_range_without_queueing_sync()
     {
         $store = $this->createStore('AUTODATE');
         $store->update(['token_expires_at' => now()->addHour()]);
         $selectedDate = now()->subDay()->toDateString();
 
         $pending = \Mockery::mock();
-        $pending->shouldReceive('onQueue')->once()->with('ads');
+        $pending->shouldNotReceive('onQueue');
 
         \Illuminate\Support\Facades\Artisan::shouldReceive('queue')
-            ->once()
+            ->never()
             ->with('marketplace:sync-ads', \Mockery::on(function (array $params) use ($store, $selectedDate) {
                 return ($params['--from'] ?? null) === $selectedDate
                     && ($params['--to'] ?? null) === $selectedDate
@@ -208,14 +208,14 @@ class AdsModuleTest extends TestCase
         $this->assertSame($renderedView, $result);
     }
 
-    public function test_dashboard_stays_available_when_auto_sync_queue_fails()
+    public function test_dashboard_stays_available_without_queue_access()
     {
         $store = $this->createStore('AUTOFAIL');
         $store->update(['token_expires_at' => now()->addHour()]);
         $selectedDate = now()->subDay()->toDateString();
 
         \Illuminate\Support\Facades\Artisan::shouldReceive('queue')
-            ->once()
+            ->never()
             ->andThrow(new \RuntimeException('queue backend unavailable'));
 
         $dashboardService = \Mockery::mock(\App\Services\Marketplace\Ads\AdsDashboardService::class);
@@ -658,7 +658,7 @@ class AdsModuleTest extends TestCase
         $api->shouldReceive('getGmsCampaignPerformance')
             ->once()
             ->with($store, null, '30-07-2026', '30-07-2026')
-            ->andReturn(['response' => []]);
+            ->andReturn(['response' => ['report' => []]]);
         $api->shouldReceive('getGmsItemPerformance')
             ->once()
             ->with($store, null, '30-07-2026', '30-07-2026')
@@ -876,6 +876,7 @@ class AdsModuleTest extends TestCase
         $service->shouldReceive('syncShopDailyPerformance')->once()->andReturnUsing(function ($store, $from, $to, $run) {
             $run->total_requests++;
             $run->total_updated++;
+            return ['partial' => false];
         });
         $service->shouldReceive('syncCampaignDailyPerformance')->once()->andReturn(true);
         $service->shouldReceive('syncGmsDailyPerformance')->once()->andReturn(true);
@@ -967,7 +968,9 @@ class AdsModuleTest extends TestCase
             '*api/v2/ads/get_total_balance*' => Http::response(['response' => ['total_balance' => 100]]),
             '*api/v2/ads/get_product_level_campaign_setting_info*' => Http::response(['response' => ['campaign_list' => []]]),
             '*api/v2/ads/get_product_level_campaign_id_list*' => Http::response(['response' => ['campaign_id_list' => [], 'page_info' => ['has_more' => false]]]),
-            '*api/v2/ads/get_all_cpc_ads_daily_performance*' => Http::response(['response' => []]),
+            '*api/v2/ads/get_all_cpc_ads_daily_performance*' => Http::response(['response' => [['date' => now()->format('d-m-Y'), 'expense' => 0]]]),
+            '*api/v2/ads/get_gms_campaign_performance*' => Http::response(['response' => ['report' => []]]),
+            '*api/v2/ads/get_gms_item_performance*' => Http::response(['response' => ['result_list' => []]]),
             '*api/v2/ads/get_product_campaign_daily_performance*' => Http::response(['response' => []]),
         ]);
 
@@ -975,7 +978,7 @@ class AdsModuleTest extends TestCase
         $job2->handle(app(\App\Services\Marketplace\Ads\ShopeeAdsSyncService::class));
 
         $run2 = MarketplaceAdsSyncRun::latest()->first();
-        $this->assertEquals('success', $run2->status);
+        $this->assertEquals('success', $run2->status, (string) $run2->error_message);
     }
 
     // 15, 16. Empty & Malformed response ditangani
@@ -2062,7 +2065,7 @@ class AdsModuleTest extends TestCase
         $this->assertSame(80000.0, (float) $data['kpi']['current']->net_revenue);
     }
 
-    public function test_summary_prefers_seller_center_without_double_counting_gms()
+    public function test_summary_combines_cpc_and_gms_without_duplicate_campaigns()
     {
         $store = $this->createStore('SUMMARYSOURCE');
         $now = now();
@@ -2099,15 +2102,15 @@ class AdsModuleTest extends TestCase
         $data = app(\App\Services\Marketplace\Ads\AdsDashboardService::class)
             ->buildDashboardData(collect([$store]), $store->id, '2026-07-30', '2026-07-30', 'prev_period', app(AdsAnalyticsService::class));
 
-        $this->assertSame(10000.0, (float) $data['kpi']['current']->spend);
-        $this->assertSame(100000.0, (float) $data['kpi']['current']->gmv);
-        $this->assertSame(78100.0, (float) $data['kpi']['current']->net_revenue);
+        $this->assertSame(15000.0, (float) $data['kpi']['current']->spend);
+        $this->assertSame(150000.0, (float) $data['kpi']['current']->gmv);
+        $this->assertSame(117150.0, (float) $data['kpi']['current']->net_revenue);
 
         $historical = app(AdsAnalyticsService::class)
             ->getHistoricalComparison($store->id, '2026-07-30', '2026-07-30', 1, 'prev_period');
 
-        $this->assertSame(10000.0, (float) $historical[0]['data']->first()['spend']);
-        $this->assertSame(100000.0, (float) $historical[0]['data']->first()['gmv']);
+        $this->assertSame(15000.0, (float) $historical[0]['data']->first()['spend']);
+        $this->assertSame(150000.0, (float) $historical[0]['data']->first()['gmv']);
     }
 
     public function test_seller_center_spend_gap_is_added_to_gms_campaign_without_adjustment()
