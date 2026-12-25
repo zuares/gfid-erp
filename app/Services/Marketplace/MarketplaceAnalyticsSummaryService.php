@@ -2599,6 +2599,7 @@ class MarketplaceAnalyticsSummaryService
         $salesGross = 'CASE WHEN COALESCE(od_items.gross_sales, 0) > 0 THEN od_items.gross_sales ELSE CASE WHEN COALESCE(mo.subtotal_items, 0) > 0 THEN mo.subtotal_items ELSE COALESCE(mo.total_amount, 0) END END';
         $buyerPaid = 'COALESCE(NULLIF(od_ms.buyer_payment_amount, 0), NULLIF(mo.total_paid_customer, 0), NULLIF(mo.total_amount, 0), NULLIF(mo.subtotal_items, 0), 0)';
         $estimatedPayout = "COALESCE(NULLIF(mo.net_payout_estimated, 0), NULLIF(od_ms.final_income, 0), od_ie.estimated_escrow_amount, ({$gross} * ".(1 - self::ESTIMATED_MARKETPLACE_FEE_RATE).'))';
+        $marketplaceFee = implode(' + ', array_map(fn ($field) => "COALESCE(od_ms.{$field}, 0)", self::MARKETPLACE_FEE_FIELDS));
 
         $rows = $this->operationalBase($filters)
             ->leftJoinSub($itemTotals, 'od_items', fn ($join) => $join->on('od_items.order_key', '=', 'mo.id'))
@@ -2611,6 +2612,8 @@ class MarketplaceAnalyticsSummaryService
             ->selectRaw("SUM(CASE WHEN {$this->isRevenueStatus()} THEN {$buyerPaid} ELSE 0 END) AS paid")
             ->selectRaw('SUM(CASE WHEN '.$this->isRevenueStatus().' THEN COALESCE(od_items.qty, 0) ELSE 0 END) AS qty')
             ->selectRaw('SUM(CASE WHEN '.$this->isRevenueStatus().' THEN '.$estimatedPayout.' ELSE 0 END) AS payout')
+            ->selectRaw("SUM(CASE WHEN {$this->isRevenueStatus()} THEN ({$marketplaceFee}) ELSE 0 END) AS marketplace_fees")
+            ->selectRaw("SUM(CASE WHEN {$this->isRevenueStatus()} AND (od_ms.settlement_time IS NOT NULL OR ({$marketplaceFee}) <> 0) THEN 1 ELSE 0 END) AS marketplace_fee_orders")
             ->selectRaw('SUM(CASE WHEN '.$this->isRevenueStatus().' THEN COALESCE(od_items.hpp, 0) ELSE 0 END) AS hpp')
             ->groupByRaw('DATE(COALESCE(mo.ordered_at, mo.order_date))')
             ->orderByRaw('DATE(COALESCE(mo.ordered_at, mo.order_date))')
@@ -2628,6 +2631,8 @@ class MarketplaceAnalyticsSummaryService
                     0,
                 ), 2),
                 'paid' => round((float) ($row->paid ?? 0), 2),
+                'marketplace_fees' => round((float) ($row->marketplace_fees ?? 0), 2),
+                'marketplace_fee_orders' => (int) ($row->marketplace_fee_orders ?? 0),
                 'qty' => (int) ($row->qty ?? 0),
                 'payout' => round((float) ($row->payout ?? 0), 2),
                 'hpp' => round((float) ($row->hpp ?? 0), 2),
@@ -2785,6 +2790,8 @@ class MarketplaceAnalyticsSummaryService
                 'gross_sales' => (float) ($row['gross_sales'] ?? 0),
                 'net_sales' => (float) ($row['net_sales'] ?? 0),
                 'paid' => (float) ($row['paid'] ?? 0),
+                'marketplace_fees' => (float) ($row['marketplace_fees'] ?? 0),
+                'marketplace_fee_orders' => (int) ($row['marketplace_fee_orders'] ?? 0),
                 'qty' => (int) ($row['qty'] ?? 0),
                 'payout' => (float) ($row['payout'] ?? 0),
                 'hpp' => (float) ($row['hpp'] ?? 0),

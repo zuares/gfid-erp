@@ -1098,6 +1098,8 @@
     .an-sales-table td:first-child { font-weight: 800; }
     .an-sales-table th, .an-sales-table td { white-space: nowrap; }
     .an-sales-table-value { display: block; color: var(--text, #0f172a); font-weight: 800; }
+    .an-sales-table-amount { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: .35rem; }
+    .an-sales-table-percent { color: var(--dsh-muted, #6b7280); font-size: .62rem; font-weight: 700; font-variant-numeric: tabular-nums; }
     .an-sales-table-delta { display: block; margin-top: .13rem; color: var(--dsh-muted, #6b7280); font-size: .59rem; font-weight: 750; }
     .an-sales-table-delta.good { color: #15803d; }
     .an-sales-table-delta.bad { color: #b91c1c; }
@@ -2160,6 +2162,8 @@
             sales: grossSales,
             grossSales,
             netSales,
+            marketplaceFee: n(row?.marketplace_fees),
+            marketplaceFeeOrders: n(row?.marketplace_fee_orders),
             paid,
             payout,
             cogs,
@@ -2279,6 +2283,15 @@
             const delta = salesDelta(value, baseline, lowerIsBetter);
             return `<span class="an-sales-table-value ${valueClass}">${formatter(value)}</span><span class="an-sales-table-delta ${delta.tone}">${delta.label}</span>`;
         };
+        const metricCell = (value, netSales, baseline, lowerIsBetter = false, valueClass = '', note = '') => {
+            const percentage = netSales > 0
+                ? (value / netSales * 100).toLocaleString('id-ID', {maximumFractionDigits: 1}) + '%'
+                : '—';
+            const delta = baseline == null ? null : salesDelta(value, baseline, lowerIsBetter);
+            return `<span class="an-sales-table-amount"><span class="an-sales-table-value ${valueClass}">${money(value)}</span><small class="an-sales-table-percent" title="Persentase terhadap Net Sales">${percentage}</small></span>` +
+                (note ? `<span class="an-sales-table-delta neutral">${note}</span>` : '') +
+                (delta ? `<span class="an-sales-table-delta ${delta.tone}">${delta.label}</span>` : '');
+        };
         const orderedRows = currentRows.slice().reverse();
         const maxSalesDailyRows = 31;
         const displayedRows = orderedRows.slice(0, maxSalesDailyRows);
@@ -2287,13 +2300,24 @@
             const reverseIndex = displayIndex;
             const index = currentRows.length - reverseIndex - 1;
             const previousRow = previousRows[index] || {};
+            const feeCell = !row.marketplaceFeeOrders
+                ? '<span class="an-sales-table-delta neutral">Belum tersedia</span>'
+                : metricCell(row.marketplaceFee, row.netSales, previousRow.marketplaceFeeOrders ? previousRow.marketplaceFee : null,
+                    true, '', row.marketplaceFeeOrders < row.orders ? 'Sebagian' : '');
             const adsCell = !row.adsAvailable
                 ? '<span class="an-sales-table-value">Belum tersedia</span>'
-                : !row.adsComplete
-                    ? `<span class="an-sales-table-value">${money(row.adCost)}</span><span class="an-sales-table-delta neutral">Sementara</span>`
-                    : tableCell(row.adCost, previousRow.adCost, money, true);
-            return `<tr><td>${esc(salesPeriodLabel(row.date))}</td><td>${tableCell(row.orders, previousRow.orders, number)}</td><td>${tableCell(row.qty, previousRow.qty, number)}</td><td>${tableCell(row.avgOrder, previousRow.avgOrder, money)}</td><td>${tableCell(row.grossSales, previousRow.grossSales)}</td><td>${tableCell(row.netSales, previousRow.netSales)}</td><td>${tableCell(row.paid, previousRow.paid)}</td><td>${tableCell(row.payout, previousRow.payout)}</td><td>${tableCell(row.cogs, previousRow.cogs, money, true)}</td><td>${tableCell(row.grossProfit, previousRow.grossProfit, money, false, row.grossProfit < 0 ? 'is-negative' : 'is-positive')}</td><td>${adsCell}</td><td>${tableCell(row.profit, previousRow.profit, money, false, row.profit < 0 ? 'is-negative' : 'is-positive')}</td></tr>`;
-        }).join('') : `<tr><td colspan="12">${stateMarkup('empty', 'Belum ada rincian harian', 'Belum ada rincian harian pada periode ini.')}</td></tr>`;
+                : metricCell(row.adCost, row.netSales, row.adsComplete && previousRow.adsAvailable ? previousRow.adCost : null,
+                    true, '', row.adsComplete ? '' : 'Sementara');
+            const cells = [
+                tableCell(row.orders, previousRow.orders, number), tableCell(row.qty, previousRow.qty, number),
+                tableCell(row.avgOrder, previousRow.avgOrder, money), tableCell(row.grossSales, previousRow.grossSales),
+                tableCell(row.netSales, previousRow.netSales), tableCell(row.paid, previousRow.paid), feeCell,
+                tableCell(row.payout, previousRow.payout), tableCell(row.cogs, previousRow.cogs, money, true),
+                metricCell(row.grossProfit, row.netSales, previousRow.grossProfit, false, row.grossProfit < 0 ? 'is-negative' : 'is-positive'),
+                adsCell, metricCell(row.profit, row.netSales, previousRow.profit, false, row.profit < 0 ? 'is-negative' : 'is-positive')
+            ];
+            return `<tr><th scope="row">${esc(salesPeriodLabel(row.date))}</th>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`;
+        }).join('') : `<tr><td colspan="13">${stateMarkup('empty', 'Belum ada rincian harian', 'Belum ada rincian harian pada periode ini.')}</td></tr>`;
         const dailyNote = $('anSalesDailyNote');
         if (dailyNote) {
             dailyNote.textContent = currentRows.length

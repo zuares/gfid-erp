@@ -20,6 +20,31 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_daily_sales_exposes_marketplace_fees_for_all_revenue_orders(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create([
+            'channel_id' => $channel->id, 'code' => 'DAILY-FEE',
+            'name' => 'Daily Fee', 'status' => 'active', 'is_active' => true,
+        ]);
+        $order = $this->order($store, 'COMPLETED', 100000);
+        $this->order($store, 'SHIPPED', 100000);
+        MarketplaceOrderSettlement::create([
+            'store_id' => $store->id, 'order_id' => $order->id,
+            'channel_order_id' => $order->channel_order_id, 'buyer_payment_amount' => 100000,
+            'final_income' => 80000, 'commission_fee' => 15000, 'affiliate_fee' => 5000,
+            'settlement_time' => '2026-09-18 10:00:00',
+        ]);
+        $summary = app(MarketplaceAnalyticsSummaryService::class)->summary([
+            'store_id' => $store->id, 'date_from' => '2026-09-17', 'date_to' => '2026-09-17',
+        ]);
+        $day = $summary['daily'][0];
+        $this->assertEquals(200000, $day['net_sales']);
+        $this->assertEquals(15000, $day['marketplace_fees']);
+        $this->assertSame(1, $day['marketplace_fee_orders']);
+        $this->assertSame(2, $day['orders']);
+    }
+
     public function test_unpaid_and_pending_invoice_orders_are_excluded_from_omzet_for_any_period(): void
     {
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
