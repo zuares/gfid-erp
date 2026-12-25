@@ -2165,6 +2165,8 @@
             netSales,
             marketplaceFee: n(row?.marketplace_fees),
             marketplaceFeeOrders: n(row?.marketplace_fee_orders),
+            affiliateFee: n(row?.affiliate_fees),
+            affiliateFeeOrders: n(row?.affiliate_fee_orders),
             paid,
             payout,
             cogs,
@@ -2311,6 +2313,10 @@
                 ? '<span class="an-sales-table-delta neutral">Belum tersedia</span>'
                 : metricCell(row.marketplaceFee, row.netSales, previousRow.marketplaceFeeOrders ? previousRow.marketplaceFee : null,
                     true, '', row.marketplaceFeeOrders < row.orders ? 'Sebagian' : '');
+            const affiliateCell = !row.affiliateFeeOrders
+                ? '<span class="an-sales-table-delta neutral">Belum tersedia</span>'
+                : metricCell(row.affiliateFee, row.netSales, previousRow.affiliateFeeOrders ? previousRow.affiliateFee : null,
+                    true, '', row.affiliateFeeOrders < row.orders ? 'Sebagian' : '');
             const adsCell = !row.adsAvailable
                 ? '<span class="an-sales-table-value">Belum tersedia</span>'
                 : metricCell(row.adCost, row.netSales, row.adsComplete && previousRow.adsAvailable ? previousRow.adCost : null,
@@ -2318,13 +2324,13 @@
             const cells = [
                 tableCell(row.orders, previousRow.orders, number), tableCell(row.qty, previousRow.qty, number),
                 tableCell(row.grossSales, previousRow.grossSales),
-                tableCell(row.netSales, previousRow.netSales), tableCell(row.paid, previousRow.paid), feeCell,
+                tableCell(row.netSales, previousRow.netSales), tableCell(row.paid, previousRow.paid), feeCell, affiliateCell,
                 tableCell(row.payout, previousRow.payout), tableCell(row.cogs, previousRow.cogs, money, true),
                 metricCell(row.grossProfit, row.netSales, previousRow.grossProfit, false, row.grossProfit < 0 ? 'is-negative' : 'is-positive'),
                 adsCell, metricCell(row.profit, row.netSales, previousRow.profit, false, row.profit < 0 ? 'is-negative' : 'is-positive')
             ];
             return `<tr><th scope="row">${esc(salesPeriodLabel(row.date))}</th>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`;
-        }).join('') : `<tr><td colspan="12">${stateMarkup('empty', 'Belum ada rincian harian', 'Belum ada rincian harian pada periode ini.')}</td></tr>`;
+        }).join('') : `<tr><td colspan="13">${stateMarkup('empty', 'Belum ada rincian harian', 'Belum ada rincian harian pada periode ini.')}</td></tr>`;
         const dailyNote = $('anSalesDailyNote');
         if (dailyNote) {
             dailyNote.textContent = currentRows.length

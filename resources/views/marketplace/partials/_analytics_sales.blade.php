@@ -67,13 +67,13 @@
         <div class="an-sales-section-head">
             <div>
                 <div class="an-sales-section-title">Rincian harian</div>
-                <div class="an-sales-section-sub">Persentase Fee Marketplace, Gross Profit, Iklan, dan Net Profit dihitung terhadap Net Sales.</div>
+                <div class="an-sales-section-sub">Persentase Fee Marketplace, Afiliasi, Gross Profit, Iklan, dan Net Profit dihitung terhadap Net Sales.</div>
             </div>
         </div>
         <div class="an-table-wrap">
             <table class="an-table an-sales-table">
-                <thead><tr><th scope="col">Tanggal</th><th scope="col">Pesanan</th><th scope="col">Terjual</th><th scope="col">Gross Sales</th><th scope="col">Net Sales</th><th scope="col">Di Bayar</th><th scope="col">Fee Marketplace</th><th scope="col">Est Revenue</th><th scope="col">COGS (HPP)</th><th scope="col">Gross Profit</th><th scope="col">Iklan</th><th scope="col">Net Profit</th></tr></thead>
-                <tbody id="anSalesDailyBody"><tr><td colspan="12"><x-gf.state type="loading" title="Memuat rincian harian…" /></td></tr></tbody>
+                <thead><tr><th scope="col">Tanggal</th><th scope="col">Pesanan</th><th scope="col">Terjual</th><th scope="col">Gross Sales</th><th scope="col">Net Sales</th><th scope="col">Net Pembeli</th><th scope="col">Fee Marketplace</th><th scope="col">Afiliasi</th><th scope="col">Est Revenue</th><th scope="col">COGS (HPP)</th><th scope="col">Gross Profit</th><th scope="col">Iklan</th><th scope="col">Net Profit</th></tr></thead>
+                <tbody id="anSalesDailyBody"><tr><td colspan="13"><x-gf.state type="loading" title="Memuat rincian harian…" /></td></tr></tbody>
             </table>
         </div>
         <div class="an-sales-table-note" id="anSalesDailyNote"></div>

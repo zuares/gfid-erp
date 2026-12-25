@@ -77,6 +77,8 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertEquals(200000, $day['net_sales']);
         $this->assertEquals(15000, $day['marketplace_fees']);
         $this->assertSame(1, $day['marketplace_fee_orders']);
+        $this->assertEquals(5000, $day['affiliate_fees']);
+        $this->assertSame(1, $day['affiliate_fee_orders']);
         $this->assertSame(2, $day['orders']);
     }
 
