@@ -1058,12 +1058,11 @@
         background: var(--gf-color-surface, var(--card, #fff));
         box-shadow: 0 2px 5px rgba(16, 24, 40, .045);
     }
-    .an-sales-kpi:nth-child(n + 5) { grid-column: span 4; margin-top: .65rem; }
+    .an-sales-kpi:nth-child(n + 5) { margin-top: .65rem; }
     @media (max-width: 900px) {
         .an-sales-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0; }
         .an-sales-kpi, .an-sales-kpi:nth-child(n + 5) { grid-column: auto; margin-top: 0; }
         .an-sales-kpi:nth-child(n + 3) { margin-top: .55rem; }
-        .an-sales-kpi:last-child { grid-column: 1 / -1; }
     }
     .an-sales-kpi--primary { border-top-color: var(--gf-color-brand, #5b5ce2); }
     .an-sales-kpi--success { border-top-color: var(--gf-color-success, #14945a); }
@@ -2172,6 +2171,7 @@
             orders: n(row.order_total ?? row.order_count),
             qty: n(row.product_qty ?? row.qty),
             payout,
+            affiliate: n(row.cash_affiliate_fees ?? row.affiliate_fees_actual ?? row.affiliate_fees),
             fee: n(row.marketplace_fee_estimate ?? row.marketplace_fees_actual ?? row.cash_marketplace_fees),
             grossProfit: n(row.estimated_gross_profit ?? (payout - hpp)),
             profit: n(row.estimated_net_profit ?? row.estimated_profit ?? (payout - hpp - adCost)),
@@ -2305,6 +2305,7 @@
             ['anSalesOrders', current.orders, previous.orders, false, value => value.toLocaleString('id-ID')],
             ['anSalesNetSales', current.netSales, previous.netSales, false, money],
             ['anSalesFee', current.fee, previous.fee, true, money],
+            ['anSalesAffiliate', current.affiliate, previous.affiliate, true, money],
             ['anSalesPayout', current.payout, previous.payout, false, money],
             ['anSalesGrossProfit', current.grossProfit, previous.grossProfit, false, money],
             ['anSalesProfit', current.profit, previous.profit, false, money],
@@ -2321,11 +2322,11 @@
                 if (id === 'anSalesOrders') {
                     element.textContent = `${formatter(value)} order`;
                     context = `${current.qty.toLocaleString('id-ID')} unit terjual`;
-                } else if (id === 'anSalesFee') {
+                } else if (id === 'anSalesFee' || id === 'anSalesAffiliate') {
                     const rate = current.netSales > 0
                         ? (value / current.netSales * 100).toLocaleString('id-ID', {maximumFractionDigits: 1}) + '%'
                         : '—';
-                    context = `${rate} dari net sales`;
+                    context = id === 'anSalesAffiliate' ? `${rate} dari net sales · tercatat` : `${rate} dari net sales`;
                 } else if (id === 'anSalesGrossProfit' || id === 'anSalesProfit') {
                     const margin = current.netSales > 0
                         ? (value / current.netSales * 100).toLocaleString('id-ID', {maximumFractionDigits: 1}) + '%'

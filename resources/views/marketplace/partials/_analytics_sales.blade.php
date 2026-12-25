@@ -25,6 +25,11 @@
             <div class="an-sales-kpi-note" id="anSalesFeeNote">Estimasi fee marketplace</div>
         </article>
         <article class="an-sales-kpi">
+            <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Fee afiliasi</span><span class="an-sales-kpi-icon"><i class="bi bi-people" aria-hidden="true"></i></span></div>
+            <div class="an-sales-kpi-value" id="anSalesAffiliate">—</div>
+            <div class="an-sales-kpi-note" id="anSalesAffiliateNote">Komisi afiliasi tercatat</div>
+        </article>
+        <article class="an-sales-kpi">
             <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Estimasi payout</span><span class="an-sales-kpi-icon"><i class="bi bi-wallet2" aria-hidden="true"></i></span></div>
             <div class="an-sales-kpi-value" id="anSalesPayout">—</div>
             <div class="an-sales-kpi-note" id="anSalesPayoutNote">Cair + estimasi belum cair</div>
