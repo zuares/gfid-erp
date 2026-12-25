@@ -30,10 +30,7 @@ final class MarketplaceAnalyticsDailyDetailService
             ->orderBy('oi.id')->get()->groupBy('order_key');
 
         $incomeRows = app(MarketplaceController::class)->incomeRowsForOrders($ids);
-        $sales = (float) ($snapshot['net_order_revenue'] ?? 0);
-        $ads = (float) ($snapshot['ad_cost'] ?? 0);
-        $adsComplete = (bool) ($snapshot['ads_data_quality']['is_complete'] ?? false);
-        $orders['data'] = collect($orders['data'])->map(function (array $order) use ($items, $incomeRows, $sales, $ads, $adsComplete): array {
+        $orders['data'] = collect($orders['data'])->map(function (array $order) use ($items, $incomeRows): array {
             $lines = $items->get($order['order_id'], collect());
             $order['items'] = $lines->map(fn ($item): array => [
                 'sku' => $item->marketplace_sku ?: $item->model_sku ?: $item->item_sku ?: $item->external_sku,
@@ -42,7 +39,6 @@ final class MarketplaceAnalyticsDailyDetailService
             $complete = $lines->isNotEmpty() && $lines->every(fn ($item) =>
                 (int) $item->qty <= 0 || ($item->data_status === 'valid'
                     && ((float) $item->hpp_total_snapshot > 0 || (float) $item->hpp_snapshot > 0)));
-            $eligible = ! in_array($order['status_group'], ['cancelled', 'return_refund'], true);
             $income = $incomeRows[$order['order_id']] ?? null;
             if ($income) {
                 // Match the Penghasilan table's pending fee display.
@@ -59,10 +55,6 @@ final class MarketplaceAnalyticsDailyDetailService
             }
             $order['income'] = $income;
             $order['cogs_complete'] = $complete;
-            // Ads are store/day facts. The per-order figure is a proportional estimate.
-            $order['estimated_net_profit'] = $eligible && $income && $complete && $adsComplete && $sales > 0
-                ? round($income['gross_profit'] - $ads * ($order['net_sales'] / $sales), 2) : null;
-
             return $order;
         })->values()->all();
 
