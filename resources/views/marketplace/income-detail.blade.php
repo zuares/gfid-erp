@@ -1270,6 +1270,16 @@
         <button type="button" class="income-subtab" onclick="switchSubTab('to_confirm', this)">Menunggu Konfirmasi</button>
         <button type="button" class="income-subtab" onclick="switchSubTab('returning', this)">Sedang Dikembalikan</button>
     </div>
+    <div id="semuaOrderSubTabs" class="income-subtabs" style="display:none; margin-bottom:1rem;">
+        <button type="button" class="income-subtab active" onclick="switchSubTab('', this)">Semua</button>
+        <button type="button" class="income-subtab" onclick="switchSubTab('cair', this)">Dana Cair</button>
+        <button type="button" class="income-subtab" onclick="switchSubTab('belum_cair', this)">Belum Cair</button>
+        <button type="button" class="income-subtab" onclick="switchSubTab('packed', this)">Sedang Dikemas</button>
+        <button type="button" class="income-subtab" onclick="switchSubTab('shipped', this)">Sedang Dikirim</button>
+        <button type="button" class="income-subtab" onclick="switchSubTab('to_confirm', this)">Menunggu Konfirmasi</button>
+        <button type="button" class="income-subtab" onclick="switchSubTab('returning', this)">Sedang Dikembalikan</button>
+        <button type="button" class="income-subtab" onclick="switchSubTab('batal_return', this)">Batal / Return</button>
+    </div>
 
     <div class="card-main income-surface income-panel income-filters-panel" style="margin-bottom:1rem;">
         <div class="income-panel-head income-filter-head">
@@ -1610,6 +1620,18 @@
         }));
     }
 
+    function updateSubTabs() {
+        const groups = { belum_cair: 'belumCairSubTabs', semua: 'semuaOrderSubTabs' };
+        Object.entries(groups).forEach(([tab, id]) => {
+            const group = $(id);
+            group.style.display = currentTab === tab ? 'flex' : 'none';
+            group.querySelectorAll('button').forEach(button => {
+                const matches = button.getAttribute('onclick')?.includes("'" + currentSubTab + "'");
+                button.classList.toggle('active', currentTab === tab && matches);
+            });
+        });
+    }
+
     function restoreState() {
         const state = readState();
         if (state.platform && $('filterPlatform')) $('filterPlatform').value = state.platform;
@@ -1623,19 +1645,13 @@
             const tabEl = document.querySelector(`.income-tab[onclick*="'${currentTab}'"]`);
             if (tabEl) tabEl.classList.add('active');
 
-            if (currentTab === 'belum_cair') {
-                $('belumCairSubTabs').style.display = 'flex';
-            } else {
-                $('belumCairSubTabs').style.display = 'none';
-            }
         }
         updateIncomeModeLabels();
-        if (state.sub_tab !== undefined) {
+        const allowedSubTabs = ['', 'cair', 'belum_cair', 'packed', 'shipped', 'to_confirm', 'returning', 'batal_return', 'return'];
+        if (allowedSubTabs.includes(state.sub_tab) && ['belum_cair', 'semua'].includes(currentTab)) {
             currentSubTab = state.sub_tab;
-            document.querySelectorAll('#belumCairSubTabs button').forEach(b => b.classList.remove('active'));
-            const subTabEl = document.querySelector(`#belumCairSubTabs button[onclick*="'${currentSubTab}'"]`);
-            if (subTabEl) subTabEl.classList.add('active');
         }
+        updateSubTabs();
         currentPage = state.page || 1;
         sortBy = state.sortBy || 'settlement_time';
         sortDir = state.sortDir || 'desc';
@@ -1713,27 +1729,22 @@
             $('productTopSummary').hidden = true;
             $('productTopSummary').innerHTML = '';
         }
+        if (previousTab !== currentTab) currentSubTab = '';
         if (currentTab === 'belum_cair') {
-            $('belumCairSubTabs').style.display = 'flex';
             // Jangan sembunyikan order fallback yang belum memiliki tanggal
             // estimasi. User tetap dapat memilih rentang payout setelah masuk tab.
             if (previousTab !== 'belum_cair' && settlementRangePicker) {
                 settlementRangePicker.clear(false);
             }
-        } else {
-            $('belumCairSubTabs').style.display = 'none';
-            currentSubTab = '';
-            document.querySelectorAll('#belumCairSubTabs button').forEach(b => b.classList.remove('active'));
-            document.querySelector('#belumCairSubTabs button').classList.add('active');
         }
+        updateSubTabs();
         updateIncomeModeLabels();
         goFirstPage();
     };
 
     window.switchSubTab = function (subTabId, el) {
-        document.querySelectorAll('#belumCairSubTabs button').forEach(b => b.classList.remove('active'));
-        if (el) el.classList.add('active');
         currentSubTab = subTabId;
+        updateSubTabs();
         goFirstPage();
     };
 
@@ -1742,9 +1753,7 @@
         currentPage = 1;
         currentTab = 'cair';
         currentSubTab = '';
-        $('belumCairSubTabs').style.display = 'none';
-        document.querySelectorAll('#belumCairSubTabs button').forEach(b => b.classList.remove('active'));
-        document.querySelector('#belumCairSubTabs button').classList.add('active');
+        updateSubTabs();
 
         document.querySelectorAll('.income-tab').forEach(t => t.classList.remove('active'));
         document.querySelector(`.income-tab[onclick*="'cair'"]`)?.classList.add('active');
@@ -2304,6 +2313,9 @@
         };
         const subLabels = {
             '': 'Semua',
+            cair: 'Dana Cair',
+            belum_cair: 'Belum Cair',
+            batal_return: 'Batal / Return',
             packed: 'Sedang Dikemas',
             shipped: 'Sedang Dikirim',
             to_confirm: 'Menunggu Konfirmasi',
@@ -2312,7 +2324,7 @@
         };
 
         const tabLabel = tabLabels[currentTab] || 'Semua Order';
-        const subLabel = currentTab === 'belum_cair' && currentSubTab ? ` • ${subLabels[currentSubTab] || currentSubTab}` : '';
+        const subLabel = ['belum_cair', 'semua'].includes(currentTab) && currentSubTab ? ` • ${subLabels[currentSubTab] || currentSubTab}` : '';
         if (!paginationData) {
             el.textContent = `${tabLabel}${subLabel} • Memuat data…`;
             return;

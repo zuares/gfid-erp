@@ -3668,6 +3668,16 @@ class MarketplaceController extends Controller
         }
         $includeMissingPending = $settlementStatus === 'belum_cair'
             || $request->input('tab') === 'belum_cair';
+        $allOrders = $request->input('tab') === 'semua' && $settlementStatus === '';
+        $includeMissingOrders = $includeMissingPending || $allOrders;
+        $allOrderSubTab = $allOrders ? (string) $request->input('sub_tab', '') : '';
+        $orderStageStatuses = [
+            'packed' => ['READY_TO_SHIP', 'PROCESSED', 'MATCHED'],
+            'shipped' => ['SHIPPED', 'DIKIRIM'],
+            'to_confirm' => ['TO_CONFIRM_RECEIVE', 'COMPLETED', 'SELESAI'],
+            'returning' => ['TO_RETURN'],
+        ];
+        $cancelledStatuses = ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND'];
         $applyOrderDateRange = static function ($orderQuery, ?string $from, ?string $to): void {
             if ($from !== null && $from !== '') {
                 $orderQuery->where(function ($dateQuery) use ($from) {
@@ -3853,6 +3863,23 @@ class MarketplaceController extends Controller
             }
         }
 
+        if ($allOrders && isset($orderStageStatuses[$allOrderSubTab])) {
+            $query->whereHas('order', fn ($orderQuery) => $orderQuery->whereIn('order_status', $orderStageStatuses[$allOrderSubTab]));
+        } elseif ($allOrders && $allOrderSubTab === 'cair') {
+            $query->whereNotNull('settlement_time')
+                ->where(fn ($q) => $q->whereNull('drc_adjustable_refund')->orWhere('drc_adjustable_refund', 0))
+                ->whereDoesntHave('order', fn ($q) => $q->whereIn('order_status', $cancelledStatuses));
+        } elseif ($allOrders && $allOrderSubTab === 'belum_cair') {
+            $query->whereNull('settlement_time')
+                ->where(fn ($q) => $q->whereNull('drc_adjustable_refund')->orWhere('drc_adjustable_refund', 0))
+                ->whereDoesntHave('order', fn ($q) => $q->whereIn('order_status', $cancelledStatuses));
+        } elseif ($allOrders && $allOrderSubTab === 'batal_return') {
+            $query->where(function ($q) use ($cancelledStatuses) {
+                $q->whereHas('order', fn ($orderQuery) => $orderQuery->whereIn('order_status', $cancelledStatuses))
+                    ->orWhere(fn ($refundQuery) => $refundQuery->whereNotNull('drc_adjustable_refund')->where('drc_adjustable_refund', '!=', 0));
+            });
+        }
+
         // Filter dropdown pada halaman settlement menggunakan settlement_status.
         // Tetap pisahkan dari tab lama agar keduanya dapat dipakai tanpa
         // mengubah perilaku filter tab yang sudah ada.
@@ -3896,14 +3923,24 @@ class MarketplaceController extends Controller
         }
 
         $pendingRows = collect();
-        if ($includeMissingPending) {
+        if ($includeMissingOrders) {
             $pendingOrdersQuery = MarketplaceOrder::with([
                 'store:id,name,channel_id',
                 'incomeEstimate:id,marketplace_order_id,estimated_escrow_amount,estimated_payout_at,income_status,payment_method,status_description,synced_at',
                 'items:id,marketplace_order_id,hpp_snapshot,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id',
-            ])
-                ->whereDoesntHave('settlement')
-                ->whereNotIn('order_status', ['UNPAID', 'CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
+            ])->whereDoesntHave('settlement');
+
+            if (! $allOrders) {
+                $pendingOrdersQuery->whereNotIn('order_status', ['UNPAID', 'CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
+            } elseif (isset($orderStageStatuses[$allOrderSubTab])) {
+                $pendingOrdersQuery->whereIn('order_status', $orderStageStatuses[$allOrderSubTab]);
+            } elseif ($allOrderSubTab === 'cair') {
+                $pendingOrdersQuery->whereRaw('1 = 0');
+            } elseif ($allOrderSubTab === 'belum_cair') {
+                $pendingOrdersQuery->whereNotIn('order_status', array_merge(['UNPAID'], $cancelledStatuses));
+            } elseif ($allOrderSubTab === 'batal_return') {
+                $pendingOrdersQuery->whereIn('order_status', $cancelledStatuses);
+            }
 
             if ($request->filled('store_id')) {
                 $pendingOrdersQuery->where('store_id', $request->store_id);
@@ -3936,12 +3973,12 @@ class MarketplaceController extends Controller
                     $request->input('order_date_to'),
                 );
             }
-            if ($isUnsettledFilter && $request->filled('settlement_date_from')) {
+            if (($isUnsettledFilter || $allOrders) && $request->filled('settlement_date_from')) {
                 $pendingOrdersQuery->whereHas('incomeEstimate', function ($estimateQuery) use ($request) {
                     $estimateQuery->whereDate('estimated_payout_at', '>=', $request->settlement_date_from);
                 });
             }
-            if ($isUnsettledFilter && $request->filled('settlement_date_to')) {
+            if (($isUnsettledFilter || $allOrders) && $request->filled('settlement_date_to')) {
                 $pendingOrdersQuery->whereHas('incomeEstimate', function ($estimateQuery) use ($request) {
                     $estimateQuery->whereDate('estimated_payout_at', '<=', $request->settlement_date_to);
                 });
@@ -4004,7 +4041,7 @@ class MarketplaceController extends Controller
             return $this->formatSettlementIncome($s, $payoutLookup);
         };
 
-        if ($includeMissingPending || $sortBy === 'final_income') {
+        if ($includeMissingOrders || $sortBy === 'final_income') {
             $allRows = $query->get()->concat($pendingRows);
             if (! $summaryOnly) {
                 $payoutLookup = $this->settlementPayoutLookup(
@@ -4057,7 +4094,7 @@ class MarketplaceController extends Controller
         }
 
         if ($includeMeta && $request->input('page', 1) == 1) {
-            if ($includeMissingPending || $sortBy === 'final_income') {
+            if ($includeMissingOrders || $sortBy === 'final_income') {
                 $metaRows = $metaRowsForSettlement;
             } else {
                 $metaQuery->with('order.items:id,marketplace_order_id,hpp_snapshot,qty');
