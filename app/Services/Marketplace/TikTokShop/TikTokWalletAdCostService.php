@@ -78,6 +78,7 @@ class TikTokWalletAdCostService
                 $dateFrom.' 00:00:00',
                 $dateTo.' 23:59:59',
             ])
+            ->orderBy('id')
             ->get([
                 'id',
                 'store_id',
@@ -91,16 +92,17 @@ class TikTokWalletAdCostService
                 'source_payload',
             ]);
 
+        $rows = $rows->filter(fn (MarketplaceTikTokFinancialTransaction $row): bool => $this->isAdvertisingRow($row));
+        $canonicalIds = $this->canonicalAdvertisingIds($rows);
         $seen = [];
 
         return $rows
-            ->filter(function (MarketplaceTikTokFinancialTransaction $row) use (&$seen): bool {
-                if (! $this->isAdvertisingRow($row)) {
+            ->filter(function (MarketplaceTikTokFinancialTransaction $row) use (&$seen, $canonicalIds): bool {
+                if (! isset($canonicalIds[$row->id])) {
                     return false;
                 }
 
-                // A charge can be present in both account and statement
-                // feeds. Keep the first normalized representation only.
+                // A charge can occur in both account and statement feeds.
                 $keys = [
                     $row->store_id.'|external|'.$row->external_transaction_id,
                 ];
@@ -138,6 +140,41 @@ class TikTokWalletAdCostService
             })
             ->filter(fn (array $row): bool => $row['day'] !== '')
             ->values();
+    }
+
+    /** Resolve duplicate identities across dates before applying the report range. */
+    private function canonicalAdvertisingIds(Collection $rows): array
+    {
+        $canonical = [];
+        foreach ($rows->groupBy('store_id') as $storeId => $storeRows) {
+            foreach ($storeRows->chunk(250) as $chunk) {
+                $externalIds = $chunk->pluck('external_transaction_id')->filter()->unique()->all();
+                $adjustmentIds = $chunk->pluck('adjustment_id')->filter()->unique()->all();
+                $matches = MarketplaceTikTokFinancialTransaction::query()->where('store_id', $storeId)
+                    ->where(function ($query) use ($externalIds, $adjustmentIds): void {
+                        $query->whereIn('external_transaction_id', $externalIds)->orWhereIn('adjustment_id', $adjustmentIds);
+                    })->orderBy('id')->get();
+                $firstExternal = [];
+                $firstAdjustment = [];
+                foreach ($matches as $match) {
+                    if (! $this->isAdvertisingRow($match)) {
+                        continue;
+                    }
+                    $firstExternal[(string) $match->external_transaction_id] ??= $match->id;
+                    if (filled($match->adjustment_id)) {
+                        $firstAdjustment[(string) $match->adjustment_id] ??= $match->id;
+                    }
+                }
+                foreach ($chunk as $row) {
+                    if (($firstExternal[(string) $row->external_transaction_id] ?? null) == $row->id
+                        && (! filled($row->adjustment_id) || ($firstAdjustment[(string) $row->adjustment_id] ?? null) == $row->id)) {
+                        $canonical[$row->id] = true;
+                    }
+                }
+            }
+        }
+
+        return $canonical;
     }
 
     private function isAdvertisingRow(MarketplaceTikTokFinancialTransaction $row): bool

@@ -162,11 +162,11 @@ class MarketplaceAnalyticsSummaryService
     }
 
     /** Sales performance and its day detail share the same daily figures. */
-    public function salesDaySnapshot(array $filters): array
+    public function salesDaySnapshot(array $filters, ?array $reportDay = null): array
     {
         $filters = $this->normalizeFilters($filters);
         $snapshot = $this->reportSnapshot($filters);
-        $day = collect($this->dailyWithAdsQuality($filters))->firstWhere('date', $filters['date_from']);
+        $day = $reportDay ?? collect($this->dailyWithAdsQuality($filters))->firstWhere('date', $filters['date_from']);
         if (! $day) {
             return $snapshot;
         }
@@ -3254,7 +3254,7 @@ class MarketplaceAnalyticsSummaryService
                 continue;
             }
 
-            $tableRows = DB::table($table)
+            $query = DB::table($table)
                 ->whereIn('store_id', $storeIds)
                 ->whereBetween('transaction_created_at', [$dateFrom.' 00:00:00', $dateTo.' 23:59:59'])
                 ->where(function ($query): void {
@@ -3262,8 +3262,26 @@ class MarketplaceAnalyticsSummaryService
                         ->whereIn('transaction_type', array_merge(self::SHOPEE_AD_CHARGE_TYPES, self::SHOPEE_AD_REFUND_TYPES))
                         ->orWhereRaw("LOWER(transaction_type) LIKE '%paid%ads%charge%'")
                         ->orWhereRaw("LOWER(transaction_type) LIKE '%paid%ads%refund%'");
-                })
-                ->get(['id', 'store_id', 'external_transaction_id', 'transaction_created_at', 'transaction_type', 'amount']);
+                });
+
+            // Resolve migrated duplicates against the preferred feed across
+            // all dates. Otherwise a duplicate on a different date can be
+            // counted in a day detail and disappear in a monthly query.
+            if ($table === 'marketplace_ad_wallet_transactions'
+                && Schema::hasTable('marketplace_shopee_wallet_transactions')) {
+                $query->whereNotExists(function ($preferred) use ($table): void {
+                    $preferred->selectRaw('1')->from('marketplace_shopee_wallet_transactions as preferred')
+                        ->whereColumn('preferred.store_id', $table.'.store_id')
+                        ->whereColumn('preferred.external_transaction_id', $table.'.external_transaction_id')
+                        ->whereNotNull('preferred.transaction_created_at')
+                        ->where(function ($type): void {
+                            $type->whereIn('preferred.transaction_type', array_merge(self::SHOPEE_AD_CHARGE_TYPES, self::SHOPEE_AD_REFUND_TYPES))
+                                ->orWhereRaw("LOWER(preferred.transaction_type) LIKE '%paid%ads%charge%'")
+                                ->orWhereRaw("LOWER(preferred.transaction_type) LIKE '%paid%ads%refund%'");
+                        });
+                });
+            }
+            $tableRows = $query->get(['id', 'store_id', 'external_transaction_id', 'transaction_created_at', 'transaction_type', 'amount']);
 
             $rows = $rows->concat($tableRows->map(function ($row) use ($table) {
                 $row->source_table = $table;

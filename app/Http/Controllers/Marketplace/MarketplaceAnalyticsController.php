@@ -17,6 +17,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class MarketplaceAnalyticsController extends Controller
@@ -66,6 +67,7 @@ class MarketplaceAnalyticsController extends Controller
             'selected_date' => ['nullable', 'date_format:Y-m-d'],
             'filter_form' => ['nullable', 'boolean'],
             'page' => ['nullable', 'integer', 'min:1'],
+            'sales_snapshot' => ['nullable', 'string', 'size:40', 'alpha_num'],
         ]);
         if (! empty($filters['filter_form']) && ! empty($filters['platform']) && ! empty($filters['store_id'])) {
             $code = strtolower((string) Store::query()->with('channel:id,code')->find($filters['store_id'])?->channel?->code);
@@ -77,20 +79,28 @@ class MarketplaceAnalyticsController extends Controller
         unset($filters['filter_form']);
         $filters = $this->validateAnalyticsScope($filters);
         if ($filterForm) {
-            unset($filters['page'], $filters['selected_date']);
+            unset($filters['page'], $filters['selected_date'], $filters['sales_snapshot']);
 
             return redirect()->route('marketplace.analytics.daily', array_merge($filters, ['date' => $date]));
         }
         if (! empty($filters['selected_date'])) {
             $selectedDate = $filters['selected_date'];
-            unset($filters['selected_date'], $filters['page']);
+            unset($filters['selected_date'], $filters['page'], $filters['sales_snapshot']);
 
             return redirect()->route('marketplace.analytics.daily', array_merge($filters, ['date' => $selectedDate]));
         }
         unset($filters['selected_date']);
         $filters['date_from'] = $date;
         $filters['date_to'] = $date;
-        $data = $detail->day($filters, (int) ($filters['page'] ?? 1));
+        $token = $filters['sales_snapshot'] ?? null;
+        $saved = $token ? Cache::get('marketplace:sales-snapshot:'.$token) : null;
+        $sameScope = $saved
+            && (string) ($saved['store_id'] ?? '') === (string) ($filters['store_id'] ?? '')
+            && (string) ($saved['platform'] ?? '') === (string) ($filters['platform'] ?? '');
+        $reportDay = $sameScope ? ($saved['days'][$date] ?? null) : null;
+        $data = $detail->day($filters, (int) ($filters['page'] ?? 1), $reportDay);
+        $data['snapshot_from_report'] = $reportDay !== null;
+        $data['snapshot_expired'] = $token && ! $reportDay;
         $storeOptions = Store::query()
             ->select(['id', 'name', 'channel_id'])
             ->with('channel:id,code')
@@ -259,7 +269,18 @@ class MarketplaceAnalyticsController extends Controller
     {
         $filters = $this->summaryFilters($request);
         $cacheKey = $this->cacheKey('summary', $filters);
-        $payload = Cache::remember($cacheKey, now()->addSeconds(25), fn (): array => $analytics->summary($filters));
+        $payload = Cache::remember($cacheKey, now()->addSeconds(25), function () use ($analytics, $filters): array {
+            $payload = $analytics->summary($filters);
+            $token = Str::random(40);
+            Cache::put('marketplace:sales-snapshot:'.$token, [
+                'store_id' => $filters['store_id'] ?? null,
+                'platform' => $filters['platform'] ?? null,
+                'days' => collect($payload['daily'])->keyBy('date')->all(),
+            ], now()->addMinutes(15));
+            $payload['sales_snapshot'] = $token;
+
+            return $payload;
+        });
 
         return $this->json($payload);
     }
@@ -437,7 +458,7 @@ class MarketplaceAnalyticsController extends Controller
 
     private function cacheKey(string $scope, array $filters): string
     {
-        return 'marketplace:analytics:v16:'.$scope.':'.sha1(implode('|', [
+        return 'marketplace:analytics:v18:'.$scope.':'.sha1(implode('|', [
             (string) ($filters['store_id'] ?? 'all'),
             (string) ($filters['platform'] ?? 'all'),
             Carbon::parse($filters['date_from'])->toDateString(),

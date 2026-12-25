@@ -2343,6 +2343,7 @@
         });
         if (selectedPlatform()) url.searchParams.set('platform', selectedPlatform());
         if (selectedStore()) url.searchParams.set('store_id', selectedStore());
+        if (summary?.sales_snapshot) url.searchParams.set('sales_snapshot', summary.sales_snapshot);
         return url.toString();
     };
     const setupFeeDailyDrilldown = () => {

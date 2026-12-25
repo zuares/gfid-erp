@@ -93,7 +93,9 @@
     $backQuery = array_merge(array_intersect_key($baseQuery, array_flip(['platform','store_id','compare_mode'])), [
         'view' => 'sales', 'date_from' => $baseQuery['return_from'], 'date_to' => $baseQuery['return_to'],
     ]);
-    $dayUrl = fn ($day, $page = 1) => route('marketplace.analytics.daily', array_merge($baseQuery, ['date' => $day], $page > 1 ? ['page' => $page] : []));
+    $dayUrl = fn ($day, $page = 1) => route('marketplace.analytics.daily', array_merge($baseQuery, ['date' => $day],
+        $day === $date && !empty($filters['sales_snapshot']) ? ['sales_snapshot' => $filters['sales_snapshot']] : [],
+        $page > 1 ? ['page' => $page] : []));
     $day = \Carbon\Carbon::parse($date);
     $salesBase = (float) ($snapshot['net_order_revenue'] ?? 0);
     $grossMargin = $salesBase > 0 && isset($snapshot['estimated_gross_profit'])
@@ -156,6 +158,12 @@
             <span class="daily-detail-muted" data-filter-loading hidden role="status">Memuat…</span>
         </form>
     </section>
+    @if (!empty($data['snapshot_expired']))
+        <div class="daily-detail-card daily-detail-muted" role="status">Ringkasan sebelumnya sudah kedaluwarsa atau filternya berubah. Angka di bawah memakai data terbaru. Kembali ke penjualan untuk menyegarkan rincian harian.</div>
+    @endif
+    @if (!empty($data['snapshot_from_report']))
+        <p class="daily-detail-muted" role="status">Ringkasan mengikuti angka pada rincian harian saat dibuka. Rincian per order menampilkan data terbaru.</p>
+    @endif
     @if (($profitQuality['is_estimated'] ?? false) || ($snapshot['hpp_missing_order_count'] ?? 0) > 0 || !$adsComplete)
         <div class="daily-detail-card daily-detail-muted" role="status">
             <strong>Data estimasi</strong> ·

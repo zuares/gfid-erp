@@ -547,6 +547,57 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame(246420.0, (float) $dailyRow['ad_cost']);
     }
 
+    public function test_shopee_ads_migrated_duplicates_do_not_change_with_date_range(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'ADS-DATES', 'name' => 'Ads', 'status' => 'active', 'is_active' => true]);
+        MarketplaceShopeeWalletTransaction::create([
+            'store_id' => $store->id, 'external_transaction_id' => 'MIGRATED',
+            'transaction_type' => 'PAID_ADS_CHARGE', 'amount' => -222000,
+            'transaction_created_at' => '2026-09-18 12:00:00',
+        ]);
+        foreach ([['MIGRATED', -222000], ['LEGACY', -111000]] as [$id, $amount]) {
+            DB::table('marketplace_ad_wallet_transactions')->insert([
+                'store_id' => $store->id, 'external_transaction_id' => $id,
+                'transaction_type' => 'PAID_ADS_CHARGE', 'amount' => $amount,
+                'transaction_created_at' => '2026-09-17 12:00:00',
+            ]);
+        }
+        $service = app(MarketplaceAnalyticsSummaryService::class);
+        $filters = ['store_id' => $store->id, 'date_from' => '2026-09-17', 'date_to' => '2026-09-17'];
+        $days = $service->summary(array_merge($filters, ['date_to' => '2026-09-18']))['daily'];
+        $day = collect($days)->firstWhere('date', '2026-09-17');
+        $detail = $service->salesDaySnapshot($filters);
+        $this->assertEquals(111000, $day['ad_cost']);
+        $this->assertEquals($day['ad_cost'], $detail['ad_cost']);
+        $this->assertEquals($day['operating_profit'], $detail['estimated_net_profit']);
+        $this->assertEquals(222000, collect($days)->firstWhere('date', '2026-09-18')['ad_cost']);
+    }
+
+    public function test_tiktok_ads_daily_deduplication_is_independent_of_range(): void
+    {
+        $channel = Channel::create(['code' => 'tiktok', 'name' => 'TikTok']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'TT-DATES', 'name' => 'Ads', 'status' => 'active', 'is_active' => true]);
+        foreach (['2026-09-17', '2026-09-18'] as $date) {
+            $order = $this->order($store, $date === '2026-09-17' ? 'SHIPPED' : 'COMPLETED', 100000);
+            $order->update(['ordered_at' => $date.' 10:00:00', 'order_date' => $date]);
+            MarketplaceTikTokFinancialTransaction::create([
+                'store_id' => $store->id, 'external_transaction_id' => 'TT-'.$date,
+                'adjustment_id' => 'SHARED-ADJUSTMENT', 'source' => 'statement_transactions',
+                'transaction_type' => 'GMV_PAYMENT_FOR_TIKTOK_ADS', 'amount' => 111000,
+                'currency' => 'IDR', 'money_flow' => 'MONEY_OUT', 'transaction_created_at' => $date.' 12:00:00',
+            ]);
+        }
+        $service = app(MarketplaceAnalyticsSummaryService::class);
+        $filters = ['store_id' => $store->id, 'date_from' => '2026-09-17', 'date_to' => '2026-09-18'];
+        $days = $service->summary($filters)['daily'];
+        foreach ($days as $day) {
+            $detail = $service->salesDaySnapshot(array_merge($filters, ['date_from' => $day['date'], 'date_to' => $day['date']]));
+            $this->assertEquals($day['date'] === '2026-09-17' ? 111000 : 0, $day['ad_cost']);
+            $this->assertEquals($day['ad_cost'], $detail['ad_cost']);
+        }
+    }
+
     public function test_imported_shopee_ads_fill_missing_daily_spend_and_missing_days_are_flagged(): void
     {
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);

@@ -16,11 +16,32 @@ use App\Http\Controllers\MarketplaceController;
 use App\Services\Marketplace\MarketplaceAnalyticsDailyDetailService;
 use Illuminate\Http\Request;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class MarketplaceAnalyticsEndpointTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_daily_detail_preserves_displayed_sales_snapshot_after_ads_sync(): void
+    {
+        $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'SNAPSHOT']);
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'SNAP-A', 'name' => 'A', 'status' => 'active', 'is_active' => true]);
+        $other = Store::create(['channel_id' => $channel->id, 'code' => 'SNAP-B', 'name' => 'B', 'status' => 'active', 'is_active' => true]);
+        DB::table('marketplace_ads_dailies')->insert(['store_id' => $store->id, 'date' => '2026-12-24', 'spend' => 100000]);
+        $query = ['store_id' => $store->id, 'platform' => 'shopee', 'date_from' => '2026-12-01', 'date_to' => '2026-12-31'];
+        $summary = $this->actingAs($user)->getJson('/api/marketplace/analytics-summary?'.http_build_query($query))->assertOk()->json();
+        $token = $summary['sales_snapshot'];
+        $this->assertEquals(111000, collect($summary['daily'])->firstWhere('date', '2026-12-24')['ad_cost']);
+        DB::table('marketplace_ads_dailies')->where('store_id', $store->id)->update(['spend' => 200000]);
+        $this->actingAs($user)->get('/marketplace/analytics/daily/2026-12-24?'.http_build_query([
+            'store_id' => $store->id, 'platform' => 'shopee', 'sales_snapshot' => $token,
+        ]))->assertOk()->assertViewHas('data', fn ($data) => $data['snapshot']['ad_cost'] == 111000 && ! $data['snapshot_expired']);
+        $this->actingAs($user)->get('/marketplace/analytics/daily/2026-12-24?'.http_build_query([
+            'store_id' => $other->id, 'platform' => 'shopee', 'sales_snapshot' => $token,
+        ]))->assertOk()->assertViewHas('data', fn ($data) => $data['snapshot_expired'] && $data['snapshot']['ad_cost'] != 111000);
+    }
 
     public function test_daily_sales_detail_renders_scoped_orders_and_navigation(): void
     {
