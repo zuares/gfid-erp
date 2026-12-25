@@ -3,17 +3,24 @@
 
 @push('head')
 <style>
-    .daily-detail { display:grid; gap:var(--gf-space-section,24px); max-width:var(--gf-content-max,1280px); margin-inline:auto; color:var(--gf-color-content); }
+    @include('marketplace.partials._sales_visuals')
+    @include('marketplace.partials._analytics_select_styles')
+    .daily-detail { display:grid; gap:.8rem; max-width:var(--gf-content-max,1280px); margin-inline:auto; color:var(--gf-color-content); }
     .daily-detail-head, .daily-detail-actions, .daily-detail-pager { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.65rem; }
-    .daily-detail h1 { font-size:clamp(1.4rem,3vw,2rem); font-weight:800; letter-spacing:-.035em; margin:.4rem 0 .2rem; }
-    .daily-detail h2 { font-size:1.1rem; font-weight:800; letter-spacing:-.025em; margin:0 0 .5rem; }
+    .daily-detail h1 { font-size:1.02rem; font-weight:850; letter-spacing:-.025em; margin:.2rem 0; }
+    .daily-detail h2 { font-size:.92rem; font-weight:850; letter-spacing:-.025em; margin:0 0 .5rem; }
     .daily-detail-muted { color:var(--gf-color-muted); font-size:.82rem; }
-    .daily-detail-card { min-width:0; padding:clamp(.85rem,2vw,1.25rem); border:1px solid var(--gf-color-line); border-radius:var(--gf-radius-card,16px); background:var(--gf-color-surface); box-shadow:var(--gf-shadow-sm); }
-    .daily-detail-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:.65rem; }
-    .daily-detail-kpi { display:grid; align-content:start; gap:.35rem; }
-    .daily-detail-kpi strong { font-size:clamp(1rem,1.6vw,1.35rem); font-weight:800; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-    .daily-detail-kpi span { color:var(--gf-color-muted); font-size:.78rem; font-weight:700; }
-    .daily-detail-kpi.is-profit { border-top:3px solid var(--gf-color-success); }
+    .daily-detail-card { min-width:0; padding:.9rem; border:1px solid var(--gf-color-line); border-radius:10px; background:var(--gf-color-surface); box-shadow:var(--gf-shadow-sm); }
+    .daily-date-form { display:flex; align-items:end; gap:.5rem; flex-wrap:wrap; }
+    .daily-date-field { position:relative; display:grid; gap:.25rem; color:var(--gf-color-muted); font-size:.72rem; font-weight:750; }
+    .daily-date-field input { min-height:var(--gf-touch-target,44px); width:100%; min-width:165px; padding:.45rem 2rem .45rem .7rem; border:1px solid var(--gf-color-line); border-radius:var(--gf-radius-control,10px); color:var(--gf-color-content); background:var(--gf-color-surface); font:inherit; }
+    .daily-date-field > i { position:absolute; right:.7rem; bottom:.9rem; color:var(--gf-color-brand); pointer-events:none; }
+    .daily-date-field input:focus-visible, .daily-date-submit:focus-visible { outline:2px solid var(--gf-color-brand); outline-offset:2px; }
+    .daily-date-submit { min-height:var(--gf-touch-target,44px); padding:.45rem .75rem; border:1px solid var(--gf-color-line); border-radius:var(--gf-radius-control,10px); color:var(--gf-color-content); background:var(--gf-color-surface); font-size:.8rem; font-weight:750; }
+    .daily-date-submit:hover { background:var(--gf-color-surface-muted); }
+    .daily-filter-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; align-items:end; gap:.65rem; max-width:760px; }
+    .daily-filter-form .gf-select-field { min-width:0; }
+    .daily-filter-form .ds-select-control select { font-size:.8rem; }
     .daily-detail-costs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)); gap:.55rem 1rem; }
     .daily-detail-costs div { display:flex; justify-content:space-between; gap:.5rem; padding:.45rem 0; border-bottom:1px solid var(--gf-color-line); font-size:.85rem; }
     .daily-detail-table-wrap { container-type:inline-size; }
@@ -49,6 +56,9 @@
     @media(max-width:540px) {
         .daily-detail-actions { width:100%; }
         .daily-detail-actions a { flex:1; justify-content:center; }
+        .daily-date-form { flex:1 1 100%; }
+        .daily-date-field { flex:1; }
+        .daily-filter-form { grid-template-columns:minmax(0,1fr); }
     }
 </style>
 @endpush
@@ -77,26 +87,66 @@
         ['Fee marketplace', $money($snapshot['marketplace_fee_estimate'] ?? null), 'Estimasi', ''],
         ['Fee afiliasi', $money($snapshot['cash_affiliate_fees'] ?? null), 'Tercatat', ''],
         ['Estimasi payout', $money($snapshot['estimated_payout'] ?? null), 'Cair + estimasi belum cair', ''],
-        ['COGS / HPP', $money($snapshot['hpp_total'] ?? null), ($snapshot['hpp_missing_order_count'] ?? 0) > 0 ? 'HPP belum lengkap' : 'HPP order', ''],
         ['Estimasi gross profit', $money($snapshot['estimated_gross_profit'] ?? null), 'Sebelum iklan', 'is-profit'],
-        ['Biaya iklan', $money($snapshot['ad_cost'] ?? null), $adsComplete ? 'Termasuk PPN jika tersedia' : 'Termasuk PPN jika tersedia · Sinkronisasi belum lengkap', ''],
         ['Estimasi net profit', $money($snapshot['estimated_net_profit'] ?? null), $adsComplete ? 'Setelah iklan' : 'Estimasi · iklan belum lengkap', 'is-profit'],
+        ['COGS / HPP', $money($snapshot['hpp_total'] ?? null), ($snapshot['hpp_missing_order_count'] ?? 0) > 0 ? 'HPP belum lengkap' : 'HPP order', ''],
+        ['Biaya iklan', $money($snapshot['ad_cost'] ?? null), $adsComplete ? 'Termasuk PPN jika tersedia' : 'Termasuk PPN jika tersedia · Sinkronisasi belum lengkap', ''],
         ['Margin sebelum iklan', $percent($ledger['margin_before_ads'] ?? null), 'Terhadap net sales', ''],
         ['Margin setelah iklan', $adsComplete ? $percent($snapshot['margin_after_ads'] ?? null) : '—', 'Terhadap net sales', ''],
     ];
+    $kpiIcons = ['bi-bag-check', 'bi-graph-up-arrow', 'bi-receipt', 'bi-people', 'bi-wallet2',
+        'bi-bar-chart', 'bi-bar-chart-line', 'bi-box-seam', 'bi-megaphone', 'bi-percent', 'bi-percent'];
 @endphp
 <div class="daily-detail">
-    <header class="daily-detail-head">
+    <header class="an-sales-head daily-detail-head">
         <div>
             <a class="daily-detail-btn" href="{{ route('marketplace.analytics', $backQuery) }}#anSalesDailyBody"><i class="bi bi-arrow-left" aria-hidden="true"></i> Kembali ke penjualan</a>
+            <div class="an-section-kicker mt-2"><span class="an-section-kicker-dot"></span>Sales performance</div>
             <h1>Detail Penjualan Harian</h1>
-            <div class="daily-detail-muted">{{ $day->locale('id')->translatedFormat('l, d F Y') }} · {{ $storeName ?? 'Semua toko' }} · {{ $filters['platform'] ?? 'Semua platform' }}</div>
+            <div class="an-sales-sub">{{ $day->locale('id')->translatedFormat('l, d F Y') }} · {{ $storeName ?? 'Semua toko' }} · {{ $filters['platform'] ?? 'Semua platform' }}</div>
         </div>
         <nav class="daily-detail-actions" aria-label="Navigasi tanggal">
+            <form class="daily-date-form" id="dailyDateForm" method="GET" action="{{ route('marketplace.analytics.daily', ['date' => $date]) }}">
+                @foreach ($baseQuery as $key => $value)
+                    <input type="hidden" name="{{ $key }}" value="{{ $value }}" data-gf-date="off">
+                @endforeach
+                <label class="daily-date-field" for="dailySelectedDate">
+                    <input id="dailySelectedDate" name="selected_date" type="date" value="{{ $date }}" aria-label="Pilih tanggal" required data-gf-date="off">
+                    <i class="bi bi-calendar3" aria-hidden="true"></i>
+                </label>
+                <button class="daily-date-submit" type="submit">Tampilkan</button>
+                <span class="daily-detail-muted" data-date-loading hidden role="status">Memuat…</span>
+            </form>
             <a class="daily-detail-btn" href="{{ $dayUrl($day->copy()->subDay()->toDateString()) }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> Hari sebelumnya</a>
             <a class="daily-detail-btn" href="{{ $dayUrl($day->copy()->addDay()->toDateString()) }}">Hari berikutnya <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
         </nav>
     </header>
+    <section class="daily-detail-card" aria-labelledby="dailyFilterTitle">
+        <h2 id="dailyFilterTitle">Filter penjualan</h2>
+        <form class="daily-filter-form" id="dailyFilterForm" method="GET" action="{{ route('marketplace.analytics.daily', ['date' => $date]) }}">
+            <input type="hidden" name="filter_form" value="1">
+            @foreach (['compare_mode', 'return_from', 'return_to'] as $key)
+                <input type="hidden" name="{{ $key }}" value="{{ $baseQuery[$key] }}" data-gf-date="off">
+            @endforeach
+            <x-gf.select-field id="dailyPlatform" name="platform" label="Platform" icon="bi-shop">
+                <option value="" @selected(empty($filters['platform']))>Semua platform</option>
+                <option value="shopee" @selected(($filters['platform'] ?? '') === 'shopee')>Shopee</option>
+                <option value="tiktok" @selected(($filters['platform'] ?? '') === 'tiktok')>TikTok Shop</option>
+            </x-gf.select-field>
+            <x-gf.select-field id="dailyStore" name="store_id" label="Filter toko" icon="bi-shop-window">
+                <option value="">Semua toko</option>
+                @foreach ($storeOptions as $store)
+                    <option value="{{ $store['id'] }}" data-platform="{{ $store['platform'] }}"
+                        @selected((string) ($filters['store_id'] ?? '') === (string) $store['id'])
+                        @if (!empty($filters['platform']) && $filters['platform'] !== $store['platform']) hidden disabled @endif>
+                        {{ $store['name'] }} · {{ $store['platform'] === 'shopee' ? 'Shopee' : 'TikTok Shop' }}
+                    </option>
+                @endforeach
+            </x-gf.select-field>
+            <button class="daily-date-submit" type="submit">Terapkan filter</button>
+            <span class="daily-detail-muted" data-filter-loading hidden role="status">Memuat…</span>
+        </form>
+    </section>
     @if (($snapshot['hpp_missing_order_count'] ?? 0) > 0 || !$adsComplete)
         <div class="daily-detail-card daily-detail-muted" role="status">
             <strong>Data estimasi</strong> ·
@@ -106,10 +156,15 @@
             @if (!$adsComplete) Data iklan belum lengkap. @endif
         </div>
     @endif
-    <section class="daily-detail-kpis" aria-label="Ringkasan KPI">
-        @foreach ($kpis as [$label, $value, $note, $tone])
-            <article class="daily-detail-card daily-detail-kpi {{ $tone }}">
-                <span>{{ $label }}</span><strong>{{ $value }}</strong><small class="daily-detail-muted">{{ $note }}</small>
+    <section class="an-sales-kpi-grid" aria-label="Ringkasan KPI">
+        @foreach ($kpis as $index => [$label, $value, $note, $tone])
+            <article class="an-sales-kpi {{ $tone === 'is-profit' ? 'an-sales-kpi--success' : ($index === 0 ? 'an-sales-kpi--primary' : '') }}">
+                <div class="an-sales-kpi-top">
+                    <span class="an-sales-kpi-label">{{ $label }}</span>
+                    <span class="an-sales-kpi-icon"><i class="bi {{ $kpiIcons[$index] }}" aria-hidden="true"></i></span>
+                </div>
+                <div class="an-sales-kpi-value">{{ $value }}</div>
+                <div class="an-sales-kpi-note">{{ $note }}</div>
             </article>
         @endforeach
     </section>
@@ -189,3 +244,59 @@
     </x-gf.panel>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+    (() => {
+        const filterForm = document.getElementById('dailyFilterForm');
+        const platform = document.getElementById('dailyPlatform');
+        const store = document.getElementById('dailyStore');
+        if (filterForm && platform && store) {
+            const filterStores = () => {
+                Array.from(store.options).forEach(option => {
+                    const unavailable = !!option.value && !!platform.value && option.dataset.platform !== platform.value;
+                    option.hidden = unavailable;
+                    option.disabled = unavailable;
+                });
+                if (store.selectedOptions[0]?.disabled) store.value = '';
+            };
+            filterStores();
+            filterForm.querySelector('button[type="submit"]').hidden = true;
+            platform.addEventListener('change', () => {
+                store.value = '';
+                filterStores();
+                filterForm.requestSubmit();
+            });
+            store.addEventListener('change', () => filterForm.requestSubmit());
+            filterForm.addEventListener('submit', () => {
+                filterForm.setAttribute('aria-busy', 'true');
+                filterForm.querySelector('[data-filter-loading]').hidden = false;
+            });
+            window.addEventListener('pageshow', () => {
+                filterForm.removeAttribute('aria-busy');
+                filterForm.querySelector('[data-filter-loading]').hidden = true;
+            });
+        }
+        const form = document.getElementById('dailyDateForm');
+        const input = document.getElementById('dailySelectedDate');
+        if (!form || !input) return;
+        const button = form.querySelector('button[type="submit"]');
+        const loading = form.querySelector('[data-date-loading]');
+        const picker = window.GFID?.initDate(input, {
+            allowInput: false,
+            onChange: () => form.requestSubmit(),
+        });
+        if (picker) button.hidden = true;
+        form.addEventListener('submit', () => {
+            form.setAttribute('aria-busy', 'true');
+            loading.hidden = false;
+            button.disabled = true;
+        });
+        window.addEventListener('pageshow', () => {
+            form.removeAttribute('aria-busy');
+            loading.hidden = true;
+            button.disabled = false;
+        });
+    })();
+</script>
+@endpush

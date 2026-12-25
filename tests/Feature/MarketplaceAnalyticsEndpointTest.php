@@ -28,6 +28,8 @@ class MarketplaceAnalyticsEndpointTest extends TestCase
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
         $store = Store::create(['channel_id' => $channel->id, 'code' => 'DAY-A', 'name' => 'Toko A', 'status' => 'active', 'is_active' => true]);
         $other = Store::create(['channel_id' => $channel->id, 'code' => 'DAY-B', 'name' => 'Toko B', 'status' => 'active', 'is_active' => true]);
+        $tiktokChannel = Channel::create(['code' => 'tiktok', 'name' => 'TikTok']);
+        $tiktokStore = Store::create(['channel_id' => $tiktokChannel->id, 'code' => 'DAY-T', 'name' => 'Toko TikTok', 'status' => 'active', 'is_active' => true]);
         foreach ([$store, $other] as $shop) {
             $order = MarketplaceOrder::create([
                 'store_id' => $shop->id, 'channel_order_id' => 'DAY-'.$shop->code,
@@ -46,11 +48,28 @@ class MarketplaceAnalyticsEndpointTest extends TestCase
         $this->actingAs($user)->get('/marketplace/analytics/daily/2026-09-17?'.$query)
             ->assertOk()->assertViewIs('marketplace.analytics_daily_detail')
             ->assertSee('Detail Penjualan Harian')->assertSee('SKU-DAY-A')->assertDontSee('Produk DAY-A')
+            ->assertSee('dailySelectedDate')->assertSee('an-sales-kpi-grid')
+            ->assertSee('dailyPlatform')->assertSee('dailyStore')->assertSee('Toko TikTok')
             ->assertDontSee('SKU-DAY-B')->assertSee('Kembali ke penjualan')
             ->assertSee('2026-09-16')->assertSee('2026-09-18');
+        $this->actingAs($user)->get('/marketplace/analytics/daily/2026-09-17?'.$query.'&selected_date=2026-09-18&page=2')
+            ->assertRedirect(route('marketplace.analytics.daily', [
+                'date' => '2026-09-18', 'store_id' => $store->id, 'platform' => 'shopee',
+                'return_from' => '2026-09-01', 'return_to' => '2026-09-30',
+            ]));
+        $this->actingAs($user)->getJson('/marketplace/analytics/daily/2026-09-17?selected_date=2026-02-31')
+            ->assertUnprocessable();
         $this->actingAs($user)->getJson('/marketplace/analytics/daily/2026-02-31')->assertUnprocessable();
         $this->actingAs($user)->getJson('/marketplace/analytics/daily/2026-09-17?store_id='.$store->id.'&platform=tiktok')
             ->assertUnprocessable();
+        $this->actingAs($user)->get('/marketplace/analytics/daily/2026-09-17?'.http_build_query([
+            'filter_form' => 1, 'platform' => 'tiktok', 'store_id' => $store->id, 'page' => 2,
+        ]))->assertRedirect(route('marketplace.analytics.daily', ['date' => '2026-09-17', 'platform' => 'tiktok']));
+        $this->actingAs($user)->get('/marketplace/analytics/daily/2026-09-17?'.http_build_query([
+            'filter_form' => 1, 'platform' => 'tiktok', 'store_id' => $tiktokStore->id,
+        ]))->assertRedirect(route('marketplace.analytics.daily', [
+            'date' => '2026-09-17', 'store_id' => $tiktokStore->id, 'platform' => 'tiktok',
+        ]));
     }
 
     public function test_daily_order_income_matches_penghasilan_for_final_and_pending_orders(): void

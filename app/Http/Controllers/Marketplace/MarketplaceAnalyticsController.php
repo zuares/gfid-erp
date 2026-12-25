@@ -54,23 +54,62 @@ class MarketplaceAnalyticsController extends Controller
         return view('marketplace.analytics', compact('filters'));
     }
 
-    public function dailyDetail(Request $request, string $date, MarketplaceAnalyticsDailyDetailService $detail): \Illuminate\View\View
+    public function dailyDetail(Request $request, string $date, MarketplaceAnalyticsDailyDetailService $detail): \Illuminate\View\View|\Illuminate\Http\RedirectResponse
     {
         validator(['date' => $date], ['date' => ['required', 'date_format:Y-m-d']])->validate();
-        $filters = $this->validateAnalyticsScope($request->validate([
+        $filters = $request->validate([
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
             'platform' => ['nullable', 'in:shopee,tiktok'],
             'compare_mode' => ['nullable', 'in:prev_period,prev_month,prev_quarter,prev_year'],
             'return_from' => ['nullable', 'date_format:Y-m-d'],
             'return_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:return_from'],
+            'selected_date' => ['nullable', 'date_format:Y-m-d'],
+            'filter_form' => ['nullable', 'boolean'],
             'page' => ['nullable', 'integer', 'min:1'],
-        ]));
+        ]);
+        if (! empty($filters['filter_form']) && ! empty($filters['platform']) && ! empty($filters['store_id'])) {
+            $code = strtolower((string) Store::query()->with('channel:id,code')->find($filters['store_id'])?->channel?->code);
+            if (! in_array($code, $this->analyticsPlatformCodes($filters['platform']), true)) {
+                $filters['store_id'] = null;
+            }
+        }
+        $filterForm = ! empty($filters['filter_form']);
+        unset($filters['filter_form']);
+        $filters = $this->validateAnalyticsScope($filters);
+        if ($filterForm) {
+            unset($filters['page'], $filters['selected_date']);
+
+            return redirect()->route('marketplace.analytics.daily', array_merge($filters, ['date' => $date]));
+        }
+        if (! empty($filters['selected_date'])) {
+            $selectedDate = $filters['selected_date'];
+            unset($filters['selected_date'], $filters['page']);
+
+            return redirect()->route('marketplace.analytics.daily', array_merge($filters, ['date' => $selectedDate]));
+        }
+        unset($filters['selected_date']);
         $filters['date_from'] = $date;
         $filters['date_to'] = $date;
         $data = $detail->day($filters, (int) ($filters['page'] ?? 1));
-        $storeName = ! empty($filters['store_id']) ? Store::query()->whereKey($filters['store_id'])->value('name') : null;
+        $storeOptions = Store::query()
+            ->select(['id', 'name', 'channel_id'])
+            ->with('channel:id,code')
+            ->whereHas('channel', fn ($query) => $query->whereRaw("LOWER(code) IN ('shopee','shp','tiktok','ttk','tkt','tt')"))
+            ->where(function ($query) use ($filters) {
+                $query->where('is_active', true);
+                if (! empty($filters['store_id'])) {
+                    $query->orWhere('id', $filters['store_id']);
+                }
+            })
+            ->orderBy('name')->get()
+            ->map(fn (Store $store) => [
+                'id' => $store->id,
+                'name' => $store->name,
+                'platform' => in_array(strtolower((string) $store->channel?->code), ['shopee', 'shp'], true) ? 'shopee' : 'tiktok',
+            ]);
+        $storeName = $storeOptions->firstWhere('id', $filters['store_id'] ?? null)['name'] ?? null;
 
-        return view('marketplace.analytics_daily_detail', compact('date', 'filters', 'data', 'storeName'));
+        return view('marketplace.analytics_daily_detail', compact('date', 'filters', 'data', 'storeName', 'storeOptions'));
     }
 
     public function annualFinancials(Request $request, MarketplaceAnnualReportService $report): JsonResponse
@@ -379,9 +418,7 @@ class MarketplaceAnalyticsController extends Controller
             $storePlatform = strtolower(trim((string) Store::query()
                 ->with('channel:id,code')
                 ->find($storeId)?->channel?->code));
-            $platformCodes = $platform === 'shopee'
-                ? ['shopee', 'shp']
-                : ['tiktok', 'ttk', 'tkt', 'tt'];
+            $platformCodes = $this->analyticsPlatformCodes($platform);
 
             if (! in_array($storePlatform, $platformCodes, true)) {
                 throw ValidationException::withMessages([
@@ -391,6 +428,11 @@ class MarketplaceAnalyticsController extends Controller
         }
 
         return $filters;
+    }
+
+    private function analyticsPlatformCodes(string $platform): array
+    {
+        return $platform === 'shopee' ? ['shopee', 'shp'] : ['tiktok', 'ttk', 'tkt', 'tt'];
     }
 
     private function cacheKey(string $scope, array $filters): string
