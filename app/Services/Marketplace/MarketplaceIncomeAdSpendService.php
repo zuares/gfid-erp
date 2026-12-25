@@ -27,4 +27,17 @@ class MarketplaceIncomeAdSpendService
             'kpi_ads_date_basis' => $useOrderDates ? 'order' : (($from || $to) ? 'settlement' : 'all'),
         ];
     }
+
+    public function profitSummary(Request $request, float $profitBeforeAds): array
+    {
+        $ads = $this->summary($request);
+        // Mengikuti perhitungan Profit Marketplace yang memakai PPN iklan 11%.
+        $adsTotal = $ads['kpi_ads_has_data'] ? round($ads['kpi_ads_spend'] * 1.11, 2) : null;
+
+        return $ads + [
+            'kpi_ads_total_with_tax' => $adsTotal,
+            'kpi_profit_before_ads' => $profitBeforeAds,
+            'kpi_profit_after_ads' => $adsTotal === null ? null : round($profitBeforeAds - $adsTotal, 2),
+        ];
+    }
 }

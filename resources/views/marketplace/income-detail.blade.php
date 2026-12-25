@@ -1850,7 +1850,7 @@
                 value: meta.kpi_ads_has_data ? fmtRp(meta.kpi_ads_spend) : '—',
                 pct: 'Tanpa PPN',
                 sub: meta.kpi_ads_has_data
-                    ? 'Total toko semua status · ' + ({ order: 'tgl order', settlement: 'tgl cair', all: 'semua tanggal' }[meta.kpi_ads_date_basis] || 'periode filter')
+                    ? 'Semua status toko · termasuk PPN ' + fmtRp(meta.kpi_ads_total_with_tax) + ' · ' + ({ order: 'tgl order', settlement: 'tgl cair', all: 'semua tanggal' }[meta.kpi_ads_date_basis] || 'periode filter')
                     : 'Belum ada data iklan pada periode ini',
                 color: '#b45309',
             };
@@ -1883,7 +1883,9 @@
         const feeBase = toNum(meta.kpi_gross_after_voucher_toko ?? gross);
         const net = toNum(meta.kpi_net);
         const cogs = toNum(meta.kpi_cogs);
-        const grossProfit = toNum(meta.kpi_gross_profit);
+        const hasAdsProfit = meta.kpi_profit_after_ads !== null && meta.kpi_profit_after_ads !== undefined;
+        const profitLabel = hasAdsProfit ? 'Profit Setelah Iklan' : 'Profit Sebelum Iklan';
+        const grossProfit = toNum(meta.kpi_profit_after_ads ?? meta.kpi_gross_profit);
         const margin = gross > 0 ? (grossProfit / gross) * 100 : 0;
         const hideLegacy = () => {
             if ($('legacyKpiGrid')) $('legacyKpiGrid').style.display = 'none';
@@ -1906,7 +1908,7 @@
                     { label: 'Order Cair', value: Number(meta.kpi_count || 0).toLocaleString('id-ID'), pct: labelPct(meta.kpi_count, meta.kpi_count || 1), sub: 'Order yang sudah settled' },
                     { label: 'Gross', value: fmtRp(meta.kpi_gross || 0), pct: labelPct(gross, gross || 1), sub: 'Nilai penjualan utama' },
                     { label: 'Net', value: fmtRp(meta.kpi_net || 0), pct: labelPct(net, gross || 1), sub: 'Dana yang masuk' },
-                    { label: 'Profit', value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: 'Sisa setelah biaya', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
+                    { label: profitLabel, value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: hasAdsProfit ? 'Net − COGS − iklan dan PPN' : 'Net − COGS', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
                     { label: 'AOV', value: fmtRp(meta.kpi_aov), pct: '-', sub: 'Rata-rata per order' },
                     { label: 'Voucher', value: fmtRp(voucher, '-'), pct: labelPct(voucher, gross || 1), sub: 'Total diskon' },
                     { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
@@ -1939,7 +1941,7 @@
                 setHtml('kpiMarketplace', amount(meta.kpi_marketplace, '-'));
                 setLabelWithPct('kpiAdjustmentLabel', '<i class="bi bi-tools"></i>', 'Adj.', meta.kpi_adjustment_total, gross);
                 setHtml('kpiAdjustment', amount(meta.kpi_adjustment_total, '-'));
-                setHtml('kpiGrossProfitLabel', 'Profit');
+                    setHtml('kpiGrossProfitLabel', profitLabel);
                 setHtml('kpiGrossProfitPercent', labelPct(grossProfit, gross));
                 setHtml('kpiNetLabel', `${labelPct(net, gross)}<i class="bi bi-wallet2 text-primary"></i><span>Net</span>`);
                 setHtml('kpiNetPayout', amount(net));
@@ -2067,6 +2069,7 @@
                     { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
                     { label: 'COGS', value: fmtRp(cogsValue, '-'), pct: labelPct(cogsValue, grossValue || 1), sub: 'Modal barang' },
                     { label: 'Pending', value: unsettled.toLocaleString('id-ID'), pct: labelPct(unsettled, totalBase), sub: 'Belum cair' },
+                    { label: profitLabel, value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: hasAdsProfit ? 'Dikurangi iklan toko semua status dan PPN' : 'Net − COGS', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
                 ]);
                 setHtml('kpiSummaryNote', view.note);
                 setText('kpiCount', view.leftValue.toLocaleString('id-ID'));
@@ -2093,16 +2096,16 @@
                 setHtml('kpiAffiliate', amount(netValue));
                 setLabelWithPct('kpiMarketplaceLabel', '<i class="bi bi-cash-coin"></i>', 'Net Est.', netValue, grossValue || 1);
                 setHtml('kpiMarketplace', amount(netValue));
-                setLabelWithPct('kpiAdjustmentLabel', '<i class="bi bi-percent"></i>', 'Margin', meta.kpi_gross_profit || 0, grossValue || 1);
-                setHtml('kpiAdjustment', `<span style="font-size:.72rem; font-weight:900; color:${toNum(meta.kpi_gross_profit) < 0 ? '#dc2626' : '#16a34a'}">${grossValue > 0 ? ((toNum(meta.kpi_gross_profit) / grossValue) * 100).toFixed(1) : '0.0'}%</span>`);
+                setLabelWithPct('kpiAdjustmentLabel', '<i class="bi bi-percent"></i>', 'Margin', grossProfit, grossValue || 1);
+                setHtml('kpiAdjustment', `<span style="font-size:.72rem; font-weight:900; color:${grossProfit < 0 ? '#dc2626' : '#16a34a'}">${grossValue > 0 ? ((grossProfit / grossValue) * 100).toFixed(1) : '0.0'}%</span>`);
                 setHtml('kpiGrossProfitLabel', 'Est. Profit');
-                setHtml('kpiGrossProfitPercent', labelPct(meta.kpi_gross_profit, grossValue || 1));
+                setHtml('kpiGrossProfitPercent', labelPct(grossProfit, grossValue || 1));
                 setHtml('kpiNetLabel', `${view.netPct}<i class="bi bi-wallet2 text-primary"></i><span>${view.netLabel}</span>`);
                 setHtml('kpiNetPayout', amount(netValue));
                 setHtml('kpiCogsLabel', `${labelPct(cogsValue, grossValue || 1)}<i class="bi bi-box-seam text-secondary"></i><span>COGS</span>`);
                 setHtml('kpiCogs', amount(cogsValue, '-'));
-                setHtml('kpiGrossProfit', `<span class="${toNum(meta.kpi_gross_profit) < 0 ? 'text-danger' : 'text-success'}">${amount(meta.kpi_gross_profit)}</span>`);
-                setHtml('kpiMargin', `<span style="font-size:.72rem; font-weight:900; color:${toNum(meta.kpi_gross_profit) < 0 ? '#dc2626' : '#16a34a'}">${grossValue > 0 ? ((toNum(meta.kpi_gross_profit) / grossValue) * 100).toFixed(1) : '0.0'}%</span>`);
+                setHtml('kpiGrossProfit', `<span class="${grossProfit < 0 ? 'text-danger' : 'text-success'}">${amount(grossProfit)}</span>`);
+                setHtml('kpiMargin', `<span style="font-size:.72rem; font-weight:900; color:${grossProfit < 0 ? '#dc2626' : '#16a34a'}">${grossValue > 0 ? ((grossProfit / grossValue) * 100).toFixed(1) : '0.0'}%</span>`);
             },
             batal_return: () => {
                 hideLegacy();
@@ -2171,7 +2174,7 @@
                     { label: 'Gross', value: fmtRp(gross), pct: labelPct(gross, gross || 1), sub: 'Nilai penjualan' },
                     { label: 'Net', value: fmtRp(net), pct: `${netRate.toFixed(1)}%`, sub: 'Dana bersih' },
                     { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
-                    { label: 'Profit', value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: 'Hasil akhir', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
+                    { label: profitLabel, value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: hasAdsProfit ? 'Net − COGS − iklan dan PPN' : 'Net − COGS', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
                     { label: 'COGS', value: fmtRp(cogs, '-'), pct: labelPct(cogs, gross || 1), sub: 'Modal barang' },
                 ]);
 
@@ -2223,10 +2226,10 @@
                 const totalBuyerPaid = Number(meta.total_buyer_paid || 0);
                 const totalCogs = Number(meta.total_cogs || 0);
                 const totalCogsQty = Number(meta.total_cogs_qty || 0);
-                const totalProfit = Number(meta.total_profit || 0);
+                const totalProfit = Number(meta.kpi_profit_after_ads ?? meta.total_profit ?? 0);
                 const totalProfitCair = Number(meta.total_profit_cair || 0);
                 const totalProfitBelumCair = Number(meta.total_profit_belum_cair || 0);
-                const avgProfitPerOrder = Number(meta.avg_profit_per_order || (totalOrders > 0 ? totalProfit / totalOrders : 0));
+                const avgProfitPerOrder = totalOrders > 0 ? totalProfit / totalOrders : 0;
                 const settledOrderCount = Number(meta.total_settled_order_count || 0);
                 const unsettledOrderCount = Number(meta.total_unsettled_order_count || 0);
                 const totalQtyCair = Number(meta.total_qty_cair || 0);
@@ -2249,10 +2252,10 @@
                     { label: 'Net Belum Cair', value: fmtRp(totalNetBelumCair), pct: `${unsettledOrderCount.toLocaleString('id-ID')} order`, sub: `qty ${totalQtyBelumCair.toLocaleString('id-ID')} • avg ${fmtRp(avgNetBelumCair)}`, color: totalNetBelumCair < 0 ? '#dc2626' : '#f59e0b' },
                     { label: 'Pembayaran Pembeli', value: fmtRp(totalBuyerPaid), pct: `avg ${fmtRp(avgBuyerPaid)}`, sub: 'Bayar pembeli', color: '#0f766e' },
                     { label: 'COGS', value: fmtRp(totalCogs, '-'), pct: `${totalCogsQty.toLocaleString('id-ID')} qty`, sub: `avg ${fmtRp(avgCogs)} • modal barang`, color: '#b45309' },
-                    { label: 'Profit', value: fmtRp(totalProfit), pct: `${profitMargin.toFixed(1)}%`, sub: `${totalOrders.toLocaleString('id-ID')} order • avg ${fmtRp(avgProfit)}`, color: totalProfit < 0 ? '#dc2626' : '#16a34a' },
+                    { label: profitLabel, value: fmtRp(totalProfit), pct: `${profitMargin.toFixed(1)}%`, sub: `${totalOrders.toLocaleString('id-ID')} order • avg ${fmtRp(avgProfit)}`, color: totalProfit < 0 ? '#dc2626' : '#16a34a' },
                     { label: 'Profit / Order', value: fmtRp(avgProfitPerOrder), pct: `${totalOrders.toLocaleString('id-ID')} order`, sub: 'Rata-rata profit per order', color: avgProfitPerOrder < 0 ? '#dc2626' : '#16a34a' },
-                    { label: 'Profit Cair', value: fmtRp(totalProfitCair), pct: `${settledOrderCount.toLocaleString('id-ID')} order`, sub: 'Profit order cair', color: totalProfitCair < 0 ? '#dc2626' : '#16a34a' },
-                    { label: 'Profit Belum Cair', value: fmtRp(totalProfitBelumCair), pct: `${unsettledOrderCount.toLocaleString('id-ID')} order`, sub: 'Profit order pending', color: totalProfitBelumCair < 0 ? '#dc2626' : '#f59e0b' },
+                    { label: 'Profit Cair', value: fmtRp(totalProfitCair), pct: `${settledOrderCount.toLocaleString('id-ID')} order`, sub: 'Sebelum iklan · order cair', color: totalProfitCair < 0 ? '#dc2626' : '#16a34a' },
+                    { label: 'Profit Belum Cair', value: fmtRp(totalProfitBelumCair), pct: `${unsettledOrderCount.toLocaleString('id-ID')} order`, sub: 'Sebelum iklan · order pending', color: totalProfitBelumCair < 0 ? '#dc2626' : '#f59e0b' },
                 ]);
                 setHtml('kpiSummaryNote', `Analisa produk: <b>${totalProducts.toLocaleString('id-ID')}</b> produk, <b>${totalQty.toLocaleString('id-ID')}</b> qty, <b>${settledOrderCount.toLocaleString('id-ID')}</b> order cair, <b>${unsettledOrderCount.toLocaleString('id-ID')}</b> order belum cair, net cair <b>${fmtRp(totalNetCair)}</b>, net belum cair <b>${fmtRp(totalNetBelumCair)}</b>, profit / order <b>${fmtRp(avgProfitPerOrder)}</b>, qty COGS <b>${totalCogsQty.toLocaleString('id-ID')}</b>.`);
             }
@@ -2766,7 +2769,7 @@
                                 <span class="income-money-value text-danger">${fmtRp(cogsValue)} <span style="font-size:.52rem; color:#ef4444; font-weight:800;">(${cogsPercent}%)</span></span>
                             </div>
                             <div class="income-money-line" style="padding-top:.25rem; margin-top:.1rem; border-top:1px dashed rgba(148,163,184,.24);">
-                                <span class="income-money-label" style="font-size:.58rem;">${incomeIsPending ? 'EST. PROFIT' : 'PROFIT'}</span>
+                                <span class="income-money-label" style="font-size:.58rem;" title="Biaya iklan toko dihitung pada ringkasan">PROFIT SEBELUM IKLAN</span>
                                 <span class="${profitValue < 0 ? 'text-danger' : 'text-success'} income-money-value">${fmtRp(profitValue)} <span style="font-size:.52rem; color:${profitValue < 0 ? '#ef4444' : '#10b981'}; font-weight:800;">(${profitPercent}%)</span></span>
                             </div>
                         </div>`}
@@ -2947,7 +2950,7 @@
                                 <th class="product-sticky-head text-end" style="min-width:120px;">Net Cair</th>
                                 <th class="product-sticky-head text-end" style="min-width:120px;">Pembayaran Pembeli</th>
                                 <th class="product-sticky-head text-end" style="min-width:110px;">COGS</th>
-                                <th class="product-sticky-head text-end" style="min-width:120px;">Profit</th>
+                                <th class="product-sticky-head text-end" style="min-width:120px;">Profit Sebelum Iklan</th>
                             </tr>
                         </thead>
                         <tbody>

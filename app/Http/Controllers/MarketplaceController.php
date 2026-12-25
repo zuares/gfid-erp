@@ -4341,7 +4341,7 @@ class MarketplaceController extends Controller
                 'estimate_shopee_count' => $estimatedShopeeCount,
                 'estimate_manual_count' => $estimatedManualCount,
                 'estimate_last_synced_at' => $estimateLastSyncedAt?->toISOString(),
-                ...app(MarketplaceIncomeAdSpendService::class)->summary($request),
+                ...app(MarketplaceIncomeAdSpendService::class)->profitSummary($request, $kpiNet - $kpiCogs),
             ];
         } else {
             $meta = null; // Frontend can preserve previous KPI state on page change
