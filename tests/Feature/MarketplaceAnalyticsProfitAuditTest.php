@@ -111,6 +111,7 @@ class MarketplaceAnalyticsProfitAuditTest extends TestCase
         $current = app(MarketplaceAnalyticsSummaryService::class)->kpis($this->filters)['current'];
         $this->assertEquals(-500, $current['estimated_unsettled_payout']);
         $this->assertEquals(-40500, $current['estimated_profit']);
+        $this->assertEquals(-40500, $current['estimated_net_profit']);
     }
 
     public function test_booking_only_stub_is_marked_not_applicable_and_excluded_from_profit(): void

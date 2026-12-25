@@ -191,6 +191,12 @@ Schedule::command('marketplace:ads-sync-health --days=3 --repair --refresh-daily
     ->withoutOverlapping(25)
     ->appendOutputTo(storage_path('logs/ads-sync-health.log'));
 
+// Audit angka laporan kemarin per toko setelah sinkronisasi malam.
+Schedule::command('marketplace:audit-sales-reconciliation --all-stores')
+    ->dailyAt('04:20')
+    ->withoutOverlapping(60)
+    ->appendOutputTo(storage_path('logs/sales-reconciliation.log'));
+
 // Mutasi wallet Shopee disimpan lokal agar halaman transaksi tidak perlu
 // memanggil API Shopee setiap kali filter atau pagination berubah.
 Schedule::call(fn () => Artisan::call('marketplace:sync-shopee-wallet-transactions', [

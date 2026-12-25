@@ -137,6 +137,17 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertEquals($row['ad_cost'], $detail['ad_cost']);
         $this->assertEquals($row['gross_profit'], $detail['estimated_gross_profit']);
         $this->assertEquals($row['operating_profit'], $detail['estimated_net_profit']);
+        $kpi = $service->kpis($filters)['current'];
+        $this->assertEquals($row['payout'], $kpi['estimated_payout']);
+        $this->assertEquals($row['hpp'], $kpi['hpp_total']);
+        $this->assertEquals($row['ad_cost'], $kpi['ad_cost']);
+        $this->assertEquals($row['gross_profit'], $kpi['estimated_gross_profit']);
+        $this->assertEquals($row['operating_profit'], $kpi['estimated_net_profit']);
+
+        $audit = app(\App\Services\Marketplace\MarketplaceSalesReconciliationService::class)
+            ->audit('2026-09-17', $store->id);
+        $this->assertSame('estimated', $audit['status']);
+        $this->assertNotContains(false, array_column($audit['checks'], 'ok'));
     }
 
     public function test_sales_uses_same_month_settlement_rate_and_only_valid_costs(): void
@@ -170,7 +181,15 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         DB::table('marketplace_ads_dailies')->insert(['store_id' => $store->id, 'date' => '2026-09-17', 'spend' => 10000]);
         $service = app(MarketplaceAnalyticsSummaryService::class);
         $filters = ['store_id' => $store->id, 'date_from' => '2026-09-17', 'date_to' => '2026-09-17'];
-        $day = collect($service->summary(array_merge($filters, ['date_from' => '2026-09-01', 'date_to' => '2026-09-30']))['daily'])->firstWhere('date', '2026-09-17');
+        $monthFilters = array_merge($filters, ['date_from' => '2026-09-01', 'date_to' => '2026-09-30']);
+        $days = collect($service->summary($monthFilters)['daily']);
+        $day = $days->firstWhere('date', '2026-09-17');
+        $kpi = $service->kpis($monthFilters)['current'];
+        $this->assertEquals($days->sum('payout'), $kpi['estimated_payout']);
+        $this->assertEquals($days->sum('hpp'), $kpi['hpp_total']);
+        $this->assertEquals($days->sum('ad_cost'), $kpi['ad_cost']);
+        $this->assertEquals($days->sum('gross_profit'), $kpi['estimated_gross_profit']);
+        $this->assertEquals($days->sum('operating_profit'), $kpi['estimated_net_profit']);
         $detail = $service->salesDaySnapshot($filters);
         $this->assertEquals(80000, $day['payout']);
         $this->assertEquals(40000, $day['hpp']);

@@ -31,6 +31,9 @@ class MarketplaceAnalyticsSummaryService
 
     private array $adsQualityMemo = [];
 
+    /** Sales report ledger, shared by KPI, daily rows and day detail in this request. */
+    private array $salesLedgerMemo = [];
+
     private const SHOPEE_CHANNEL_CODES = ['shopee', 'shp'];
 
     private const TIKTOK_CHANNEL_CODES = ['tiktok', 'ttk', 'tkt', 'tt'];
@@ -98,8 +101,8 @@ class MarketplaceAnalyticsSummaryService
         $previous = $this->previousRange($filters);
         $previousFilters = array_merge($filters, $previous);
 
-        $current = $this->kpiSnapshot($filters);
-        $previousSnapshot = $this->kpiSnapshot($previousFilters);
+        $current = $this->salesKpiSnapshot($filters);
+        $previousSnapshot = $this->salesKpiSnapshot($previousFilters);
         $quality = $this->qualitySummary($filters);
         $revenueDaily = $current['_revenue_daily'] ?? [];
         unset($current['_revenue_daily'], $previousSnapshot['_revenue_daily']);
@@ -117,7 +120,7 @@ class MarketplaceAnalyticsSummaryService
         ];
     }
 
-    private function dailyWithAdsQuality(array $filters): array
+    private function dailyWithAdsQuality(array $filters, bool $freshLedger = false): array
     {
         $ads = $this->adsDaily($filters);
         $adDates = array_fill_keys(array_column($ads, 'date'), true);
@@ -126,7 +129,9 @@ class MarketplaceAnalyticsSummaryService
         $sources = collect($this->adsFacts($filters))->groupBy('date')
             ->map(fn ($rows): array => $rows->pluck('source')->unique()->values()->all());
 
-        $ledger = $this->profitLedger($filters, [], false, true)['days'];
+        $ledger = ($freshLedger
+            ? $this->profitLedger($filters, [], false, true)
+            : $this->salesLedger($filters))['days'];
 
         $adEstimates = array_column($ads, 'ad_cost_is_estimate', 'date');
 
@@ -162,11 +167,11 @@ class MarketplaceAnalyticsSummaryService
     }
 
     /** Sales performance and its day detail share the same daily figures. */
-    public function salesDaySnapshot(array $filters, ?array $reportDay = null): array
+    public function salesDaySnapshot(array $filters, ?array $reportDay = null, bool $freshLedger = false): array
     {
         $filters = $this->normalizeFilters($filters);
         $snapshot = $this->reportSnapshot($filters);
-        $day = $reportDay ?? collect($this->dailyWithAdsQuality($filters))->firstWhere('date', $filters['date_from']);
+        $day = $reportDay ?? collect($this->dailyWithAdsQuality($filters, $freshLedger))->firstWhere('date', $filters['date_from']);
         if (! $day) {
             return $snapshot;
         }
@@ -183,6 +188,7 @@ class MarketplaceAnalyticsSummaryService
             'hpp_total' => (float) ($day['hpp'] ?? 0),
             'estimated_gross_profit' => (float) ($day['gross_profit'] ?? 0),
             'estimated_net_profit' => (float) ($day['operating_profit'] ?? 0),
+            'margin_before_ads' => $netSales > 0 ? round((float) $day['gross_profit'] / $netSales * 100, 2) : null,
             'ad_cost' => (float) ($day['ad_cost'] ?? 0),
             'ad_cost_before_tax' => (float) ($day['ad_cost_before_tax'] ?? 0),
             'ad_cost_vat' => (float) ($day['ad_cost_vat'] ?? 0),
@@ -203,8 +209,8 @@ class MarketplaceAnalyticsSummaryService
         $filters = $this->normalizeFilters($filters);
         $previous = $this->previousRange($filters);
         $previousFilters = array_merge($filters, $previous);
-        $current = $this->kpiSnapshot($filters);
-        $previousSnapshot = $this->kpiSnapshot($previousFilters);
+        $current = $this->salesKpiSnapshot($filters);
+        $previousSnapshot = $this->salesKpiSnapshot($previousFilters);
         unset($current['_revenue_daily'], $previousSnapshot['_revenue_daily']);
 
         return [
@@ -213,6 +219,70 @@ class MarketplaceAnalyticsSummaryService
             'previous' => $previousSnapshot,
             'changes' => $this->changes($current, $previousSnapshot),
             'quality' => $this->qualitySummary($filters),
+        ];
+    }
+
+    /** Current-day report inputs without loading comparison periods or store tables. */
+    public function salesReconciliationSnapshot(array $filters): array
+    {
+        $filters = $this->normalizeFilters($filters);
+
+        return [
+            'day' => collect($this->dailyWithAdsQuality($filters))->firstWhere('date', $filters['date_from']),
+            'kpi' => $this->salesKpiSnapshot($filters),
+        ];
+    }
+
+    /**
+     * Sales figures use the same order-date ledger as the daily table and detail.
+     * Keep the other snapshot fields for the existing analytics consumers.
+     */
+    private function salesKpiSnapshot(array $filters): array
+    {
+        $snapshot = $this->kpiSnapshot($filters);
+        $ledger = $this->salesLedger($filters)['total'];
+        $adsDays = $this->adsDaily($filters);
+
+        return array_merge($snapshot, $this->adsAggregate($filters), [
+            'net_order_revenue' => $ledger['net_sales'],
+            'estimated_payout' => $ledger['estimated_payout'],
+            'hpp_total' => $ledger['cogs'],
+            'ad_cost' => $ledger['ad_cost'],
+            'ad_cost_before_tax' => round(array_sum(array_column($adsDays, 'ad_cost_before_tax')), 2),
+            'ad_cost_vat' => round(array_sum(array_column($adsDays, 'ad_cost_vat')), 2),
+            'estimated_gross_profit' => $ledger['profit_before_ads'],
+            'estimated_net_profit' => $ledger['profit_after_ads'],
+            'gross_profit' => $ledger['profit_before_ads'],
+            'net_profit_after_ads' => $ledger['profit_after_ads'],
+            'margin_before_ads' => $ledger['margin_before_ads'],
+            'margin_after_ads' => $ledger['margin_after_ads'],
+            'estimated_profit_margin' => $ledger['margin_after_ads'],
+        ]);
+    }
+
+    private function salesLedger(array $filters): array
+    {
+        $key = $this->aggregateScopeKey($filters);
+
+        return $this->salesLedgerMemo[$key] ??= Cache::remember(
+            'marketplace:sales-ledger:v1:'.$key,
+            now()->addSeconds(20),
+            fn (): array => $this->profitLedger($filters, [], false, true),
+        );
+    }
+
+    /** Selected store/day ad facts before tax, for read-only reconciliation. */
+    public function salesAdsSourceTotal(array $filters): array
+    {
+        $filters = $this->normalizeFilters($filters);
+        $facts = collect($this->adsFacts($filters));
+        $beforeTax = (float) $facts->sum('spend');
+
+        return [
+            'before_tax' => round($beforeTax, 2),
+            'tax' => round($beforeTax * self::ADS_VAT_RATE, 2),
+            'total' => round($beforeTax * (1 + self::ADS_VAT_RATE), 2),
+            'sources' => $facts->pluck('source')->unique()->values()->all(),
         ];
     }
 
@@ -3959,7 +4029,9 @@ class MarketplaceAnalyticsSummaryService
                     $day['estimated_payout_count']++;
                     $fees = array_sum(array_map(fn (string $field): float => (float) ($order->{$field} ?? 0),
                         array_merge(self::MARKETPLACE_FEE_FIELDS, self::AFFILIATE_FEE_FIELDS)));
-                    if ((float) ($order->estimated_escrow_amount ?? 0) > 0) {
+                    // A signed provider estimate can represent a real adjustment.
+                    // Zero is a common placeholder for unsettled orders.
+                    if ($order->estimated_escrow_amount !== null && (float) $order->estimated_escrow_amount !== 0.0) {
                         $day['estimated_unsettled_payout'] += (float) $order->estimated_escrow_amount;
                     } elseif ($fees > 0) {
                         $day['estimated_unsettled_payout'] += max(0, $sales - $fees);
