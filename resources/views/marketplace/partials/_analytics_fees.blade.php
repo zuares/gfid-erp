@@ -1,4 +1,8 @@
 <section class="an-fee-analysis an-tab-pane is-hidden" data-an-pane="fees" role="tabpanel" tabindex="-1" aria-label="Fee Marketplace">
+    <div id="anFeeDailyDrilldown" class="an-fee-daily-drilldown" hidden>
+        <div><span class="an-fee-analysis-kicker">Drill-down penjualan harian</span><strong id="anFeeDailyDrilldownDate"></strong><small>Rincian fee dan order pada tanggal terpilih.</small></div>
+        <a class="an-btn" id="anFeeDailyDrilldownBack" href="#"> <i class="bi bi-arrow-left" aria-hidden="true"></i> Kembali ke penjualan</a>
+    </div>
     <div class="an-fee-profit-summary an-pulse-grid" id="feeProfitSummary" aria-live="polite" aria-label="Profitabilitas setelah iklan">
         <x-gf.state type="loading" title="Memuat profit setelah iklan…" />
     </div>

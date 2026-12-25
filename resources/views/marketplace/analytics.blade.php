@@ -1098,6 +1098,14 @@
         .an-sales-kpi { grid-row: span 5; grid-template-rows: subgrid; }
         .an-sales-kpi-note { grid-row: span 3; grid-template-rows: subgrid; align-content: normal; }
     }
+    .an-sales-daily-link { display: inline-flex; align-items: center; gap: .35rem; color: var(--gf-color-brand-strong, #4142bb); font-weight: 750; text-decoration: none; }
+    .an-sales-daily-link:hover { text-decoration: underline; }
+    .an-sales-daily-link:focus-visible { outline: 2px solid var(--gf-color-brand, #5b5ce2); outline-offset: 3px; border-radius: 3px; }
+    .an-sales-table tr[data-sales-drilldown] { cursor: pointer; }
+    .an-sales-table tr[data-sales-drilldown]:hover > *, .an-sales-table tr[data-sales-drilldown]:focus-within > * { background: color-mix(in srgb, var(--gf-color-brand, #5b5ce2) 6%, var(--gf-color-surface, #fff)); }
+    .an-fee-daily-drilldown:not([hidden]) { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .6rem; padding: .8rem 1rem; border: 1px solid var(--gf-color-line, #e4e7ec); border-radius: 12px; background: var(--gf-color-surface, #fff); }
+    .an-fee-daily-drilldown strong, .an-fee-daily-drilldown small { display: block; }
+    .an-fee-daily-drilldown small { color: var(--gf-color-muted, #667085); font-size: .75rem; }
     .an-sales-trend-section,
     .an-sales-table-section { overflow: hidden; border: 1px solid var(--dsh-border, #d4d7e3); border-radius: 10px; background: var(--card, #fff); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 8px 24px rgba(15, 23, 42, .035); }
     .an-sales-section-head { padding: .82rem .9rem .7rem; border-bottom: 1px solid color-mix(in srgb, var(--dsh-border, #d4d7e3) 76%, transparent); }
@@ -2377,6 +2385,38 @@
     $('anHppAuditPrev')?.addEventListener('click', () => loadHppAudit(hppAuditPage - 1));
     $('anHppAuditNext')?.addEventListener('click', () => loadHppAudit(hppAuditPage + 1));
 
+    const salesDayDrilldownUrl = date => {
+        const url = new URL(location.pathname, location.origin);
+        url.search = new URLSearchParams({
+            date_from: date, date_to: date, compare_mode: $('anCompare').value, view: 'fees',
+            return_from: from(), return_to: to(),
+        });
+        if (selectedPlatform()) url.searchParams.set('platform', selectedPlatform());
+        if (selectedStore()) url.searchParams.set('store_id', selectedStore());
+        return url.toString();
+    };
+    const setupFeeDailyDrilldown = () => {
+        const params = new URLSearchParams(location.search);
+        const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '');
+        const returnFrom = params.get('return_from');
+        const returnTo = params.get('return_to');
+        if (!validDate(returnFrom) || !validDate(returnTo) || returnFrom > returnTo || from() !== to()) return;
+        const back = new URL(location.pathname, location.origin);
+        back.search = new URLSearchParams({date_from: returnFrom, date_to: returnTo, compare_mode: $('anCompare').value, view: 'sales'});
+        if (selectedPlatform()) back.searchParams.set('platform', selectedPlatform());
+        if (selectedStore()) back.searchParams.set('store_id', selectedStore());
+        back.hash = 'anSalesDailyBody';
+        $('anFeeDailyDrilldownDate').textContent = salesPeriodLabel(from());
+        $('anFeeDailyDrilldownBack').href = back.toString();
+        $('anFeeDailyDrilldown').hidden = false;
+    };
+    $('anSalesDailyBody')?.addEventListener('click', event => {
+        const row = event.target.closest('[data-sales-drilldown]');
+        if (!row || event.target.closest('a, button, input, select') || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        const link = row.querySelector('.an-sales-daily-link');
+        if (link) location.assign(link.href);
+    });
+
     function renderSalesPane() {
         const current = salesSnapshot(summary?.current);
         const missingHpp = n(summary?.current?.hpp_missing_order_count);
@@ -2480,7 +2520,7 @@
                 metricCell(row.grossProfit, row.netSales, previousRow.grossProfit, false, row.grossProfit < 0 ? 'is-negative' : 'is-positive'),
                 adsCell, metricCell(row.profit, row.netSales, previousRow.profit, false, row.profit < 0 ? 'is-negative' : 'is-positive')
             ];
-            return `<tr><th scope="row">${esc(salesPeriodLabel(row.date))}</th>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`;
+            return `<tr data-sales-drilldown><th scope="row"><a class="an-sales-daily-link" href="${esc(salesDayDrilldownUrl(row.date))}" aria-label="Lihat drill-down fee ${esc(salesPeriodLabel(row.date))}">${esc(salesPeriodLabel(row.date))}<i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></th>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`;
         }).join('') : `<tr><td colspan="13">${stateMarkup('empty', 'Belum ada rincian harian', 'Belum ada rincian harian pada periode ini.')}</td></tr>`;
         const dailyNote = $('anSalesDailyNote');
         if (dailyNote) {
@@ -2872,6 +2912,7 @@
         cashSettlement = 'settled';
     }
     if (['overview', 'sales', 'revenue', 'fees', 'operations', 'stores', 'products', 'cohort'].includes(normalizedInitialView)) activateTab(normalizedInitialView);
+    setupFeeDailyDrilldown();
     load();
     if (normalizedInitialView === 'products') loadProducts();
 })();
