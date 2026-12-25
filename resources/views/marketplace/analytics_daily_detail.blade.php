@@ -21,6 +21,15 @@
     .daily-filter-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; align-items:end; gap:.65rem; max-width:760px; }
     .daily-filter-form .gf-select-field { min-width:0; }
     .daily-filter-form .ds-select-control select { font-size:.8rem; }
+    .daily-kpi-grid { grid-template-columns:repeat(6,minmax(0,1fr)); gap:.65rem; }
+    .daily-kpi-grid .an-sales-kpi { grid-column:span 2; grid-row:auto; grid-template-rows:auto auto 1fr; row-gap:0; margin:0; }
+    .daily-kpi-grid .an-sales-kpi-note { grid-row:auto; display:flex; flex-direction:column; gap:.15rem; }
+    .daily-kpi-grid .an-sales-kpi:nth-child(n+4) { grid-column:span 3; }
+    .daily-kpi-grid .daily-kpi-net { border-color:var(--gf-color-success); border-top-width:3px; background:color-mix(in srgb,var(--gf-color-success) 5%,var(--gf-color-surface)); }
+    .daily-kpi-margin { color:var(--gf-color-muted); font-size:.7rem; font-weight:700; }
+    .daily-cost-breakdown { margin-top:.75rem; }
+    .daily-cost-breakdown summary { cursor:pointer; color:var(--gf-color-muted); font-size:.8rem; font-weight:700; }
+    .daily-cost-breakdown summary:focus-visible { outline:2px solid var(--gf-color-brand); outline-offset:2px; }
     .daily-detail-costs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)); gap:.55rem 1rem; }
     .daily-detail-costs div { display:flex; justify-content:space-between; gap:.5rem; padding:.45rem 0; border-bottom:1px solid var(--gf-color-line); font-size:.85rem; }
     .daily-detail-table-wrap { container-type:inline-size; }
@@ -60,6 +69,11 @@
         .daily-date-field { flex:1; }
         .daily-filter-form { grid-template-columns:minmax(0,1fr); }
     }
+    @media(max-width:900px) {
+        .daily-kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+        .daily-kpi-grid .an-sales-kpi, .daily-kpi-grid .an-sales-kpi:nth-child(n+4) { grid-column:span 1; }
+        .daily-kpi-grid .an-sales-kpi.daily-kpi-net { grid-column:span 2; }
+    }
 </style>
 @endpush
 
@@ -67,7 +81,6 @@
 @php
     $snapshot = $data['snapshot'];
     $orders = $data['orders'];
-    $ledger = $snapshot['profit_ledger'] ?? [];
     $adsComplete = (bool) ($snapshot['ads_data_quality']['is_complete'] ?? false);
     $money = fn ($value) => $value === null ? '—' : 'Rp '.number_format((float) $value, 0, ',', '.');
     $percent = fn ($value) => $value === null ? '—' : number_format((float) $value, 1, ',', '.').'%';
@@ -81,21 +94,16 @@
     ]);
     $dayUrl = fn ($day, $page = 1) => route('marketplace.analytics.daily', array_merge($baseQuery, ['date' => $day], $page > 1 ? ['page' => $page] : []));
     $day = \Carbon\Carbon::parse($date);
+    $salesBase = (float) ($snapshot['net_order_revenue'] ?? 0);
+    $grossMargin = $salesBase > 0 && isset($snapshot['estimated_gross_profit'])
+        ? ($snapshot['estimated_gross_profit'] / $salesBase) * 100 : null;
     $kpis = [
-        ['Order & terjual', number_format((int) ($snapshot['order_count'] ?? 0), 0, ',', '.').' order', number_format((int) ($snapshot['product_qty'] ?? 0), 0, ',', '.').' unit', ''],
-        ['Net sales', $money($snapshot['net_order_revenue'] ?? null), 'Penjualan neto', ''],
-        ['Fee marketplace', $money($snapshot['marketplace_fee_estimate'] ?? null), 'Estimasi', ''],
-        ['Fee afiliasi', $money($snapshot['cash_affiliate_fees'] ?? null), 'Tercatat', ''],
-        ['Estimasi payout', $money($snapshot['estimated_payout'] ?? null), 'Cair + estimasi belum cair', ''],
-        ['Estimasi gross profit', $money($snapshot['estimated_gross_profit'] ?? null), 'Sebelum iklan', 'is-profit'],
-        ['Estimasi net profit', $money($snapshot['estimated_net_profit'] ?? null), $adsComplete ? 'Setelah iklan' : 'Estimasi · iklan belum lengkap', 'is-profit'],
-        ['COGS / HPP', $money($snapshot['hpp_total'] ?? null), ($snapshot['hpp_missing_order_count'] ?? 0) > 0 ? 'HPP belum lengkap' : 'HPP order', ''],
-        ['Biaya iklan', $money($snapshot['ad_cost'] ?? null), $adsComplete ? 'Termasuk PPN jika tersedia' : 'Termasuk PPN jika tersedia · Sinkronisasi belum lengkap', ''],
-        ['Margin sebelum iklan', $percent($ledger['margin_before_ads'] ?? null), 'Terhadap net sales', ''],
-        ['Margin setelah iklan', $adsComplete ? $percent($snapshot['margin_after_ads'] ?? null) : '—', 'Terhadap net sales', ''],
+        ['Order & terjual', number_format((int) ($snapshot['order_count'] ?? 0), 0, ',', '.').' order', number_format((int) ($snapshot['product_qty'] ?? 0), 0, ',', '.').' unit', 'an-sales-kpi--primary', 'bi-bag-check', null],
+        ['Net sales', $money($snapshot['net_order_revenue'] ?? null), 'Penjualan neto', '', 'bi-graph-up-arrow', null],
+        ['Estimasi gross profit', $money($snapshot['estimated_gross_profit'] ?? null), 'Sebelum iklan', 'an-sales-kpi--success', 'bi-bar-chart', $grossMargin],
+        ['Biaya iklan', $money($snapshot['ad_cost'] ?? null), $adsComplete ? 'Termasuk PPN jika tersedia' : 'Sinkronisasi belum lengkap', '', 'bi-megaphone', null],
+        ['Estimasi net profit', $money($snapshot['estimated_net_profit'] ?? null), $adsComplete ? 'Setelah iklan' : 'Iklan belum lengkap', 'an-sales-kpi--success daily-kpi-net', 'bi-bar-chart-line', $adsComplete && $salesBase > 0 ? ($snapshot['margin_after_ads'] ?? null) : null],
     ];
-    $kpiIcons = ['bi-bag-check', 'bi-graph-up-arrow', 'bi-receipt', 'bi-people', 'bi-wallet2',
-        'bi-bar-chart', 'bi-bar-chart-line', 'bi-box-seam', 'bi-megaphone', 'bi-percent', 'bi-percent'];
 @endphp
 <div class="daily-detail">
     <header class="an-sales-head daily-detail-head">
@@ -156,26 +164,39 @@
             @if (!$adsComplete) Data iklan belum lengkap. @endif
         </div>
     @endif
-    <section class="an-sales-kpi-grid" aria-label="Ringkasan KPI">
-        @foreach ($kpis as $index => [$label, $value, $note, $tone])
-            <article class="an-sales-kpi {{ $tone === 'is-profit' ? 'an-sales-kpi--success' : ($index === 0 ? 'an-sales-kpi--primary' : '') }}">
+    <section class="an-sales-kpi-grid daily-kpi-grid" aria-label="Ringkasan KPI">
+        @foreach ($kpis as [$label, $value, $note, $tone, $icon, $margin])
+            <article class="an-sales-kpi {{ $tone }}">
                 <div class="an-sales-kpi-top">
                     <span class="an-sales-kpi-label">{{ $label }}</span>
-                    <span class="an-sales-kpi-icon"><i class="bi {{ $kpiIcons[$index] }}" aria-hidden="true"></i></span>
+                    <span class="an-sales-kpi-icon"><i class="bi {{ $icon }}" aria-hidden="true"></i></span>
                 </div>
                 <div class="an-sales-kpi-value">{{ $value }}</div>
-                <div class="an-sales-kpi-note">{{ $note }}</div>
+                <div class="an-sales-kpi-note">
+                    <span>{{ $note }}</span>
+                    @if ($margin !== null)
+                        <small class="daily-kpi-margin">Margin {{ $percent($margin) }}</small>
+                    @endif
+                </div>
             </article>
         @endforeach
     </section>
     <section class="daily-detail-card">
-        <h2>Rincian biaya tercatat</h2>
+        <h2>Rincian biaya &amp; payout</h2>
         <div class="daily-detail-costs">
-            @foreach (['Administrasi' => 'cash_commission_fee', 'Layanan / program' => 'cash_service_fee', 'Transaksi' => 'cash_transaction_fee', 'Afiliasi' => 'cash_affiliate_fees'] as $label => $key)
-                <div><span>{{ $label }}</span><strong>{{ $money($snapshot[$key] ?? null) }}</strong></div>
+            @foreach (['Fee marketplace (estimasi)' => 'marketplace_fee_estimate', 'Fee afiliasi tercatat' => 'cash_affiliate_fees', 'Estimasi payout' => 'estimated_payout', 'COGS / HPP' => 'hpp_total'] as $label => $key)
+                <div><span>{{ $label }} @if ($key === 'hpp_total' && ($snapshot['hpp_missing_order_count'] ?? 0) > 0)<small>· belum lengkap</small>@endif</span><strong>{{ $money($snapshot[$key] ?? null) }}</strong></div>
             @endforeach
         </div>
-        <p class="daily-detail-muted mb-0 mt-2">Komponen tercatat berasal dari settlement. Estimasi payout dapat mencakup order yang belum cair.</p>
+        <details class="daily-cost-breakdown">
+            <summary>Komponen fee tercatat</summary>
+            <div class="daily-detail-costs">
+                @foreach (['Administrasi' => 'cash_commission_fee', 'Layanan / program' => 'cash_service_fee', 'Transaksi' => 'cash_transaction_fee'] as $label => $key)
+                    <div><span>{{ $label }}</span><strong>{{ $money($snapshot[$key] ?? null) }}</strong></div>
+                @endforeach
+            </div>
+        </details>
+        <p class="daily-detail-muted mb-0 mt-2">Komponen tercatat berasal dari settlement. Estimasi payout mencakup cair dan estimasi belum cair.</p>
     </section>
     <x-gf.panel class="daily-detail-card" :flush="true">
         <h2>Rincian per order</h2>
