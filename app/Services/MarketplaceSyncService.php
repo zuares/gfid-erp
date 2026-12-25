@@ -5156,10 +5156,9 @@ class MarketplaceSyncService
                 // Jika pesanan sudah diserahkan ke kurir (berdasarkan logistics status API Shopee), 
                 // tapi order_status-nya telat update dari Shopee dan masih tertahan di PROCESSED atau READY_TO_SHIP,
                 // paksa majukan ke SHIPPED agar tidak "nyangkut" di tab Dikemas.
-                // The marketplace order status is authoritative for the
-                // financial lifecycle. A delivery-complete logistics event
-                // must never downgrade a COMPLETED order back to SHIPPED.
-                if ($orderStatus !== 'COMPLETED'
+                // Hanya majukan status persiapan. Status konfirmasi, selesai,
+                // pembatalan, dan retur tetap mengikuti status order marketplace.
+                if (in_array($orderStatus, ['READY_TO_SHIP', 'PROCESSED', 'MATCHED', 'READY_TO_HANDOVER'], true)
                     && in_array($logisticsStatus, ['LOGISTICS_PICKUP_DONE', 'LOGISTICS_DROP_OFF_DONE', 'LOGISTICS_DELIVERY_DONE', 'LOGISTICS_SHIPPED'], true)) {
                     $orderStatus = 'SHIPPED';
                 }

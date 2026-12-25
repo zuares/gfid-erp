@@ -1584,6 +1584,37 @@ class MarketplaceSyncServiceSettlementTest extends TestCase
         $this->assertSame('completed', $order->status);
     }
 
+    public function test_sync_shopee_mempertahankan_status_konfirmasi_dan_terminal_saat_logistik_selesai(): void
+    {
+        $method = new \ReflectionMethod(MarketplaceSyncService::class, 'upsertOrders');
+        foreach (['TO_CONFIRM_RECEIVE', 'COMPLETED', 'CANCELLED', 'IN_CANCEL', 'TO_RETURN', 'RETURNED', 'REFUNDED'] as $status) {
+            $sn = 'ORDER-DELIVERY-'.$status;
+            $order = $this->createOrder([
+                'channel_order_id' => $sn, 'order_status' => 'SHIPPED', 'status' => 'shipped',
+            ]);
+            $method->invoke(app(MarketplaceSyncService::class), $this->store, [[
+                'order_sn' => $sn, 'order_status' => $status, 'total_amount' => 100000,
+                'package_list' => [['logistics_status' => 'LOGISTICS_DELIVERY_DONE']],
+                'item_list' => [],
+            ]]);
+            $this->assertSame($status, $order->refresh()->order_status);
+        }
+    }
+
+    public function test_sync_shopee_memajukan_order_persiapan_saat_diserahkan_ke_kurir(): void
+    {
+        $method = new \ReflectionMethod(MarketplaceSyncService::class, 'upsertOrders');
+        $method->invoke(app(MarketplaceSyncService::class), $this->store, [[
+            'order_sn' => 'ORDER-PICKUP-TEST', 'order_status' => 'READY_TO_SHIP',
+            'total_amount' => 100000,
+            'package_list' => [['logistics_status' => 'LOGISTICS_PICKUP_DONE']],
+            'item_list' => [],
+        ]]);
+        $this->assertDatabaseHas('marketplace_orders', [
+            'store_id' => $this->store->id, 'channel_order_id' => 'ORDER-PICKUP-TEST', 'order_status' => 'SHIPPED',
+        ]);
+    }
+
     public function test_sync_order_membuka_kembali_error_settlement_saat_status_sudah_eligible()
     {
         $orderSn = 'ORDER-READY-TO-SHIPPED';

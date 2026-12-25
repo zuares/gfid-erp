@@ -1331,6 +1331,9 @@
         <div id="incomeStoreLoadError" class="small text-danger" style="display:none; padding:0 1rem 1rem;" role="status">
             Data toko gagal dimuat. Muat ulang halaman untuk mencoba lagi.
         </div>
+        <div id="incomeNoEligibleStores" class="small text-warning" style="display:none; padding:0 1rem 1rem;" role="status">
+            Tidak ada toko aktif dengan token. Periksa koneksi dan App Key di Marketplace &gt; Toko.
+        </div>
     </div>
 
     <div id="incomeSummaryPanel" class="card-main income-surface income-panel" style="margin-bottom:1rem;">
@@ -1588,12 +1591,6 @@
 
     function defaultSettlementRange(restoredValue) {
         return parseStoredRange(restoredValue) || monthRange();
-    }
-
-    function syncDefaultFilterInputs() {
-        // Open page should always start from the default range.
-        if (orderRangePicker) orderRangePicker.setDate(monthRange(), false);
-        if (settlementRangePicker) settlementRangePicker.setDate(monthRange(), false);
     }
 
     window.toggleSort = function(col) {
@@ -3009,11 +3006,17 @@
 
     async function init() {
         try {
-            // Sumber yang sama dengan halaman Marketplace > Toko, termasuk toko nonaktif untuk riwayat.
-            stores = await api('/api/marketplace/stores').catch(() => {
+            // Pilihan filter hanya untuk toko aktif yang memiliki access token.
+            stores = await api('/api/marketplace/stores?active_only=1').then(list =>
+                list.filter(store => store.is_active === true
+                    && ['CONNECTED', 'TOKEN_EXPIRED'].includes(store.connection_status))
+            ).catch(() => {
                 $('incomeStoreLoadError').style.display = 'block';
                 return [];
             });
+            if (!stores.length && $('incomeStoreLoadError').style.display === 'none') {
+                $('incomeNoEligibleStores').style.display = 'block';
+            }
             const sel = $('filterPlatform');
             if (sel) {
                 const platforms = new Map();
@@ -3042,8 +3045,9 @@
                 const restoredOrder = parseStoredRange(restoredState?.order_date);
                 const restoredSettlement = parseStoredRange(restoredState?.settlement_date);
                 if (orderRangePicker && restoredOrder) orderRangePicker.setDate(restoredOrder, false);
+                else if (orderRangePicker && restoredState?.order_date === '') orderRangePicker.clear(false);
                 if (settlementRangePicker && restoredSettlement) settlementRangePicker.setDate(restoredSettlement, false);
-                syncDefaultFilterInputs();
+                else if (settlementRangePicker && restoredState?.settlement_date === '') settlementRangePicker.clear(false);
             }
             bindFilterPersistence();
             await loadIncomeDetail();
