@@ -8,7 +8,7 @@
         <div class="an-sales-period"><i class="bi bi-calendar3" aria-hidden="true"></i><span id="anSalesPeriod">Periode aktif</span></div>
     </div>
 
-    <div class="an-sales-kpi-grid" aria-label="KPI penjualan">
+    <div class="an-sales-kpi-grid" role="region" aria-label="KPI penjualan" tabindex="0">
         <article class="an-sales-kpi an-sales-kpi--primary">
             <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Order &amp; terjual</span><span class="an-sales-kpi-icon"><i class="bi bi-bag-check" aria-hidden="true"></i></span></div>
             <div class="an-sales-kpi-value" id="anSalesOrders">—</div>
@@ -18,6 +18,11 @@
             <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Penjualan neto</span><span class="an-sales-kpi-icon"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i></span></div>
             <div class="an-sales-kpi-value" id="anSalesNetSales">—</div>
             <div class="an-sales-kpi-note" id="anSalesNetSalesNote">vs periode pembanding</div>
+        </article>
+        <article class="an-sales-kpi">
+            <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Fee marketplace</span><span class="an-sales-kpi-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span></div>
+            <div class="an-sales-kpi-value" id="anSalesFee">—</div>
+            <div class="an-sales-kpi-note" id="anSalesFeeNote">Estimasi fee marketplace</div>
         </article>
         <article class="an-sales-kpi">
             <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Estimasi payout</span><span class="an-sales-kpi-icon"><i class="bi bi-wallet2" aria-hidden="true"></i></span></div>
