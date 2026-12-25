@@ -282,7 +282,7 @@
         }
         .income-filters{
             display:grid;
-            grid-template-columns:repeat(12,minmax(0,1fr));
+            grid-template-columns:repeat(14,minmax(0,1fr));
             gap:.75rem;
             align-items:end;
         }
@@ -614,6 +614,7 @@
             overflow:auto;
         }
         @media (max-width: 1100px){
+            .income-filters{ grid-template-columns:repeat(12,minmax(0,1fr)); }
             .income-grid{ grid-template-columns:repeat(2,minmax(0,1fr)); }
             .income-field{ grid-column:span 4; }
             .income-field.wide{ grid-column:span 12; }
@@ -1278,7 +1279,13 @@
         </div>
         <div class="income-filters" style="padding:0 1rem 1rem;">
             <div class="income-field">
-                <label>Toko</label>
+                <label for="filterPlatform">Platform</label>
+                <select id="filterPlatform" onchange="onPlatformChange()">
+                    <option value="">Semua</option>
+                </select>
+            </div>
+            <div class="income-field">
+                <label for="filterStore">Toko</label>
                 <select id="filterStore" onchange="goFirstPage()">
                     <option value="">Semua</option>
                 </select>
@@ -1476,6 +1483,27 @@
     let orderRangePicker = null;
     let settlementRangePicker = null;
 
+    function storePlatform(store) {
+        return String(store.channel?.code || store.channel?.name || '').trim().toLowerCase();
+    }
+
+    function renderStoreOptions(selected = '') {
+        const select = $('filterStore');
+        const platform = $('filterPlatform').value;
+        select.replaceChildren(new Option('Semua', ''));
+        stores.filter(store => !platform || storePlatform(store) === platform).forEach(store => {
+            const label = store.name + (store.channel?.name ? ' (' + store.channel.name + ')' : '');
+            select.add(new Option(label, String(store.id)));
+        });
+        select.value = Array.from(select.options).some(option => option.value === String(selected))
+            ? String(selected) : '';
+    }
+
+    window.onPlatformChange = function () {
+        renderStoreOptions();
+        goFirstPage();
+    };
+
     function relativeTime(value) {
         if (!value) return 'belum pernah diperbarui';
         const date = new Date(value);
@@ -1569,6 +1597,7 @@
 
     function saveState() {
         localStorage.setItem(storageKey, JSON.stringify({
+            platform: $('filterPlatform')?.value || '',
             store: $('filterStore')?.value || '',
             search: $('filterSearch')?.value || '',
             order_date: $('filterOrder')?.value || '',
@@ -1583,7 +1612,8 @@
 
     function restoreState() {
         const state = readState();
-        if (state.store && $('filterStore')) $('filterStore').value = state.store;
+        if (state.platform && $('filterPlatform')) $('filterPlatform').value = state.platform;
+        renderStoreOptions(state.store || '');
         if (state.search && $('filterSearch')) $('filterSearch').value = state.search;
         if (state.order_date && $('filterOrder')) $('filterOrder').value = state.order_date;
         if (state.settlement_date && $('filterSettlement')) $('filterSettlement').value = state.settlement_date;
@@ -1614,7 +1644,7 @@
     }
 
     function bindFilterPersistence() {
-        const persistedIds = ['filterStore', 'filterCogsZero', 'filterSearch', 'filterOrder', 'filterSettlement'];
+        const persistedIds = ['filterPlatform', 'filterStore', 'filterCogsZero', 'filterSearch', 'filterOrder', 'filterSettlement'];
         persistedIds.forEach((id) => {
             const el = $(id);
             if (!el || el.dataset.persistBound === '1') return;
@@ -1632,6 +1662,7 @@
 
     function buildParams() {
         const params = new URLSearchParams();
+        if ($('filterPlatform')?.value) params.append('platform', $('filterPlatform').value);
         if ($('filterStore')?.value) params.append('store_id', $('filterStore').value);
         if ($('filterCogsZero')?.value === '1') params.append('cogs_zero', '1');
         if ($('filterSearch')?.value) params.append('search', $('filterSearch').value);
@@ -1717,7 +1748,8 @@
 
         document.querySelectorAll('.income-tab').forEach(t => t.classList.remove('active'));
         document.querySelector(`.income-tab[onclick*="'cair'"]`)?.classList.add('active');
-        if ($('filterStore')) $('filterStore').value = '';
+        if ($('filterPlatform')) $('filterPlatform').value = '';
+        renderStoreOptions();
         if ($('filterCogsZero')) $('filterCogsZero').value = '';
         if ($('filterSearch')) $('filterSearch').value = '';
         if (orderRangePicker) orderRangePicker.setDate(monthRange(), false);
@@ -2956,14 +2988,15 @@
     async function init() {
         try {
             stores = await api('/api/marketplace/stores').catch(() => []);
-            const sel = $('filterStore');
+            const sel = $('filterPlatform');
             if (sel) {
-                stores.forEach(s => {
-                    const opt = document.createElement('option');
-                    opt.value = s.id;
-                    opt.textContent = s.name + ' (' + (s.channel?.name || '?') + ')';
-                    sel.appendChild(opt);
+                const platforms = new Map();
+                stores.forEach(store => {
+                    const code = storePlatform(store);
+                    if (code) platforms.set(code, store.channel?.name || code);
                 });
+                Array.from(platforms.entries()).sort((a, b) => a[1].localeCompare(b[1], 'id'))
+                    .forEach(([code, name]) => sel.add(new Option(name, code)));
             }
 
             const restoredState = restoreState();
