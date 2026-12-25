@@ -235,6 +235,13 @@ window.mpHelpers = (function () {
     }
     function esc(s) { const d = document.createElement('div'); d.innerText = s ?? ''; return d.innerHTML; }
 
+    function platformKey(value) {
+        const key = String(value || '').trim().toLowerCase();
+        if (['shp', 'shopee'].includes(key)) return 'shopee';
+        if (['ttk', 'tkt', 'tt', 'tiktok', 'tiktok shop'].includes(key)) return 'tiktok';
+        return key;
+    }
+
     function channelPill(ch) {
         if (!ch) return '<span class="oc-channel-pill">—</span>';
         const cls = { shopee: 'oc-channel-shopee', tokopedia: 'oc-channel-tokopedia', tiktok: 'oc-channel-tiktok', lazada: 'oc-channel-lazada', offline: 'oc-channel-offline' }[ch.code] || '';
@@ -246,7 +253,7 @@ window.mpHelpers = (function () {
     }
     function loading(id) { document.getElementById(id).innerHTML = '<div class="prod-tab-loading"><span class="prod-tab-spinner"></span> Memuat…</div>'; }
 
-    return { api, fmt, fmtDate, fmtRp, esc, channelPill, statusBadge, loading };
+    return { api, fmt, fmtDate, fmtRp, esc, platformKey, channelPill, statusBadge, loading };
 })();
 </script>
 @endpush

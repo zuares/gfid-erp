@@ -1268,6 +1268,7 @@
         <button type="button" class="income-subtab" onclick="switchSubTab('packed', this)">Sedang Dikemas</button>
         <button type="button" class="income-subtab" onclick="switchSubTab('shipped', this)">Sedang Dikirim</button>
         <button type="button" class="income-subtab" onclick="switchSubTab('to_confirm', this)">Menunggu Konfirmasi</button>
+        <button type="button" class="income-subtab" onclick="switchSubTab('completed', this)">Selesai</button>
         <button type="button" class="income-subtab" onclick="switchSubTab('returning', this)">Sedang Dikembalikan</button>
     </div>
     <div id="semuaOrderSubTabs" class="income-subtabs" style="display:none; margin-bottom:1rem;">
@@ -1277,6 +1278,7 @@
         <button type="button" class="income-subtab" onclick="switchSubTab('packed', this)">Sedang Dikemas</button>
         <button type="button" class="income-subtab" onclick="switchSubTab('shipped', this)">Sedang Dikirim</button>
         <button type="button" class="income-subtab" onclick="switchSubTab('to_confirm', this)">Menunggu Konfirmasi</button>
+        <button type="button" class="income-subtab" onclick="switchSubTab('completed', this)">Selesai</button>
         <button type="button" class="income-subtab" onclick="switchSubTab('returning', this)">Sedang Dikembalikan</button>
         <button type="button" class="income-subtab" onclick="switchSubTab('batal_return', this)">Batal / Return</button>
     </div>
@@ -1325,6 +1327,9 @@
                     <input id="filterSettlement" class="income-date-input" type="text" placeholder="Bulan ini">
                 </div>
             </div>
+        </div>
+        <div id="incomeStoreLoadError" class="small text-danger" style="display:none; padding:0 1rem 1rem;" role="status">
+            Data toko gagal dimuat. Muat ulang halaman untuk mencoba lagi.
         </div>
     </div>
 
@@ -1494,7 +1499,7 @@
     let settlementRangePicker = null;
 
     function storePlatform(store) {
-        return String(store.channel?.code || store.channel?.name || '').trim().toLowerCase();
+        return window.mpHelpers.platformKey(store.channel?.code || store.channel?.name);
     }
 
     function renderStoreOptions(selected = '') {
@@ -1530,12 +1535,16 @@
 
     function updateIncomeModeLabels(meta = null) {
         const isPending = currentTab === 'belum_cair';
+        const isStage = ['belum_cair', 'semua'].includes(currentTab)
+            && ['packed', 'shipped', 'to_confirm', 'completed', 'returning'].includes(currentSubTab);
         const label = $('filterSettlementLabel');
         const input = $('filterSettlement');
-        if (label) label.textContent = isPending ? 'Estimasi Tgl Cair' : (currentTab === 'semua' ? 'Tgl Cair / Order Pending' : 'Tgl Cair');
+        if (label) label.textContent = isStage ? 'Tgl Cair / Estimasi / Order' : (isPending ? 'Estimasi Tgl Cair' : (currentTab === 'semua' ? 'Tgl Cair / Order Pending' : 'Tgl Cair'));
         if (input) {
             input.placeholder = isPending ? 'Estimasi bulan ini' : 'Bulan ini';
-            input.title = isPending
+            input.title = isStage
+                ? 'Menggunakan tanggal cair, lalu estimasi payout, atau tanggal order jika estimasi belum tersedia'
+                : isPending
                 ? 'Memfilter estimated_payout_at dari Shopee'
                 : (currentTab === 'semua' ? 'Tanggal settlement untuk order cair dan tanggal order untuk pending' : 'Memfilter tanggal settlement final');
         }
@@ -1634,7 +1643,7 @@
 
     function restoreState() {
         const state = readState();
-        if (state.platform && $('filterPlatform')) $('filterPlatform').value = state.platform;
+        if (state.platform && $('filterPlatform')) $('filterPlatform').value = window.mpHelpers.platformKey(state.platform);
         renderStoreOptions(state.store || '');
         if (state.search && $('filterSearch')) $('filterSearch').value = state.search;
         if (state.order_date && $('filterOrder')) $('filterOrder').value = state.order_date;
@@ -1647,7 +1656,7 @@
 
         }
         updateIncomeModeLabels();
-        const allowedSubTabs = ['', 'cair', 'belum_cair', 'packed', 'shipped', 'to_confirm', 'returning', 'batal_return', 'return'];
+        const allowedSubTabs = ['', 'cair', 'belum_cair', 'packed', 'shipped', 'to_confirm', 'completed', 'returning', 'batal_return', 'return'];
         if (allowedSubTabs.includes(state.sub_tab) && ['belum_cair', 'semua'].includes(currentTab)) {
             currentSubTab = state.sub_tab;
         }
@@ -2319,6 +2328,7 @@
             packed: 'Sedang Dikemas',
             shipped: 'Sedang Dikirim',
             to_confirm: 'Menunggu Konfirmasi',
+            completed: 'Selesai',
             returning: 'Sedang Dikembalikan',
             return: 'Return',
         };
@@ -2999,13 +3009,17 @@
 
     async function init() {
         try {
-            stores = await api('/api/marketplace/stores').catch(() => []);
+            // Sumber yang sama dengan halaman Marketplace > Toko, termasuk toko nonaktif untuk riwayat.
+            stores = await api('/api/marketplace/stores').catch(() => {
+                $('incomeStoreLoadError').style.display = 'block';
+                return [];
+            });
             const sel = $('filterPlatform');
             if (sel) {
                 const platforms = new Map();
                 stores.forEach(store => {
                     const code = storePlatform(store);
-                    if (code) platforms.set(code, store.channel?.name || code);
+                    if (code) platforms.set(code, code === 'shopee' ? 'Shopee' : code === 'tiktok' ? 'TikTok Shop' : (store.channel?.name || code));
                 });
                 Array.from(platforms.entries()).sort((a, b) => a[1].localeCompare(b[1], 'id'))
                     .forEach(([code, name]) => sel.add(new Option(name, code)));

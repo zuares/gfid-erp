@@ -17,6 +17,47 @@ class MarketplaceIncomePlatformFilterTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_platform_aliases_include_all_registered_stores(): void
+    {
+        $stores = [];
+        foreach ([
+            ['SHP', 'Shopee'], ['shopee', 'Shopee'],
+            ['TTK', 'TikTok Shop'], ['tiktok', 'TikTok Shop'],
+        ] as $index => [$code, $name]) {
+            $channel = Channel::firstOrCreate(['code' => $code], ['name' => $name]);
+            $store = Store::create([
+                'channel_id' => $channel->id, 'code' => 'ALIAS'.$index,
+                'name' => 'Store '.$index, 'status' => 'active', 'is_active' => $index !== 1,
+            ]);
+            $stores[] = $store;
+            $order = MarketplaceOrder::create([
+                'store_id' => $store->id, 'channel_order_id' => 'ORDER'.$index,
+                'external_order_id' => 'ORDER'.$index, 'order_status' => 'COMPLETED',
+                'ordered_at' => now(), 'order_date' => now(), 'subtotal_items' => 100000,
+            ]);
+            MarketplaceOrderSettlement::create([
+                'store_id' => $store->id, 'order_id' => $order->id,
+                'channel_order_id' => 'ORDER'.$index, 'buyer_payment_amount' => 100000,
+                'final_income' => 80000, 'settlement_time' => now(),
+            ]);
+        }
+
+        foreach ([
+            [['platform' => 'shopee'], 2],
+            [['platform' => 'SHP'], 2],
+            [['platform' => 'tiktok'], 2],
+            [['platform' => 'shopee', 'store_id' => $stores[1]->id], 1],
+            [['platform' => 'shopee', 'store_id' => $stores[2]->id], 0],
+        ] as [$filters, $count]) {
+            $request = Request::create('/', 'GET', $filters + ['tab' => 'cair']);
+            $result = app(MarketplaceController::class)->settlements($request)->getData(true);
+            $this->assertSame($count, $result['paginator']['total']);
+            $request = Request::create('/', 'GET', $filters);
+            $result = app(MarketplaceFinanceController::class)->incomeProducts($request)->getData(true);
+            $this->assertSame($count, $result['meta']['total_settled_order_count']);
+        }
+    }
+
     public function test_platform_and_store_filters_apply_to_settlements_and_products(): void
     {
         $shopee = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);

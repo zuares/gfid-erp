@@ -1008,10 +1008,8 @@
     }
 
     function storePlatformKey(store) {
-        const code = String(store?.channel?.code || '').toUpperCase();
-        if (['SHP', 'SHOPEE'].includes(code)) return 'shopee';
-        if (['TTK', 'TKT', 'TIKTOK', 'TIKTOK SHOP'].includes(code)) return 'tiktok';
-        return 'other';
+        const key = window.mpHelpers.platformKey(store?.channel?.code || store?.channel?.name);
+        return ['shopee', 'tiktok'].includes(key) ? key : 'other';
     }
 
     function renderPlatformTabs() {

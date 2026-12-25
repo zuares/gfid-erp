@@ -3672,11 +3672,14 @@ class MarketplaceController extends Controller
         $includeMissingOrders = $includeMissingPending || $allOrders;
         $allOrderSubTab = $allOrders ? (string) $request->input('sub_tab', '') : '';
         $orderStageStatuses = [
-            'packed' => ['READY_TO_SHIP', 'PROCESSED', 'MATCHED'],
+            'packed' => ['READY_TO_SHIP', 'PROCESSED', 'MATCHED', 'READY_TO_HANDOVER'],
             'shipped' => ['SHIPPED', 'DIKIRIM'],
-            'to_confirm' => ['TO_CONFIRM_RECEIVE', 'COMPLETED', 'SELESAI'],
+            'to_confirm' => ['TO_CONFIRM_RECEIVE'],
+            'completed' => ['COMPLETED', 'SELESAI'],
             'returning' => ['TO_RETURN'],
         ];
+        $operationalSubTab = in_array($request->input('tab'), ['belum_cair', 'semua'], true)
+            && isset($orderStageStatuses[(string) $request->input('sub_tab', '')]);
         $cancelledStatuses = ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND'];
         $applyOrderDateRange = static function ($orderQuery, ?string $from, ?string $to): void {
             if ($from !== null && $from !== '') {
@@ -3721,6 +3724,22 @@ class MarketplaceController extends Controller
                 }
             });
         };
+        $applyPendingOperationalDateRange = static function ($orderQuery, ?string $from, ?string $to) use ($applyOrderDateRange): void {
+            $orderQuery->where(function ($dateQuery) use ($from, $to, $applyOrderDateRange) {
+                $dateQuery->whereHas('incomeEstimate', function ($estimateQuery) use ($from, $to) {
+                    $estimateQuery->whereNotNull('estimated_payout_at');
+                    if ($from !== null && $from !== '') {
+                        $estimateQuery->whereDate('estimated_payout_at', '>=', $from);
+                    }
+                    if ($to !== null && $to !== '') {
+                        $estimateQuery->whereDate('estimated_payout_at', '<=', $to);
+                    }
+                })->orWhere(function ($fallbackQuery) use ($from, $to, $applyOrderDateRange) {
+                    $fallbackQuery->whereDoesntHave('incomeEstimate', fn ($estimateQuery) => $estimateQuery->whereNotNull('estimated_payout_at'));
+                    $applyOrderDateRange($fallbackQuery, $from, $to);
+                });
+            });
+        };
 
         if ($sortBy === 'ordered_at') {
             $query->orderBy(
@@ -3742,8 +3761,7 @@ class MarketplaceController extends Controller
         if ($request->filled('platform')) {
             $platform = strtolower(trim((string) $request->input('platform')));
             $query->whereHas('store.channel', function ($channelQuery) use ($platform) {
-                $channelQuery->whereRaw('LOWER(code) = ?', [$platform])
-                    ->orWhereRaw('LOWER(name) = ?', [$platform]);
+                $channelQuery->forMarketplacePlatform($platform);
             });
         }
 
@@ -3791,7 +3809,16 @@ class MarketplaceController extends Controller
             $from = $request->input('settlement_date_from');
             $to = $request->input('settlement_date_to');
 
-            if ($cashDateMode === 'belum_cair' || $isUnsettledFilter) {
+            if ($operationalSubTab) {
+                $query->where(function ($dateQuery) use ($from, $to, $applyFinalSettlementDateRange, $applyPendingOperationalDateRange) {
+                    $dateQuery->where(function ($finalQuery) use ($from, $to, $applyFinalSettlementDateRange) {
+                        $applyFinalSettlementDateRange($finalQuery, $from, $to);
+                    })->orWhere(function ($pendingQuery) use ($from, $to, $applyPendingOperationalDateRange) {
+                        $pendingQuery->whereNull('settlement_time')
+                            ->whereHas('order', fn ($orderQuery) => $applyPendingOperationalDateRange($orderQuery, $from, $to));
+                    });
+                });
+            } elseif ($cashDateMode === 'belum_cair' || $isUnsettledFilter) {
                 // Pending memakai tanggal payout estimasi, bukan order date.
                 $applyEstimatedSettlementDateRange($query, $from, $to);
             } elseif ($cashDateMode === 'cair') {
@@ -3825,22 +3852,8 @@ class MarketplaceController extends Controller
                     });
 
                 if ($request->filled('sub_tab')) {
-                    if ($request->sub_tab === 'packed') {
-                        $query->whereHas('order', function ($q) {
-                            $q->whereIn('order_status', ['READY_TO_SHIP', 'PROCESSED', 'MATCHED']);
-                        });
-                    } elseif ($request->sub_tab === 'shipped') {
-                        $query->whereHas('order', function ($q) {
-                            $q->whereIn('order_status', ['SHIPPED', 'DIKIRIM']);
-                        });
-                    } elseif ($request->sub_tab === 'to_confirm') {
-                        $query->whereHas('order', function ($q) {
-                            $q->whereIn('order_status', ['TO_CONFIRM_RECEIVE', 'COMPLETED', 'SELESAI']);
-                        });
-                    } elseif ($request->sub_tab === 'returning') {
-                        $query->whereHas('order', function ($q) {
-                            $q->whereIn('order_status', ['TO_RETURN']);
-                        });
+                    if (isset($orderStageStatuses[$request->sub_tab])) {
+                        $query->whereHas('order', fn ($q) => $q->whereIn('order_status', $orderStageStatuses[$request->sub_tab]));
                     } elseif ($request->sub_tab === 'return') {
                         $query->whereHas('order', function ($q) {
                             $q->whereIn('order_status', ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
@@ -3948,8 +3961,7 @@ class MarketplaceController extends Controller
             if ($request->filled('platform')) {
                 $platform = strtolower(trim((string) $request->input('platform')));
                 $pendingOrdersQuery->whereHas('store.channel', function ($channelQuery) use ($platform) {
-                    $channelQuery->whereRaw('LOWER(code) = ?', [$platform])
-                        ->orWhereRaw('LOWER(name) = ?', [$platform]);
+                    $channelQuery->forMarketplacePlatform($platform);
                 });
             }
             if ($adCostFilter === 'with') {
@@ -3973,25 +3985,26 @@ class MarketplaceController extends Controller
                     $request->input('order_date_to'),
                 );
             }
-            if (($isUnsettledFilter || $allOrders) && $request->filled('settlement_date_from')) {
+            if ($operationalSubTab && ($request->filled('settlement_date_from') || $request->filled('settlement_date_to'))) {
+                $applyPendingOperationalDateRange(
+                    $pendingOrdersQuery,
+                    $request->input('settlement_date_from'),
+                    $request->input('settlement_date_to'),
+                );
+            }
+            if (! $operationalSubTab && ($isUnsettledFilter || $allOrders) && $request->filled('settlement_date_from')) {
                 $pendingOrdersQuery->whereHas('incomeEstimate', function ($estimateQuery) use ($request) {
                     $estimateQuery->whereDate('estimated_payout_at', '>=', $request->settlement_date_from);
                 });
             }
-            if (($isUnsettledFilter || $allOrders) && $request->filled('settlement_date_to')) {
+            if (! $operationalSubTab && ($isUnsettledFilter || $allOrders) && $request->filled('settlement_date_to')) {
                 $pendingOrdersQuery->whereHas('incomeEstimate', function ($estimateQuery) use ($request) {
                     $estimateQuery->whereDate('estimated_payout_at', '<=', $request->settlement_date_to);
                 });
             }
             if ($request->input('tab') === 'belum_cair' && $request->filled('sub_tab')) {
-                if ($request->sub_tab === 'packed') {
-                    $pendingOrdersQuery->whereIn('order_status', ['READY_TO_SHIP', 'PROCESSED', 'MATCHED']);
-                } elseif ($request->sub_tab === 'shipped') {
-                    $pendingOrdersQuery->whereIn('order_status', ['SHIPPED', 'DIKIRIM']);
-                } elseif ($request->sub_tab === 'to_confirm') {
-                    $pendingOrdersQuery->whereIn('order_status', ['TO_CONFIRM_RECEIVE', 'COMPLETED', 'SELESAI']);
-                } elseif ($request->sub_tab === 'returning') {
-                    $pendingOrdersQuery->whereIn('order_status', ['TO_RETURN']);
+                if (isset($orderStageStatuses[$request->sub_tab])) {
+                    $pendingOrdersQuery->whereIn('order_status', $orderStageStatuses[$request->sub_tab]);
                 } elseif ($request->sub_tab === 'return') {
                     // Return orders are intentionally excluded above because
                     // they are not pending income.
@@ -4165,11 +4178,11 @@ class MarketplaceController extends Controller
                 $voucherTokoTotal += $voucherTokoAmount;
                 $voucherPlatformTotal += $this->settlementVoucherPlatformAmount($s);
                 $adCostTotal += (float) $s->ad_cost;
-                $isCompleted = $st === 'COMPLETED';
+                $isCompleted = in_array($st, ['COMPLETED', 'SELESAI'], true);
                 $isShipped = in_array($st, ['SHIPPED', 'DIKIRIM']);
-                $isToConfirm = in_array($st, ['TO_CONFIRM_RECEIVE', 'COMPLETED']);
+                $isToConfirm = $st === 'TO_CONFIRM_RECEIVE';
                 $isReturning = in_array($st, ['TO_RETURN', 'RETURNING']);
-                if ($st === 'COMPLETED') {
+                if ($isCompleted) {
                     $countSelesai++;
                 }
                 if ($isShipped) {

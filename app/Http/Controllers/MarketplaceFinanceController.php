@@ -132,8 +132,7 @@ class MarketplaceFinanceController extends Controller
         if ($request->filled('platform')) {
             $platform = strtolower(trim((string) $request->input('platform')));
             $settlementQuery->whereHas('store.channel', function ($channelQuery) use ($platform) {
-                $channelQuery->whereRaw('LOWER(code) = ?', [$platform])
-                    ->orWhereRaw('LOWER(name) = ?', [$platform]);
+                $channelQuery->forMarketplacePlatform($platform);
             });
         }
         if ($request->filled('order_date_from')) {
@@ -182,8 +181,7 @@ class MarketplaceFinanceController extends Controller
         }
         if ($request->filled('platform')) {
             $pendingOrdersQuery->whereHas('store.channel', function ($channelQuery) use ($platform) {
-                $channelQuery->whereRaw('LOWER(code) = ?', [$platform])
-                    ->orWhereRaw('LOWER(name) = ?', [$platform]);
+                $channelQuery->forMarketplacePlatform($platform);
             });
         }
         if ($request->filled('order_date_from')) {
