@@ -10,34 +10,34 @@
 
     <div class="an-sales-kpi-grid" aria-label="KPI penjualan">
         <article class="an-sales-kpi an-sales-kpi--primary">
+            <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Order &amp; terjual</span><span class="an-sales-kpi-icon"><i class="bi bi-bag-check" aria-hidden="true"></i></span></div>
+            <div class="an-sales-kpi-value" id="anSalesOrders">—</div>
+            <div class="an-sales-kpi-note" id="anSalesOrdersNote">Jumlah order dan unit terjual</div>
+        </article>
+        <article class="an-sales-kpi">
             <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Penjualan neto</span><span class="an-sales-kpi-icon"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i></span></div>
             <div class="an-sales-kpi-value" id="anSalesNetSales">—</div>
             <div class="an-sales-kpi-note" id="anSalesNetSalesNote">vs periode pembanding</div>
         </article>
         <article class="an-sales-kpi">
-            <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Order penjualan</span><span class="an-sales-kpi-icon"><i class="bi bi-bag-check" aria-hidden="true"></i></span></div>
-            <div class="an-sales-kpi-value" id="anSalesOrders">—</div>
-            <div class="an-sales-kpi-note" id="anSalesOrdersNote">Order revenue</div>
-        </article>
-        <article class="an-sales-kpi an-sales-kpi--success">
             <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Estimasi payout</span><span class="an-sales-kpi-icon"><i class="bi bi-wallet2" aria-hidden="true"></i></span></div>
             <div class="an-sales-kpi-value" id="anSalesPayout">—</div>
             <div class="an-sales-kpi-note" id="anSalesPayoutNote">Cair + estimasi belum cair</div>
         </article>
-        <article class="an-sales-kpi">
-            <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Produk terjual</span><span class="an-sales-kpi-icon"><i class="bi bi-box-seam" aria-hidden="true"></i></span></div>
-            <div class="an-sales-kpi-value" id="anSalesQty">—</div>
-            <div class="an-sales-kpi-note" id="anSalesQtyNote">Unit pada order revenue</div>
+        <article class="an-sales-kpi an-sales-kpi--success">
+            <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Estimasi gross profit</span><span class="an-sales-kpi-icon"><i class="bi bi-bar-chart" aria-hidden="true"></i></span></div>
+            <div class="an-sales-kpi-value" id="anSalesGrossProfit">—</div>
+            <div class="an-sales-kpi-note" id="anSalesGrossProfitNote">Payout − HPP</div>
         </article>
         <article class="an-sales-kpi an-sales-kpi--success">
-            <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Laba operasional</span><span class="an-sales-kpi-icon"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></span></div>
+            <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Estimasi net profit</span><span class="an-sales-kpi-icon"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></span></div>
             <div class="an-sales-kpi-value" id="anSalesProfit">—</div>
-            <div class="an-sales-kpi-note" id="anSalesProfitNote">Payout − HPP − iklan</div>
+            <div class="an-sales-kpi-note" id="anSalesProfitNote">Gross profit − iklan</div>
         </article>
         <article class="an-sales-kpi an-sales-kpi--warning">
             <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Return / refund</span><span class="an-sales-kpi-icon"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></span></div>
             <div class="an-sales-kpi-value" id="anSalesRefund">—</div>
-            <div class="an-sales-kpi-note" id="anSalesRefundNote">Exception yang dikecualikan dari omzet</div>
+            <div class="an-sales-kpi-note" id="anSalesRefundNote">vs periode pembanding</div>
         </article>
     </div>
 

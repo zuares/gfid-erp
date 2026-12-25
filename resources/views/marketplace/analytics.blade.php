@@ -1035,19 +1035,19 @@
     .an-sales-section-title { font-size: .92rem; }
     .an-sales-period { display: inline-flex; align-items: center; gap: .35rem; color: var(--dsh-muted, #6b7280); font-size: .65rem; font-weight: 750; white-space: nowrap; }
     .an-sales-period i { color: var(--accent, #2563eb); }
-    .an-sales-kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6rem; }
+    .an-sales-kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
     .an-sales-kpi { position: relative; min-width: 0; min-height: 122px; overflow: hidden; padding: .72rem .76rem .66rem; border: 1px solid var(--dsh-border, #d4d7e3); border-left: 3px solid color-mix(in srgb, var(--accent, #2563eb) 56%, var(--dsh-border, #d4d7e3) 44%); border-radius: 10px; background: var(--card, #fff); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 5px 16px rgba(15, 23, 42, .035); }
     .an-sales-kpi::after { position: absolute; right: -1rem; bottom: -1.3rem; width: 4.4rem; height: 4.4rem; border-radius: 50%; background: var(--accent, #2563eb); content: ''; opacity: .045; }
     .an-sales-kpi--primary { border-left-color: var(--accent, #2563eb); }
     .an-sales-kpi--success { border-left-color: var(--success, #16a34a); }
     .an-sales-kpi--warning { border-left-color: var(--danger, #dc2626); }
     .an-sales-kpi-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .45rem; }
-    .an-sales-kpi-label { max-width: calc(100% - 2rem); color: var(--dsh-muted, #6b7280); font-size: .62rem; font-weight: 800; line-height: 1.25; }
+    .an-sales-kpi-label { max-width: calc(100% - 2rem); color: var(--dsh-muted, #6b7280); font-size: .78rem; font-weight: 800; line-height: 1.25; }
     .an-sales-kpi-icon { display: inline-flex; flex: 0 0 1.65rem; width: 1.65rem; height: 1.65rem; align-items: center; justify-content: center; border: 1px solid color-mix(in srgb, var(--accent, #2563eb) 14%, var(--dsh-border, #d4d7e3) 86%); border-radius: .5rem; background: var(--accent-soft, #dbeafe); color: var(--accent, #2563eb); font-size: .72rem; }
     .an-sales-kpi--success .an-sales-kpi-icon { background: var(--success-soft, #dcfce7); color: var(--success, #16a34a); }
     .an-sales-kpi--warning .an-sales-kpi-icon { background: var(--danger-soft, #fee2e2); color: var(--danger, #dc2626); }
-    .an-sales-kpi-value { position: relative; z-index: 1; overflow: hidden; margin-top: .85rem; color: var(--text, #0f172a); font-size: clamp(.95rem, 1.25vw, 1.18rem); font-weight: 850; letter-spacing: -.025em; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
-    .an-sales-kpi-note { position: relative; z-index: 1; overflow: hidden; margin-top: .27rem; color: var(--dsh-muted, #6b7280); font-size: .58rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .an-sales-kpi-value { position: relative; z-index: 1; overflow: hidden; margin-top: .85rem; color: var(--text, #0f172a); font-size: clamp(1rem, 1.6vw, 1.45rem); font-weight: 850; letter-spacing: -.025em; line-height: 1.1; overflow-wrap: anywhere; }
+    .an-sales-kpi-note { position: relative; z-index: 1; overflow: hidden; margin-top: .27rem; color: var(--dsh-muted, #6b7280); font-size: .72rem; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
     .an-sales-trend-section,
     .an-sales-table-section { overflow: hidden; border: 1px solid var(--dsh-border, #d4d7e3); border-radius: 10px; background: var(--card, #fff); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 8px 24px rgba(15, 23, 42, .035); }
     .an-sales-section-head { padding: .82rem .9rem .7rem; border-bottom: 1px solid color-mix(in srgb, var(--dsh-border, #d4d7e3) 76%, transparent); }
@@ -2141,8 +2141,11 @@
             orders: n(row.order_total ?? row.order_count),
             qty: n(row.product_qty ?? row.qty),
             payout,
-            profit: n(row.estimated_profit ?? row.operating_profit ?? (payout - hpp - adCost)),
+            grossProfit: n(row.estimated_gross_profit ?? (payout - hpp)),
+            profit: n(row.estimated_net_profit ?? row.estimated_profit ?? (payout - hpp - adCost)),
             adCost,
+            missingCogs: n(row.hpp_missing_order_count) > 0,
+            adsIncomplete: row.ads_data_quality?.is_complete === false,
             refund: n(row.return_refund_amount ?? row.cash_refund ?? row.refund),
         };
     };
@@ -2267,10 +2270,10 @@
         const currentRows = (summary?.daily || []).map(salesDailyRow).sort((a, b) => a.date.localeCompare(b.date));
         const previousRows = (summary?.previous_daily || []).map(salesDailyRow).sort((a, b) => a.date.localeCompare(b.date));
         const labels = [
-            ['anSalesNetSales', current.netSales, previous.netSales, false, money],
             ['anSalesOrders', current.orders, previous.orders, false, value => value.toLocaleString('id-ID')],
+            ['anSalesNetSales', current.netSales, previous.netSales, false, money],
             ['anSalesPayout', current.payout, previous.payout, false, money],
-            ['anSalesQty', current.qty, previous.qty, false, value => value.toLocaleString('id-ID')],
+            ['anSalesGrossProfit', current.grossProfit, previous.grossProfit, false, money],
             ['anSalesProfit', current.profit, previous.profit, false, money],
             ['anSalesRefund', current.refund, previous.refund, true, money],
         ];
@@ -2280,7 +2283,23 @@
             if (!element) return;
             element.textContent = formatter(value);
             const delta = salesDelta(value, baseline, lowerIsBetter);
-            if (note) { note.textContent = `${delta.label} vs pembanding`; note.className = `an-sales-kpi-note ${delta.tone}`; }
+            if (note) {
+                let context = '';
+                if (id === 'anSalesOrders') {
+                    element.textContent = `${formatter(value)} order`;
+                    context = `${current.qty.toLocaleString('id-ID')} unit terjual · Perubahan order: `;
+                } else if (id === 'anSalesGrossProfit' || id === 'anSalesProfit') {
+                    const margin = current.netSales > 0
+                        ? (value / current.netSales * 100).toLocaleString('id-ID', {maximumFractionDigits: 1}) + '%'
+                        : '—';
+                    context = `Margin ${margin} · `;
+                }
+                const warnings = [];
+                if ((id === 'anSalesGrossProfit' || id === 'anSalesProfit') && current.missingCogs) warnings.push('HPP belum lengkap');
+                if (id === 'anSalesProfit' && current.adsIncomplete) warnings.push('Data iklan belum lengkap');
+                note.textContent = `${context}${delta.label} vs pembanding` + (warnings.length ? ` · ${warnings.join(' · ')}` : '');
+                note.className = `an-sales-kpi-note ${delta.tone}`;
+            }
         });
         $('anSalesPeriod').textContent = `${from()} — ${to()}`;
         $('anSalesCompareLabel').textContent = `vs ${$('anCompare')?.selectedOptions?.[0]?.textContent || 'periode pembanding'}`;

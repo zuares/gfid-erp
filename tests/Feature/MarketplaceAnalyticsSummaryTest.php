@@ -82,6 +82,34 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertSame(2, $day['orders']);
     }
 
+    public function test_daily_profit_uses_settled_payout_and_deducts_pending_fees_only_once(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'PROFIT-FIX', 'name' => 'Profit', 'status' => 'active', 'is_active' => true]);
+        foreach (['COMPLETED' => true, 'SHIPPED' => false] as $status => $settled) {
+            $order = $this->order($store, $status, 100000);
+            $order->update(['net_payout_estimated' => 95000]);
+            MarketplaceOrderItem::create([
+                'marketplace_order_id' => $order->id, 'order_id' => $order->id,
+                'item_name' => 'Produk', 'qty' => 1, 'hpp_snapshot' => 40000, 'data_status' => 'valid',
+            ]);
+            MarketplaceOrderSettlement::create([
+                'store_id' => $store->id, 'order_id' => $order->id,
+                'channel_order_id' => $order->channel_order_id, 'final_income' => $settled ? 80000 : 0,
+                'commission_fee' => 15000, 'affiliate_fee' => 5000,
+                'settlement_time' => $settled ? '2026-09-18 10:00:00' : null,
+            ]);
+        }
+        DB::table('marketplace_ads_dailies')->insert(['store_id' => $store->id, 'date' => '2026-09-17', 'spend' => 10000]);
+        $summary = app(MarketplaceAnalyticsSummaryService::class)->summary([
+            'store_id' => $store->id, 'date_from' => '2026-09-17', 'date_to' => '2026-09-17',
+        ]);
+        $day = $summary['daily'][0];
+        $this->assertEquals(160000, $day['payout']);
+        $this->assertEquals(80000, $day['gross_profit']);
+        $this->assertEquals(68900, $day['operating_profit']);
+    }
+
     public function test_unpaid_and_pending_invoice_orders_are_excluded_from_omzet_for_any_period(): void
     {
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);

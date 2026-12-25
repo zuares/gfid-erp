@@ -2598,9 +2598,16 @@ class MarketplaceAnalyticsSummaryService
         $gross = $this->orderValueExpression();
         $salesGross = 'CASE WHEN COALESCE(od_items.gross_sales, 0) > 0 THEN od_items.gross_sales ELSE CASE WHEN COALESCE(mo.subtotal_items, 0) > 0 THEN mo.subtotal_items ELSE COALESCE(mo.total_amount, 0) END END';
         $buyerPaid = 'COALESCE(NULLIF(od_ms.buyer_payment_amount, 0), NULLIF(mo.total_paid_customer, 0), NULLIF(mo.total_amount, 0), NULLIF(mo.subtotal_items, 0), 0)';
-        $estimatedPayout = "COALESCE(NULLIF(mo.net_payout_estimated, 0), NULLIF(od_ms.final_income, 0), od_ie.estimated_escrow_amount, ({$gross} * ".(1 - self::ESTIMATED_MARKETPLACE_FEE_RATE).'))';
         $marketplaceFee = implode(' + ', array_map(fn ($field) => "COALESCE(od_ms.{$field}, 0)", self::MARKETPLACE_FEE_FIELDS));
         $affiliateFee = implode(' + ', array_map(fn ($field) => "COALESCE(od_ms.{$field}, 0)", self::AFFILIATE_FEE_FIELDS));
+        $status = "UPPER(COALESCE(NULLIF(mo.order_status, ''), mo.status, ''))";
+        // A settled payout already includes marketplace and affiliate fees.
+        // For pending orders with fee details, deduct those fees once.
+        $estimatedPayout = "COALESCE("
+            ."CASE WHEN od_ms.settlement_time IS NOT NULL AND {$status} <> 'TO_CONFIRM_RECEIVE' THEN NULLIF(od_ms.final_income, 0) END, "
+            ."CASE WHEN ({$marketplaceFee}) <> 0 OR ({$affiliateFee}) <> 0 THEN ({$gross}) - ({$marketplaceFee}) - ({$affiliateFee}) END, "
+            ."NULLIF(mo.net_payout_estimated, 0), NULLIF(od_ie.estimated_escrow_amount, 0), "
+            ."({$gross} * ".(1 - self::ESTIMATED_MARKETPLACE_FEE_RATE).'))';
 
         $rows = $this->operationalBase($filters)
             ->leftJoinSub($itemTotals, 'od_items', fn ($join) => $join->on('od_items.order_key', '=', 'mo.id'))
