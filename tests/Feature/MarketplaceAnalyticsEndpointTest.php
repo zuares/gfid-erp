@@ -19,6 +19,37 @@ class MarketplaceAnalyticsEndpointTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_daily_sales_detail_renders_scoped_orders_and_navigation(): void
+    {
+        $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'DAILY-DETAIL']);
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'DAY-A', 'name' => 'Toko A', 'status' => 'active', 'is_active' => true]);
+        $other = Store::create(['channel_id' => $channel->id, 'code' => 'DAY-B', 'name' => 'Toko B', 'status' => 'active', 'is_active' => true]);
+        foreach ([$store, $other] as $shop) {
+            $order = MarketplaceOrder::create([
+                'store_id' => $shop->id, 'channel_order_id' => 'DAY-'.$shop->code,
+                'external_order_id' => 'DAY-'.$shop->code, 'order_status' => 'COMPLETED',
+                'status' => 'completed', 'total_amount' => 100000, 'subtotal_items' => 100000,
+                'ordered_at' => '2026-09-17 10:00:00', 'order_date' => '2026-09-17', 'raw_json' => [],
+            ]);
+            MarketplaceOrderItem::create([
+                'marketplace_order_id' => $order->id, 'order_id' => $order->id,
+                'item_name' => 'Produk '.$shop->code, 'model_sku' => 'SKU-'.$shop->code,
+                'qty' => 2, 'hpp_snapshot' => 20000, 'data_status' => 'valid',
+            ]);
+        }
+        $query = http_build_query(['store_id' => $store->id, 'platform' => 'shopee',
+            'return_from' => '2026-09-01', 'return_to' => '2026-09-30']);
+        $this->actingAs($user)->get('/marketplace/analytics/daily/2026-09-17?'.$query)
+            ->assertOk()->assertViewIs('marketplace.analytics_daily_detail')
+            ->assertSee('Detail Penjualan Harian')->assertSee('Produk DAY-A')
+            ->assertDontSee('Produk DAY-B')->assertSee('Kembali ke penjualan')
+            ->assertSee('2026-09-16')->assertSee('2026-09-18');
+        $this->actingAs($user)->getJson('/marketplace/analytics/daily/2026-02-31')->assertUnprocessable();
+        $this->actingAs($user)->getJson('/marketplace/analytics/daily/2026-09-17?store_id='.$store->id.'&platform=tiktok')
+            ->assertUnprocessable();
+    }
+
     public function test_hpp_audit_lists_partial_missing_items_and_scopes_orders(): void
     {
         $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'HPP-AUDIT']);

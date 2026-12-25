@@ -2385,11 +2385,11 @@
     $('anHppAuditPrev')?.addEventListener('click', () => loadHppAudit(hppAuditPage - 1));
     $('anHppAuditNext')?.addEventListener('click', () => loadHppAudit(hppAuditPage + 1));
 
+    const salesDayDetailRoute = @json(route('marketplace.analytics.daily', ['date' => '__DATE__']));
     const salesDayDrilldownUrl = date => {
-        const url = new URL(location.pathname, location.origin);
+        const url = new URL(salesDayDetailRoute.replace('__DATE__', encodeURIComponent(date)), location.origin);
         url.search = new URLSearchParams({
-            date_from: date, date_to: date, compare_mode: $('anCompare').value, view: 'fees',
-            return_from: from(), return_to: to(),
+            compare_mode: $('anCompare').value, return_from: from(), return_to: to(),
         });
         if (selectedPlatform()) url.searchParams.set('platform', selectedPlatform());
         if (selectedStore()) url.searchParams.set('store_id', selectedStore());
@@ -2520,7 +2520,7 @@
                 metricCell(row.grossProfit, row.netSales, previousRow.grossProfit, false, row.grossProfit < 0 ? 'is-negative' : 'is-positive'),
                 adsCell, metricCell(row.profit, row.netSales, previousRow.profit, false, row.profit < 0 ? 'is-negative' : 'is-positive')
             ];
-            return `<tr data-sales-drilldown><th scope="row"><a class="an-sales-daily-link" href="${esc(salesDayDrilldownUrl(row.date))}" aria-label="Lihat drill-down fee ${esc(salesPeriodLabel(row.date))}">${esc(salesPeriodLabel(row.date))}<i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></th>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`;
+            return `<tr data-sales-drilldown><th scope="row"><a class="an-sales-daily-link" href="${esc(salesDayDrilldownUrl(row.date))}" aria-label="Lihat detail penjualan ${esc(salesPeriodLabel(row.date))}">${esc(salesPeriodLabel(row.date))}<i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></th>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`;
         }).join('') : `<tr><td colspan="13">${stateMarkup('empty', 'Belum ada rincian harian', 'Belum ada rincian harian pada periode ini.')}</td></tr>`;
         const dailyNote = $('anSalesDailyNote');
         if (dailyNote) {

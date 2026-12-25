@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Marketplace;
 use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Services\Marketplace\MarketplaceAnalyticsCashService;
+use App\Services\Marketplace\MarketplaceAnalyticsDailyDetailService;
 use App\Services\Marketplace\MarketplaceAnnualReportService;
 use App\Services\Marketplace\MarketplaceAnalyticsOverviewService;
 use App\Services\Marketplace\MarketplaceAnalyticsSummaryService;
@@ -51,6 +52,25 @@ class MarketplaceAnalyticsController extends Controller
         ];
 
         return view('marketplace.analytics', compact('filters'));
+    }
+
+    public function dailyDetail(Request $request, string $date, MarketplaceAnalyticsDailyDetailService $detail): \Illuminate\View\View
+    {
+        validator(['date' => $date], ['date' => ['required', 'date_format:Y-m-d']])->validate();
+        $filters = $this->validateAnalyticsScope($request->validate([
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'platform' => ['nullable', 'in:shopee,tiktok'],
+            'compare_mode' => ['nullable', 'in:prev_period,prev_month,prev_quarter,prev_year'],
+            'return_from' => ['nullable', 'date_format:Y-m-d'],
+            'return_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:return_from'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]));
+        $filters['date_from'] = $date;
+        $filters['date_to'] = $date;
+        $data = $detail->day($filters, (int) ($filters['page'] ?? 1));
+        $storeName = ! empty($filters['store_id']) ? Store::query()->whereKey($filters['store_id'])->value('name') : null;
+
+        return view('marketplace.analytics_daily_detail', compact('date', 'filters', 'data', 'storeName'));
     }
 
     public function annualFinancials(Request $request, MarketplaceAnnualReportService $report): JsonResponse

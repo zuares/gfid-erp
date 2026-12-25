@@ -128,6 +128,8 @@ Route::middleware(['auth', 'access:marketplace'])->group(function () {
     Route::post('/marketplace/settings/preview-pdf', [MarketplaceSettingsController::class, 'previewSettingsPdf'])->name('marketplace.settings.previewPdf');
     Route::post('/marketplace/settings/delete-template', [MarketplaceSettingsController::class, 'deleteTemplate'])->name('marketplace.settings.delete_template');
     Route::get('/marketplace/analytics', [MarketplaceAnalyticsController::class, 'index'])->name('marketplace.analytics');
+    Route::get('/marketplace/analytics/daily/{date}', [MarketplaceAnalyticsController::class, 'dailyDetail'])
+        ->where('date', '[0-9]{4}-[0-9]{2}-[0-9]{2}')->name('marketplace.analytics.daily');
     Route::middleware('role:owner')->group(function () {
         Route::get('/marketplace/dashboard/sales', [MarketplaceSalesDashboardController::class, 'index'])->name('marketplace.dashboard.sales');
         Route::get('/marketplace/dashboard/sales/export', [MarketplaceSalesDashboardController::class, 'export'])->name('marketplace.dashboard.sales.export');
