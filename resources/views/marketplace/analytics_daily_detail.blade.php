@@ -25,6 +25,10 @@
     .daily-detail a.daily-detail-btn { display:inline-flex; align-items:center; gap:.35rem; padding:.45rem .7rem; border:1px solid var(--gf-color-line,#d0d5dd); border-radius:9px; color:inherit; text-decoration:none; font-size:.78rem; font-weight:700; }
     .daily-detail a.daily-detail-btn:hover { background:var(--gf-color-surface-muted,#f2f4f7); }
     .daily-detail a:focus-visible { outline:2px solid var(--gf-color-brand,#5b5ce2); outline-offset:2px; }
+    .daily-income-table .daily-money-line { display:flex; justify-content:space-between; gap:.7rem; font-variant-numeric:tabular-nums; }
+    .daily-income-table .daily-money-line span { color:var(--gf-color-muted,#667085); font-size:.72rem; }
+    .daily-income-table .daily-money-line strong { font-weight:750; }
+    .daily-income-table .daily-money-line small { display:inline; }
     .daily-detail-pager { margin-top:.75rem; }
     @media(max-width:850px) { .daily-detail-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } .daily-detail-costs { grid-template-columns:1fr; } }
 </style>
@@ -101,34 +105,56 @@
     </section>
     <section class="daily-detail-card">
         <h2>Rincian per order</h2>
-        <p class="daily-detail-muted">Semua status ditampilkan. Profit per order tersedia untuk order cair dengan HPP lengkap. Net profit per order memakai alokasi iklan proporsional terhadap penjualan harian.</p>
+        <p class="daily-detail-muted">Angka pemasukan, potongan, dan hasil akhir mengikuti halaman Penghasilan. Estimasi net profit mengalokasikan iklan secara proporsional terhadap penjualan harian.</p>
         <div class="daily-detail-table-wrap">
-            <table>
-                <thead><tr><th>Order / produk</th><th>Toko / status</th><th class="amount">Net sales</th><th class="amount">Fee</th><th class="amount">Afiliasi</th><th class="amount">HPP</th><th class="amount">Gross profit</th><th class="amount">Est. net profit</th></tr></thead>
+            <table class="daily-income-table">
+                <thead><tr><th>Order / SKU marketplace</th><th>Toko / status</th><th>Pemasukan</th><th>Potongan &amp; promo</th><th>Hasil akhir</th><th class="amount">Est. net profit</th></tr></thead>
                 <tbody>
                 @forelse ($orders['data'] as $order)
                     @php
-                        $settled = !empty($order['settlement_time']);
-                        $eligible = !in_array($order['status_group'], ['cancelled','return_refund'], true);
+                        $income = $order['income'] ?? [];
+                        $gross = (float) ($income['gross_amount'] ?? 0);
+                        $pctOfGross = fn ($value) => $gross > 0 ? $percent((float) $value / $gross * 100) : '—';
+                        $feeBase = (float) ($income['gross_after_voucher_toko'] ?? 0);
+                        $pctOfFeeBase = fn ($value) => $feeBase > 0 ? $percent((float) $value / $feeBase * 100) : '—';
+                        $source = $income['income_estimation_source'] ?? null;
+                        $sourceLabel = match ($source) {
+                            'payout' => 'Payout aktual',
+                            'estimated_escrow' => 'Est. platform',
+                            'manual_24' => 'Est. manual 24%',
+                            default => !empty($income['settlement_time']) ? 'Cair · final' : 'Estimasi belum tersedia',
+                        };
                     @endphp
                     <tr>
                         <td><strong>{{ $order['channel_order_id'] }}</strong>
                             @forelse ($order['items'] as $item)
-                                <small>{{ $item['name'] }} · {{ $item['sku'] ?: 'Tanpa SKU' }} · {{ $item['qty'] }} unit</small>
+                                <small>{{ $item['sku'] ?: 'SKU belum tersedia' }} · {{ $item['qty'] }} unit</small>
                             @empty
-                                <small>Item belum tersinkron</small>
+                                <small>SKU belum tersedia</small>
                             @endforelse
                         </td>
-                        <td>{{ $order['store_name'] }}<small>{{ $order['status_group_label'] }} · {{ $settled ? 'Cair' : 'Belum cair' }}</small></td>
-                        <td class="amount">{{ $money($order['net_sales']) }}</td>
-                        <td class="amount">{{ $settled ? $money($order['marketplace_fee']) : '—' }}</td>
-                        <td class="amount">{{ $settled ? $money($order['affiliate_fee']) : '—' }}</td>
-                        <td class="amount">{{ $order['cogs_complete'] ? $money($order['cogs']) : 'Belum lengkap' }}</td>
-                        <td class="amount">{{ $settled && $eligible && $order['cogs_complete'] ? $money($order['gross_profit']) : '—' }}</td>
+                        <td>{{ $order['store_name'] }}<small>{{ $order['status_group_label'] }}</small></td>
+                        <td>
+                            @foreach (['Gross' => 'gross_amount', 'Net' => 'gross_after_voucher_toko', 'Pembayaran pembeli' => 'buyer_paid_amount'] as $label => $key)
+                                <div class="daily-money-line"><span>{{ $label }}</span><strong>{{ $money($income[$key] ?? null) }} @if ($label !== 'Gross' && isset($income[$key]))<small>{{ $pctOfGross($income[$key]) }}</small>@endif</strong></div>
+                            @endforeach
+                        </td>
+                        <td>
+                            @foreach (['Voucher platform' => 'voucher_platform_total', 'Voucher toko' => 'voucher_toko_total', 'Afiliasi' => 'affiliate_display', 'Marketplace' => 'display_marketplace_fee', 'Biaya penjual' => 'display_seller_burden', 'Penyesuaian' => 'adjustment_total'] as $label => $key)
+                                <div class="daily-money-line"><span>{{ $label }}</span><strong>{{ isset($income[$key]) && $income[$key] != 0 ? '−'.$money($income[$key]) : '—' }} @if (isset($income[$key]) && $income[$key] != 0 && in_array($key, ['affiliate_display', 'display_marketplace_fee', 'display_seller_burden'], true))<small>{{ $pctOfFeeBase($income[$key]) }}</small>@endif</strong></div>
+                            @endforeach
+                        </td>
+                        <td>
+                            <small>{{ $sourceLabel }}</small>
+                            <div class="daily-money-line"><span>Penghasilan</span><strong>{{ $money($income['final_income'] ?? null) }} <small>{{ $pctOfGross($income['final_income'] ?? 0) }}</small></strong></div>
+                            <div class="daily-money-line"><span>COGS</span><strong>{{ $money($income['cogs'] ?? null) }} <small>{{ $pctOfGross($income['cogs'] ?? 0) }}</small></strong></div>
+                            <div class="daily-money-line"><span>Profit</span><strong>{{ $money($income['gross_profit'] ?? null) }} <small>{{ $pctOfGross(abs((float) ($income['gross_profit'] ?? 0))) }}</small></strong></div>
+                            @if (!$order['cogs_complete']) <small>HPP belum lengkap</small> @endif
+                        </td>
                         <td class="amount">{{ $money($order['estimated_net_profit']) }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="daily-detail-muted">Belum ada order pada tanggal dan filter ini.</td></tr>
+                    <tr><td colspan="6" class="daily-detail-muted">Belum ada order pada tanggal dan filter ini.</td></tr>
                 @endforelse
                 </tbody>
             </table>

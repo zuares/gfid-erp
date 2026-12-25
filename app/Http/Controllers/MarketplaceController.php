@@ -4001,242 +4001,7 @@ class MarketplaceController extends Controller
         $payoutLookup = [];
         $metaQuery = clone $query;
         $formatSettlement = function ($s) use (&$payoutLookup) {
-            $orderChannelId = $s->order?->channel_order_id ?: $s->channel_order_id;
-            $bookingSn = $s->order?->booking_sn ?: data_get($s->raw_json, 'booking_sn');
-            $isBookingOnly = filled($bookingSn)
-                && filled($orderChannelId)
-                && (string) $orderChannelId === (string) $bookingSn;
-            $isTikTokFinance = in_array(strtolower((string) ($s->store?->channel?->code ?? '')), ['tiktok', 'ttk', 'tkt', 'tt'], true);
-            $isFinalSettlement = (bool) $s->settlement_time;
-            $isTikTokFinanceFinal = $isTikTokFinance && $isFinalSettlement;
-            $settlementTimeSource = data_get($s->data_quality_flags, 'settlement_time_source');
-            $settlementTimePrecision = data_get($s->data_quality_flags, 'settlement_time_precision');
-            if ($isTikTokFinance && $isFinalSettlement && ! $settlementTimePrecision) {
-                $hasActualPaymentTime = filled(data_get($s->raw_json, 'tiktok_statement.payment_time'))
-                    || filled(data_get($s->raw_json, 'tiktok_statement.paid_time'));
-                $settlementTimeSource = $settlementTimeSource
-                    ?: ($hasActualPaymentTime ? 'payment_time' : 'statement_time');
-                $settlementTimePrecision = $hasActualPaymentTime ? 'datetime' : 'date';
-            }
-            $breakdown = $s->marketplaceFeeBreakdown();
-            $feeTotals = $s->marketplaceFeeCategoryTotals($breakdown);
-            $sellerBurdenTotal = (float) ($feeTotals['seller'] ?? 0);
-            $buyerBurdenTotal = (float) ($feeTotals['buyer'] ?? 0);
-            $platformBurdenTotal = (float) ($feeTotals['platform'] ?? 0);
-            $voucherTokoAmount = $this->settlementVoucherTokoAmount($s);
-            $adjustmentTotal = (float) ($feeTotals['adjustment'] ?? 0);
-            $allBurdenTotal = (float) ($feeTotals['total'] ?? 0);
-            $status = strtoupper($s->order?->order_status ?? '');
-            $isCancelledOrReturned = in_array($status, ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
-            $sellerDiscount = (float) data_get($s->raw_json, 'seller_discount', 0);
-            $grossAmount = $this->settlementGrossSalesAmount($s);
-            $netSalesAmount = $this->settlementTikTokNetSalesAmount($s);
-            $tiktokVoucherDiscounts = $this->settlementTikTokVoucherDiscounts($s);
-            $buyerPaidAmount = $this->settlementBuyerPaidAmount($s);
-            $voucherPlatformAmount = $this->settlementVoucherPlatformAmount($s);
-            $voucherExternalAmount = $this->settlementVoucherExternalAmount($s);
-            $escrowAmount = $this->settlementEscrowAmount($s);
-            $orderSellingPrice = $this->settlementOrderSellingPrice($s);
-            $voucherAmount = $voucherTokoAmount + $voucherPlatformAmount;
-            $grossAfterVoucherTotal = max($grossAmount - $voucherAmount, 0);
-            $grossAfterVoucherToko = max($grossAmount - $voucherTokoAmount, 0);
-            $affiliateDisplay = (float) (
-                data_get($s->raw_json, 'affiliate_commission')
-                ?? data_get($s->raw_json, 'affiliate_commission_amount')
-                ?? data_get($s->raw_json, 'affiliate_fee')
-                ?? data_get($s->raw_json, 'affiliate_commission_fee')
-                ?? data_get($s->raw_json, 'seller_affiliate_fee')
-                ?? 0
-            );
-            $feePercent = $grossAfterVoucherToko > 0 ? round(($sellerBurdenTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
-            $affiliatePercent = $grossAfterVoucherToko > 0 ? round(($affiliateDisplay / $grossAfterVoucherToko) * 100, 1) : 0.0;
-            $marketplaceFeeAfterAffiliate = max($sellerBurdenTotal - $affiliateDisplay, 0);
-            $marketplaceFeePercent = $grossAfterVoucherToko > 0 ? round(($marketplaceFeeAfterAffiliate / $grossAfterVoucherToko) * 100, 1) : 0.0;
-            $feePercentToko = $grossAfterVoucherToko > 0 ? round(($sellerBurdenTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
-            $cogs = $s->order ? $s->order->items->sum(function ($item) {
-                return (float) $item->hpp_snapshot * (float) $item->qty;
-            }) : 0;
-
-            $netIncome = (float) $s->final_income;
-            $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
-            $estimatedEscrowAmount = $isBookingOnly ? null : $this->settlementEstimatedEscrowAmount($s);
-            $isEstimatedIncome = false;
-            $incomeEstimationSource = null;
-            $isReturning = in_array($status, ['TO_RETURN', 'RETURNING']);
-
-            if ($isBookingOnly) {
-                // Booking-only belum memiliki order_sn/settlement yang valid.
-                // Jangan tampilkan fallback 24% atau ikutkan sebagai income.
-                $netIncome = 0;
-                $cogs = 0;
-            } elseif ($isCancelledOrReturned) {
-                $netIncome = 0;
-                $cogs = 0;
-            } elseif ($isReturning) {
-                $netIncome = 0;
-                // cogs tetap terisi
-            } elseif (! $isFinalSettlement && $payoutAmount !== null) {
-                // Payout aktual menjadi sumber utama. Escrow/income estimate
-                // hanya dipakai bila payout belum tersedia.
-                $netIncome = $payoutAmount;
-                $incomeEstimationSource = 'payout';
-            } elseif (! $isFinalSettlement && $estimatedEscrowAmount !== null) {
-                $netIncome = $estimatedEscrowAmount;
-                $isEstimatedIncome = true;
-                $incomeEstimationSource = 'estimated_escrow';
-            } elseif (! $isFinalSettlement && $netIncome <= 0 && $grossAfterVoucherToko > 0) {
-                $estimatedFee = round($grossAfterVoucherToko * 0.24);
-                $netIncome = max($grossAfterVoucherToko - $estimatedFee - $affiliateDisplay, 0);
-                $isEstimatedIncome = true;
-                $incomeEstimationSource = 'manual_24';
-            }
-            $grossProfit = $netIncome - $cogs;
-            $logisticsAmounts = $this->settlementLogisticsAmounts($s);
-            $shopeeServiceFeeBreakdown = $this->settlementShopeeServiceFeeBreakdown($s);
-            $shopeeServiceFeeBreakdownTotal = round(array_sum(array_map(
-                static fn (array $row): float => (float) ($row['amount'] ?? 0),
-                $shopeeServiceFeeBreakdown
-            )), 2);
-            $shopeeServiceFeeBreakdownDifference = $shopeeServiceFeeBreakdown !== []
-                ? round(abs((float) $s->service_fee) - $shopeeServiceFeeBreakdownTotal, 2)
-                : null;
-            $rawJson = is_string($s->raw_json) ? json_decode($s->raw_json, true) : $s->raw_json;
-            $rawJson = is_array($rawJson) ? $rawJson : [];
-            $displayRawJson = array_filter([
-                'source' => data_get($rawJson, 'source'),
-                'fee_and_tax_amount' => data_get($rawJson, 'fee_and_tax_amount'),
-                'tiktok_fee_breakdown' => data_get($rawJson, 'tiktok_fee_breakdown'),
-            ], static fn ($value) => $value !== null && $value !== []);
-            if (! isset($displayRawJson['tiktok_fee_breakdown']) && is_array(data_get($rawJson, 'sku_transactions'))) {
-                $displayRawJson['sku_transactions'] = collect(data_get($rawJson, 'sku_transactions'))
-                    ->filter(static fn ($transaction): bool => is_array($transaction))
-                    ->map(static fn (array $transaction): array => [
-                        'fee_tax_breakdown' => is_array($transaction['fee_tax_breakdown'] ?? null)
-                            ? $transaction['fee_tax_breakdown']
-                            : [],
-                    ])
-                    ->filter(static fn (array $transaction): bool => $transaction['fee_tax_breakdown'] !== [])
-                    ->values()
-                    ->all();
-            }
-
-            return [
-                'id' => $s->id,
-                // Setelah booking MATCHED, gunakan order_sn asli sebagai ID
-                // utama keuangan. channel_order_id settlement lama bisa masih
-                // menyimpan booking_sn.
-                'channel_order_id' => $orderChannelId,
-                'booking_sn' => $bookingSn,
-                'is_booking_only' => $isBookingOnly,
-                'financial_data_available' => ! $isBookingOnly,
-                'order_status' => $s->order?->order_status,
-                'payment_method' => $s->order?->payment_method
-                    ?? $s->order?->incomeEstimate?->payment_method
-                    ?? data_get($s->raw_json, 'payment_method')
-                    ?? data_get($s->raw_json, 'payment_info.payment_method'),
-                'ordered_at' => $s->order?->ordered_at?->toISOString(),
-                'store' => $s->store,
-                'order' => $s->order?->makeHidden(['raw_json']),
-                'buyer_payment_amount' => (float) $s->buyer_payment_amount,
-                'subtotal_items' => (float) ($s->order?->subtotal_items ?? $s->buyer_payment_amount),
-                'total_paid_customer' => (float) ($s->order?->total_paid_customer ?? $s->buyer_payment_amount),
-                'seller_discount' => $sellerDiscount,
-                'gross_amount' => $grossAmount,
-                'gross_sales_source' => $this->settlementGrossSalesSource($s),
-                'net_sales_amount' => $netSalesAmount,
-                'tiktok_seller_discount_amount' => $tiktokVoucherDiscounts['seller'],
-                'tiktok_platform_discount_amount' => $tiktokVoucherDiscounts['platform'],
-                'buyer_paid_amount' => $buyerPaidAmount,
-                'commission_fee' => (float) $s->commission_fee,
-                'service_fee' => (float) $s->service_fee,
-                'transaction_fee' => (float) $s->transaction_fee,
-                'affiliate_fee' => (float) $s->affiliate_fee,
-                'seller_voucher' => (float) $s->seller_voucher,
-                'voucher_platform_total' => $voucherPlatformAmount,
-                'voucher_toko_total' => $voucherTokoAmount,
-                'voucher_external_total' => $voucherExternalAmount,
-                'voucher_total' => $voucherAmount,
-                'escrow_amount' => $escrowAmount,
-                'order_selling_price' => $orderSellingPrice,
-                'seller_coin_cash_back' => (float) $s->seller_coin_cash_back,
-                'actual_shipping_fee' => (float) $s->actual_shipping_fee,
-                'shipping_cost_amount' => $logisticsAmounts['shipping_cost_amount'],
-                'shipping_fee_subsidy' => (float) $s->shipping_fee_subsidy,
-                'actual_shipping_fee_amount' => $logisticsAmounts['actual_shipping_fee_amount'],
-                'shipping_fee_discount_amount' => $logisticsAmounts['shipping_fee_discount_amount'],
-                'shipping_fee_customer' => $logisticsAmounts['shipping_fee_customer'],
-                'reverse_shipping_fee' => (float) $s->reverse_shipping_fee,
-                'premi' => (float) (data_get($s->raw_json, 'premi') ?? data_get($s->raw_json, 'shipping_insurance') ?? data_get($s->raw_json, 'insurance_fee') ?? 0),
-                'seller_transaction_fee' => (float) (data_get($s->raw_json, 'seller_transaction_fee') ?? data_get($s->raw_json, 'transaction_fee') ?? 0),
-                'seller_order_processing_fee' => (float) (data_get($s->raw_json, 'seller_order_processing_fee') ?? 0),
-                'shopee_service_fee_breakdown' => $shopeeServiceFeeBreakdown,
-                'shopee_service_fee_breakdown_total' => $shopeeServiceFeeBreakdownTotal,
-                'shopee_service_fee_breakdown_difference' => $shopeeServiceFeeBreakdownDifference,
-                'shopee_other_fee_breakdown' => $this->settlementShopeeOtherFeeBreakdown($s),
-                'order_ams_commission_fee' => (float) (data_get($s->raw_json, 'order_ams_commission_fee') ?? data_get($s->raw_json, 'ams_commission_fee') ?? $s->activity_fee ?? 0),
-                'biaya_affiliate' => (float) (data_get($s->raw_json, 'affiliate_fee') ?? data_get($s->raw_json, 'affiliate_commission_fee') ?? data_get($s->raw_json, 'seller_affiliate_fee') ?? 0),
-                'affiliate_commission_fee' => (float) (data_get($s->raw_json, 'affiliate_commission_fee') ?? data_get($s->raw_json, 'seller_affiliate_fee') ?? 0),
-                'seller_affiliate_fee' => (float) (data_get($s->raw_json, 'seller_affiliate_fee') ?? 0),
-                'affiliate' => (float) (data_get($s->raw_json, 'affiliate_commission') ?? data_get($s->raw_json, 'affiliate_commission_amount') ?? 0),
-                'affiliate_display' => $affiliateDisplay,
-                'affiliate_percent' => $affiliatePercent,
-                'marketplace_fee_after_affiliate' => $marketplaceFeeAfterAffiliate,
-                'marketplace_fee_percent' => $marketplaceFeePercent,
-                'shipping_insurance_fee' => (float) $s->shipping_insurance_fee,
-                'activity_fee' => (float) $s->activity_fee,
-                'drc_adjustable_refund' => (float) $s->drc_adjustable_refund,
-                'escrow_tax' => (float) $s->escrow_tax,
-                'ad_cost' => (float) $s->ad_cost,
-                'cogs' => (float) $cogs,
-                'gross_profit' => (float) $grossProfit,
-                'final_income' => (float) $netIncome,
-                'estimated_escrow_amount' => $estimatedEscrowAmount !== null ? $estimatedEscrowAmount : null,
-                'estimated_payout_at' => ! $isFinalSettlement
-                    ? $s->order?->incomeEstimate?->estimated_payout_at?->toISOString()
-                    : null,
-                'income_estimate_synced_at' => ! $isFinalSettlement
-                    ? $s->order?->incomeEstimate?->synced_at?->toISOString()
-                    : null,
-                'has_income_estimate' => ! $isFinalSettlement && $estimatedEscrowAmount !== null,
-                'is_estimated_income' => $isEstimatedIncome,
-                'income_estimation_source' => $incomeEstimationSource,
-                'finance_pending_reason' => ! $isFinalSettlement
-                    ? $s->order?->incomeEstimate?->status_description
-                    : null,
-                'finance_pending_cancelled' => $isTikTokFinance
-                    && ! $isFinalSettlement
-                    && $isCancelledOrReturned,
-                'is_finance_final' => $isTikTokFinanceFinal,
-                'fee_is_final' => $isFinalSettlement,
-                'data_status' => $s->data_status,
-                'finance_source' => data_get($s->raw_json, 'source'),
-                'finance_reason' => data_get($s->data_quality_flags, 'reason'),
-                'has_statement_transactions' => is_array(data_get($s->raw_json, 'sku_transactions'))
-                    && data_get($s->raw_json, 'sku_transactions') !== [],
-                'cogs' => (float) $cogs,
-                'gross_profit' => (float) $grossProfit,
-                'gross_after_voucher' => $grossAfterVoucherTotal,
-                'gross_after_voucher_toko' => $grossAfterVoucherToko,
-                'fee_total' => $sellerBurdenTotal,
-                'fee_breakdown_total' => $sellerBurdenTotal,
-                'seller_burden_total' => $sellerBurdenTotal,
-                'buyer_burden_total' => $buyerBurdenTotal,
-                'platform_burden_total' => $platformBurdenTotal,
-                'adjustment_total' => $adjustmentTotal,
-                'total_burden_total' => $allBurdenTotal,
-                'fee_breakdown' => $breakdown,
-                'fee_percent' => $feePercent,
-                'fee_percent_toko' => $feePercentToko,
-                'settlement_status' => $isFinalSettlement ? 'cair' : 'belum_cair',
-                'settlement_recorded' => ! (bool) $s->getAttribute('is_missing_settlement'),
-                'settlement_time' => $s->settlement_time?->toISOString(),
-                'settlement_time_source' => $settlementTimeSource,
-                'settlement_time_precision' => $isFinalSettlement
-                    ? ($settlementTimePrecision ?: 'datetime')
-                    : null,
-                'synced_at' => $s->synced_at?->toISOString(),
-                'raw_json' => $displayRawJson,
-            ];
+            return $this->formatSettlementIncome($s, $payoutLookup);
         };
 
         if ($includeMissingPending || $sortBy === 'final_income') {
@@ -4534,6 +4299,281 @@ class MarketplaceController extends Controller
             'paginator' => $paginator,
             'meta' => $meta,
         ]);
+    }
+
+    /**
+     * Resolve income for a bounded set of order IDs using the same formatter
+     * as the Penghasilan page, including orders without a settlement row.
+     */
+    public function incomeRowsForOrders(array $orderIds): array
+    {
+        if ($orderIds === []) {
+            return [];
+        }
+
+        $settlements = MarketplaceOrderSettlement::with([
+            'store.channel', 'order.incomeEstimate', 'order.items',
+        ])->whereIn('order_id', $orderIds)->get();
+        $pending = MarketplaceOrder::with(['store.channel', 'incomeEstimate', 'items'])
+            ->whereIn('id', $orderIds)->whereDoesntHave('settlement')->get()
+            ->map(function (MarketplaceOrder $order) {
+                $settlement = new MarketplaceOrderSettlement([
+                    'store_id' => $order->store_id,
+                    'order_id' => $order->id,
+                    'channel_order_id' => $order->channel_order_id,
+                    'buyer_payment_amount' => $order->total_paid_customer ?? $order->subtotal_items ?? $order->total_amount ?? 0,
+                    'final_income' => 0, 'settlement_time' => null, 'raw_json' => [],
+                ]);
+                $settlement->setRelation('store', $order->store);
+                $settlement->setRelation('order', $order);
+                $settlement->setAttribute('is_missing_settlement', true);
+
+                return $settlement;
+            });
+        $rows = $settlements->concat($pending);
+        $payoutLookup = $this->settlementPayoutLookup($rows->filter(fn ($row) => ! $row->settlement_time));
+
+        return $rows->mapWithKeys(fn ($row) => [(int) $row->order_id => $this->formatSettlementIncome($row, $payoutLookup)])->all();
+    }
+
+    private function formatSettlementIncome(MarketplaceOrderSettlement $s, array &$payoutLookup): array
+    {
+        $orderChannelId = $s->order?->channel_order_id ?: $s->channel_order_id;
+        $bookingSn = $s->order?->booking_sn ?: data_get($s->raw_json, 'booking_sn');
+        $isBookingOnly = filled($bookingSn)
+            && filled($orderChannelId)
+            && (string) $orderChannelId === (string) $bookingSn;
+        $isTikTokFinance = in_array(strtolower((string) ($s->store?->channel?->code ?? '')), ['tiktok', 'ttk', 'tkt', 'tt'], true);
+        $isFinalSettlement = (bool) $s->settlement_time;
+        $isTikTokFinanceFinal = $isTikTokFinance && $isFinalSettlement;
+        $settlementTimeSource = data_get($s->data_quality_flags, 'settlement_time_source');
+        $settlementTimePrecision = data_get($s->data_quality_flags, 'settlement_time_precision');
+        if ($isTikTokFinance && $isFinalSettlement && ! $settlementTimePrecision) {
+            $hasActualPaymentTime = filled(data_get($s->raw_json, 'tiktok_statement.payment_time'))
+                || filled(data_get($s->raw_json, 'tiktok_statement.paid_time'));
+            $settlementTimeSource = $settlementTimeSource
+                ?: ($hasActualPaymentTime ? 'payment_time' : 'statement_time');
+            $settlementTimePrecision = $hasActualPaymentTime ? 'datetime' : 'date';
+        }
+        $breakdown = $s->marketplaceFeeBreakdown();
+        $feeTotals = $s->marketplaceFeeCategoryTotals($breakdown);
+        $sellerBurdenTotal = (float) ($feeTotals['seller'] ?? 0);
+        $buyerBurdenTotal = (float) ($feeTotals['buyer'] ?? 0);
+        $platformBurdenTotal = (float) ($feeTotals['platform'] ?? 0);
+        $voucherTokoAmount = $this->settlementVoucherTokoAmount($s);
+        $adjustmentTotal = (float) ($feeTotals['adjustment'] ?? 0);
+        $allBurdenTotal = (float) ($feeTotals['total'] ?? 0);
+        $status = strtoupper($s->order?->order_status ?? '');
+        $isCancelledOrReturned = in_array($status, ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
+        $sellerDiscount = (float) data_get($s->raw_json, 'seller_discount', 0);
+        $grossAmount = $this->settlementGrossSalesAmount($s);
+        $netSalesAmount = $this->settlementTikTokNetSalesAmount($s);
+        $tiktokVoucherDiscounts = $this->settlementTikTokVoucherDiscounts($s);
+        $buyerPaidAmount = $this->settlementBuyerPaidAmount($s);
+        $voucherPlatformAmount = $this->settlementVoucherPlatformAmount($s);
+        $voucherExternalAmount = $this->settlementVoucherExternalAmount($s);
+        $escrowAmount = $this->settlementEscrowAmount($s);
+        $orderSellingPrice = $this->settlementOrderSellingPrice($s);
+        $voucherAmount = $voucherTokoAmount + $voucherPlatformAmount;
+        $grossAfterVoucherTotal = max($grossAmount - $voucherAmount, 0);
+        $grossAfterVoucherToko = max($grossAmount - $voucherTokoAmount, 0);
+        $affiliateDisplay = (float) (
+            data_get($s->raw_json, 'affiliate_commission')
+            ?? data_get($s->raw_json, 'affiliate_commission_amount')
+            ?? data_get($s->raw_json, 'affiliate_fee')
+            ?? data_get($s->raw_json, 'affiliate_commission_fee')
+            ?? data_get($s->raw_json, 'seller_affiliate_fee')
+            ?? 0
+        );
+        $feePercent = $grossAfterVoucherToko > 0 ? round(($sellerBurdenTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
+        $affiliatePercent = $grossAfterVoucherToko > 0 ? round(($affiliateDisplay / $grossAfterVoucherToko) * 100, 1) : 0.0;
+        $marketplaceFeeAfterAffiliate = max($sellerBurdenTotal - $affiliateDisplay, 0);
+        $marketplaceFeePercent = $grossAfterVoucherToko > 0 ? round(($marketplaceFeeAfterAffiliate / $grossAfterVoucherToko) * 100, 1) : 0.0;
+        $feePercentToko = $grossAfterVoucherToko > 0 ? round(($sellerBurdenTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
+        $cogs = $s->order ? $s->order->items->sum(function ($item) {
+            return (float) $item->hpp_snapshot * (float) $item->qty;
+        }) : 0;
+
+        $netIncome = (float) $s->final_income;
+        $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
+        $estimatedEscrowAmount = $isBookingOnly ? null : $this->settlementEstimatedEscrowAmount($s);
+        $isEstimatedIncome = false;
+        $incomeEstimationSource = null;
+        $isReturning = in_array($status, ['TO_RETURN', 'RETURNING']);
+
+        if ($isBookingOnly) {
+            // Booking-only belum memiliki order_sn/settlement yang valid.
+            // Jangan tampilkan fallback 24% atau ikutkan sebagai income.
+            $netIncome = 0;
+            $cogs = 0;
+        } elseif ($isCancelledOrReturned) {
+            $netIncome = 0;
+            $cogs = 0;
+        } elseif ($isReturning) {
+            $netIncome = 0;
+            // cogs tetap terisi
+        } elseif (! $isFinalSettlement && $payoutAmount !== null) {
+            // Payout aktual menjadi sumber utama. Escrow/income estimate
+            // hanya dipakai bila payout belum tersedia.
+            $netIncome = $payoutAmount;
+            $incomeEstimationSource = 'payout';
+        } elseif (! $isFinalSettlement && $estimatedEscrowAmount !== null) {
+            $netIncome = $estimatedEscrowAmount;
+            $isEstimatedIncome = true;
+            $incomeEstimationSource = 'estimated_escrow';
+        } elseif (! $isFinalSettlement && $netIncome <= 0 && $grossAfterVoucherToko > 0) {
+            $estimatedFee = round($grossAfterVoucherToko * 0.24);
+            $netIncome = max($grossAfterVoucherToko - $estimatedFee - $affiliateDisplay, 0);
+            $isEstimatedIncome = true;
+            $incomeEstimationSource = 'manual_24';
+        }
+        $grossProfit = $netIncome - $cogs;
+        $logisticsAmounts = $this->settlementLogisticsAmounts($s);
+        $shopeeServiceFeeBreakdown = $this->settlementShopeeServiceFeeBreakdown($s);
+        $shopeeServiceFeeBreakdownTotal = round(array_sum(array_map(
+            static fn (array $row): float => (float) ($row['amount'] ?? 0),
+            $shopeeServiceFeeBreakdown
+        )), 2);
+        $shopeeServiceFeeBreakdownDifference = $shopeeServiceFeeBreakdown !== []
+            ? round(abs((float) $s->service_fee) - $shopeeServiceFeeBreakdownTotal, 2)
+            : null;
+        $rawJson = is_string($s->raw_json) ? json_decode($s->raw_json, true) : $s->raw_json;
+        $rawJson = is_array($rawJson) ? $rawJson : [];
+        $displayRawJson = array_filter([
+            'source' => data_get($rawJson, 'source'),
+            'fee_and_tax_amount' => data_get($rawJson, 'fee_and_tax_amount'),
+            'tiktok_fee_breakdown' => data_get($rawJson, 'tiktok_fee_breakdown'),
+        ], static fn ($value) => $value !== null && $value !== []);
+        if (! isset($displayRawJson['tiktok_fee_breakdown']) && is_array(data_get($rawJson, 'sku_transactions'))) {
+            $displayRawJson['sku_transactions'] = collect(data_get($rawJson, 'sku_transactions'))
+                ->filter(static fn ($transaction): bool => is_array($transaction))
+                ->map(static fn (array $transaction): array => [
+                    'fee_tax_breakdown' => is_array($transaction['fee_tax_breakdown'] ?? null)
+                        ? $transaction['fee_tax_breakdown']
+                        : [],
+                ])
+                ->filter(static fn (array $transaction): bool => $transaction['fee_tax_breakdown'] !== [])
+                ->values()
+                ->all();
+        }
+
+        return [
+            'id' => $s->id,
+            // Setelah booking MATCHED, gunakan order_sn asli sebagai ID
+            // utama keuangan. channel_order_id settlement lama bisa masih
+            // menyimpan booking_sn.
+            'channel_order_id' => $orderChannelId,
+            'booking_sn' => $bookingSn,
+            'is_booking_only' => $isBookingOnly,
+            'financial_data_available' => ! $isBookingOnly,
+            'order_status' => $s->order?->order_status,
+            'payment_method' => $s->order?->payment_method
+                ?? $s->order?->incomeEstimate?->payment_method
+                ?? data_get($s->raw_json, 'payment_method')
+                ?? data_get($s->raw_json, 'payment_info.payment_method'),
+            'ordered_at' => $s->order?->ordered_at?->toISOString(),
+            'store' => $s->store,
+            'order' => $s->order?->makeHidden(['raw_json']),
+            'buyer_payment_amount' => (float) $s->buyer_payment_amount,
+            'subtotal_items' => (float) ($s->order?->subtotal_items ?? $s->buyer_payment_amount),
+            'total_paid_customer' => (float) ($s->order?->total_paid_customer ?? $s->buyer_payment_amount),
+            'seller_discount' => $sellerDiscount,
+            'gross_amount' => $grossAmount,
+            'gross_sales_source' => $this->settlementGrossSalesSource($s),
+            'net_sales_amount' => $netSalesAmount,
+            'tiktok_seller_discount_amount' => $tiktokVoucherDiscounts['seller'],
+            'tiktok_platform_discount_amount' => $tiktokVoucherDiscounts['platform'],
+            'buyer_paid_amount' => $buyerPaidAmount,
+            'commission_fee' => (float) $s->commission_fee,
+            'service_fee' => (float) $s->service_fee,
+            'transaction_fee' => (float) $s->transaction_fee,
+            'affiliate_fee' => (float) $s->affiliate_fee,
+            'seller_voucher' => (float) $s->seller_voucher,
+            'voucher_platform_total' => $voucherPlatformAmount,
+            'voucher_toko_total' => $voucherTokoAmount,
+            'voucher_external_total' => $voucherExternalAmount,
+            'voucher_total' => $voucherAmount,
+            'escrow_amount' => $escrowAmount,
+            'order_selling_price' => $orderSellingPrice,
+            'seller_coin_cash_back' => (float) $s->seller_coin_cash_back,
+            'actual_shipping_fee' => (float) $s->actual_shipping_fee,
+            'shipping_cost_amount' => $logisticsAmounts['shipping_cost_amount'],
+            'shipping_fee_subsidy' => (float) $s->shipping_fee_subsidy,
+            'actual_shipping_fee_amount' => $logisticsAmounts['actual_shipping_fee_amount'],
+            'shipping_fee_discount_amount' => $logisticsAmounts['shipping_fee_discount_amount'],
+            'shipping_fee_customer' => $logisticsAmounts['shipping_fee_customer'],
+            'reverse_shipping_fee' => (float) $s->reverse_shipping_fee,
+            'premi' => (float) (data_get($s->raw_json, 'premi') ?? data_get($s->raw_json, 'shipping_insurance') ?? data_get($s->raw_json, 'insurance_fee') ?? 0),
+            'seller_transaction_fee' => (float) (data_get($s->raw_json, 'seller_transaction_fee') ?? data_get($s->raw_json, 'transaction_fee') ?? 0),
+            'seller_order_processing_fee' => (float) (data_get($s->raw_json, 'seller_order_processing_fee') ?? 0),
+            'shopee_service_fee_breakdown' => $shopeeServiceFeeBreakdown,
+            'shopee_service_fee_breakdown_total' => $shopeeServiceFeeBreakdownTotal,
+            'shopee_service_fee_breakdown_difference' => $shopeeServiceFeeBreakdownDifference,
+            'shopee_other_fee_breakdown' => $this->settlementShopeeOtherFeeBreakdown($s),
+            'order_ams_commission_fee' => (float) (data_get($s->raw_json, 'order_ams_commission_fee') ?? data_get($s->raw_json, 'ams_commission_fee') ?? $s->activity_fee ?? 0),
+            'biaya_affiliate' => (float) (data_get($s->raw_json, 'affiliate_fee') ?? data_get($s->raw_json, 'affiliate_commission_fee') ?? data_get($s->raw_json, 'seller_affiliate_fee') ?? 0),
+            'affiliate_commission_fee' => (float) (data_get($s->raw_json, 'affiliate_commission_fee') ?? data_get($s->raw_json, 'seller_affiliate_fee') ?? 0),
+            'seller_affiliate_fee' => (float) (data_get($s->raw_json, 'seller_affiliate_fee') ?? 0),
+            'affiliate' => (float) (data_get($s->raw_json, 'affiliate_commission') ?? data_get($s->raw_json, 'affiliate_commission_amount') ?? 0),
+            'affiliate_display' => $affiliateDisplay,
+            'affiliate_percent' => $affiliatePercent,
+            'marketplace_fee_after_affiliate' => $marketplaceFeeAfterAffiliate,
+            'marketplace_fee_percent' => $marketplaceFeePercent,
+            'shipping_insurance_fee' => (float) $s->shipping_insurance_fee,
+            'activity_fee' => (float) $s->activity_fee,
+            'drc_adjustable_refund' => (float) $s->drc_adjustable_refund,
+            'escrow_tax' => (float) $s->escrow_tax,
+            'ad_cost' => (float) $s->ad_cost,
+            'cogs' => (float) $cogs,
+            'gross_profit' => (float) $grossProfit,
+            'final_income' => (float) $netIncome,
+            'estimated_escrow_amount' => $estimatedEscrowAmount !== null ? $estimatedEscrowAmount : null,
+            'estimated_payout_at' => ! $isFinalSettlement
+                ? $s->order?->incomeEstimate?->estimated_payout_at?->toISOString()
+                : null,
+            'income_estimate_synced_at' => ! $isFinalSettlement
+                ? $s->order?->incomeEstimate?->synced_at?->toISOString()
+                : null,
+            'has_income_estimate' => ! $isFinalSettlement && $estimatedEscrowAmount !== null,
+            'is_estimated_income' => $isEstimatedIncome,
+            'income_estimation_source' => $incomeEstimationSource,
+            'finance_pending_reason' => ! $isFinalSettlement
+                ? $s->order?->incomeEstimate?->status_description
+                : null,
+            'finance_pending_cancelled' => $isTikTokFinance
+                && ! $isFinalSettlement
+                && $isCancelledOrReturned,
+            'is_finance_final' => $isTikTokFinanceFinal,
+            'fee_is_final' => $isFinalSettlement,
+            'data_status' => $s->data_status,
+            'finance_source' => data_get($s->raw_json, 'source'),
+            'finance_reason' => data_get($s->data_quality_flags, 'reason'),
+            'has_statement_transactions' => is_array(data_get($s->raw_json, 'sku_transactions'))
+                && data_get($s->raw_json, 'sku_transactions') !== [],
+            'cogs' => (float) $cogs,
+            'gross_profit' => (float) $grossProfit,
+            'gross_after_voucher' => $grossAfterVoucherTotal,
+            'gross_after_voucher_toko' => $grossAfterVoucherToko,
+            'fee_total' => $sellerBurdenTotal,
+            'fee_breakdown_total' => $sellerBurdenTotal,
+            'seller_burden_total' => $sellerBurdenTotal,
+            'buyer_burden_total' => $buyerBurdenTotal,
+            'platform_burden_total' => $platformBurdenTotal,
+            'adjustment_total' => $adjustmentTotal,
+            'total_burden_total' => $allBurdenTotal,
+            'fee_breakdown' => $breakdown,
+            'fee_percent' => $feePercent,
+            'fee_percent_toko' => $feePercentToko,
+            'settlement_status' => $isFinalSettlement ? 'cair' : 'belum_cair',
+            'settlement_recorded' => ! (bool) $s->getAttribute('is_missing_settlement'),
+            'settlement_time' => $s->settlement_time?->toISOString(),
+            'settlement_time_source' => $settlementTimeSource,
+            'settlement_time_precision' => $isFinalSettlement
+                ? ($settlementTimePrecision ?: 'datetime')
+                : null,
+            'synced_at' => $s->synced_at?->toISOString(),
+            'raw_json' => $displayRawJson,
+        ];
     }
 
     /** Booking yang belum memiliki order_sn bukan data finansial. */

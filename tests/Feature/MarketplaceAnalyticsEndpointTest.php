@@ -12,6 +12,9 @@ use App\Models\MarketplaceOrderSettlement;
 use App\Models\MarketplaceTikTokFinancialTransaction;
 use App\Models\Store;
 use App\Models\User;
+use App\Http\Controllers\MarketplaceController;
+use App\Services\Marketplace\MarketplaceAnalyticsDailyDetailService;
+use Illuminate\Http\Request;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -42,12 +45,54 @@ class MarketplaceAnalyticsEndpointTest extends TestCase
             'return_from' => '2026-09-01', 'return_to' => '2026-09-30']);
         $this->actingAs($user)->get('/marketplace/analytics/daily/2026-09-17?'.$query)
             ->assertOk()->assertViewIs('marketplace.analytics_daily_detail')
-            ->assertSee('Detail Penjualan Harian')->assertSee('Produk DAY-A')
-            ->assertDontSee('Produk DAY-B')->assertSee('Kembali ke penjualan')
+            ->assertSee('Detail Penjualan Harian')->assertSee('SKU-DAY-A')->assertDontSee('Produk DAY-A')
+            ->assertDontSee('SKU-DAY-B')->assertSee('Kembali ke penjualan')
             ->assertSee('2026-09-16')->assertSee('2026-09-18');
         $this->actingAs($user)->getJson('/marketplace/analytics/daily/2026-02-31')->assertUnprocessable();
         $this->actingAs($user)->getJson('/marketplace/analytics/daily/2026-09-17?store_id='.$store->id.'&platform=tiktok')
             ->assertUnprocessable();
+    }
+
+    public function test_daily_order_income_matches_penghasilan_for_final_and_pending_orders(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'INCOME', 'name' => 'Income', 'status' => 'active', 'is_active' => true]);
+        foreach (['FINAL', 'PENDING'] as $number) {
+            $order = MarketplaceOrder::create([
+                'store_id' => $store->id, 'channel_order_id' => $number, 'external_order_id' => $number,
+                'order_status' => 'COMPLETED', 'status' => 'completed', 'subtotal_items' => 100000,
+                'total_paid_customer' => 100000, 'total_amount' => 100000,
+                'ordered_at' => '2026-09-17 10:00:00', 'order_date' => '2026-09-17', 'raw_json' => [],
+            ]);
+            MarketplaceOrderItem::create([
+                'marketplace_order_id' => $order->id, 'order_id' => $order->id, 'item_name' => 'Long product title',
+                'marketplace_sku' => 'MP-'.$number, 'qty' => 2, 'hpp_snapshot' => 20000, 'data_status' => 'valid',
+            ]);
+            if ($number === 'FINAL') {
+                MarketplaceOrderSettlement::create([
+                    'store_id' => $store->id, 'order_id' => $order->id, 'channel_order_id' => $number,
+                    'buyer_payment_amount' => 100000, 'final_income' => 80000, 'commission_fee' => 20000,
+                    'settlement_time' => '2026-09-20 10:00:00', 'raw_json' => [],
+                ]);
+            }
+        }
+        $controller = app(MarketplaceController::class);
+        $final = $controller->settlements(Request::create('/api/marketplace/settlements', 'GET', [
+            'store_id' => $store->id, 'include_meta' => 0,
+        ]))->getData(true)['paginator']['data'][0];
+        $pending = $controller->settlements(Request::create('/api/marketplace/settlements', 'GET', [
+            'store_id' => $store->id, 'tab' => 'belum_cair', 'include_meta' => 0,
+        ]))->getData(true)['paginator']['data'][0];
+        $daily = app(MarketplaceAnalyticsDailyDetailService::class)->day([
+            'date_from' => '2026-09-17', 'date_to' => '2026-09-17', 'store_id' => $store->id,
+        ], 1);
+        $rows = collect($daily['orders']['data'])->keyBy('channel_order_id');
+        foreach (['FINAL' => $final, 'PENDING' => $pending] as $number => $expected) {
+            $this->assertSame('MP-'.$number, $rows[$number]['items'][0]['sku']);
+            foreach (['gross_amount', 'gross_after_voucher_toko', 'buyer_paid_amount', 'final_income', 'cogs', 'gross_profit', 'affiliate_display', 'marketplace_fee_after_affiliate', 'seller_burden_total', 'income_estimation_source'] as $key) {
+                $this->assertEquals($expected[$key], $rows[$number]['income'][$key], $number.' '.$key);
+            }
+        }
     }
 
     public function test_hpp_audit_lists_partial_missing_items_and_scopes_orders(): void
