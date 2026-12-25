@@ -2123,23 +2123,32 @@
     @include('marketplace.partials._analytics_products_script')
     @include('marketplace.partials._analytics_cohort_script')
 
-    const salesSnapshot = snapshot => {
+    const salesSnapshot = (snapshot, daily = []) => {
         const row = snapshot || {};
-        const netSales = n(row.net_order_revenue ?? row.gross_order_revenue ?? row.gmv ?? row.gross_sales);
-        const payout = n(row.estimated_payout ?? row.payout ?? row.cash_payout);
-        const hpp = n(row.hpp_total ?? row.hpp);
-        const adCost = n(row.ad_cost);
+        // Use the same daily rows as the drilldown and the sales table.
+        const totals = Array.isArray(daily) && daily.length
+            ? daily.reduce((sum, day) => {
+                ['net_sales', 'payout', 'hpp', 'gross_profit', 'operating_profit', 'ad_cost', 'orders', 'qty', 'marketplace_fees', 'affiliate_fees']
+                    .forEach(key => { sum[key] += n(day[key]); });
+                return sum;
+            }, { net_sales: 0, payout: 0, hpp: 0, gross_profit: 0, operating_profit: 0, ad_cost: 0, orders: 0, qty: 0, marketplace_fees: 0, affiliate_fees: 0 })
+            : null;
+        const netSales = totals ? totals.net_sales : n(row.net_order_revenue ?? row.gross_order_revenue ?? row.gmv ?? row.gross_sales);
+        const payout = totals ? totals.payout : n(row.estimated_payout ?? row.payout ?? row.cash_payout);
+        const hpp = totals ? totals.hpp : n(row.hpp_total ?? row.hpp);
+        const adCost = totals ? totals.ad_cost : n(row.ad_cost);
         return {
             netSales,
-            orders: n(row.order_total ?? row.order_count),
-            qty: n(row.product_qty ?? row.qty),
+            orders: totals ? totals.orders : n(row.order_total ?? row.order_count),
+            qty: totals ? totals.qty : n(row.product_qty ?? row.qty),
             payout,
-            affiliate: n(row.cash_affiliate_fees ?? row.affiliate_fees_actual ?? row.affiliate_fees),
-            fee: n(row.marketplace_fee_estimate ?? row.marketplace_fees_actual ?? row.cash_marketplace_fees),
-            grossProfit: n(row.estimated_gross_profit ?? (payout - hpp)),
-            profit: n(row.estimated_net_profit ?? row.estimated_profit ?? (payout - hpp - adCost)),
+            affiliate: totals ? totals.affiliate_fees : n(row.cash_affiliate_fees ?? row.affiliate_fees_actual ?? row.affiliate_fees),
+            fee: totals ? totals.marketplace_fees : n(row.marketplace_fee_estimate ?? row.marketplace_fees_actual ?? row.cash_marketplace_fees),
+            grossProfit: totals ? totals.gross_profit : n(row.estimated_gross_profit ?? (payout - hpp)),
+            profit: totals ? totals.operating_profit : n(row.estimated_net_profit ?? row.estimated_profit ?? (payout - hpp - adCost)),
             adCost,
-            missingCogs: n(row.hpp_missing_order_count) > 0,
+            missingCogs: totals ? daily.some(day => n(day.sales_profit_quality?.missing_cogs_count) > 0) : n(row.hpp_missing_order_count) > 0,
+            profitEstimated: Array.isArray(daily) && daily.some(day => day.sales_profit_quality?.is_estimated),
             adsIncomplete: row.ads_data_quality?.is_complete === false,
             refund: n(row.return_refund_amount ?? row.cash_refund ?? row.refund),
         };
@@ -2175,6 +2184,7 @@
                 : (row?.ads_available && adCost === 0 ? 0 : null),
             adsAvailable: row?.ads_available ?? (row?.ad_cost != null),
             adsComplete: Boolean(row?.ads_data_quality?.is_complete),
+            profitEstimated: Boolean(row?.sales_profit_quality?.is_estimated),
             orders,
             qty: n(row?.qty),
         };
@@ -2358,11 +2368,11 @@
     });
 
     function renderSalesPane() {
-        const current = salesSnapshot(summary?.current);
+        const current = salesSnapshot(summary?.current, summary?.daily);
         const missingHpp = n(summary?.current?.hpp_missing_order_count);
         $('anHppAuditBanner').hidden = missingHpp <= 0;
         $('anHppAuditCount').textContent = `· ${missingHpp.toLocaleString('id-ID')} order terdampak`;
-        const previous = salesSnapshot(summary?.previous);
+        const previous = salesSnapshot(summary?.previous, summary?.previous_daily);
         const currentRows = (summary?.daily || []).map(salesDailyRow).sort((a, b) => a.date.localeCompare(b.date));
         const previousRows = (summary?.previous_daily || []).map(salesDailyRow).sort((a, b) => a.date.localeCompare(b.date));
         const labels = [
@@ -2400,6 +2410,7 @@
                 const warnings = [];
                 if ((id === 'anSalesGrossProfit' || id === 'anSalesProfit') && current.missingCogs) warnings.push('HPP belum lengkap');
                 if (id === 'anSalesProfit' && current.adsIncomplete) warnings.push('Data iklan belum lengkap');
+                if ((id === 'anSalesGrossProfit' || id === 'anSalesProfit') && current.profitEstimated) warnings.push('Estimasi');
                 const detail = document.createElement('span');
                 detail.textContent = context.replace(/ · $/, '');
                 const comparison = document.createElement('span');
@@ -2457,8 +2468,8 @@
                 tableCell(row.grossSales, previousRow.grossSales),
                 tableCell(row.netSales, previousRow.netSales), tableCell(row.paid, previousRow.paid), feeCell, affiliateCell,
                 tableCell(row.payout, previousRow.payout), tableCell(row.cogs, previousRow.cogs, money, true),
-                metricCell(row.grossProfit, row.netSales, previousRow.grossProfit, false, row.grossProfit < 0 ? 'is-negative' : 'is-positive'),
-                adsCell, metricCell(row.profit, row.netSales, previousRow.profit, false, row.profit < 0 ? 'is-negative' : 'is-positive')
+                metricCell(row.grossProfit, row.netSales, previousRow.grossProfit, false, row.grossProfit < 0 ? 'is-negative' : 'is-positive', row.profitEstimated ? 'Estimasi' : ''),
+                adsCell, metricCell(row.profit, row.netSales, previousRow.profit, false, row.profit < 0 ? 'is-negative' : 'is-positive', row.profitEstimated ? 'Estimasi' : '')
             ];
             return `<tr data-sales-drilldown><th scope="row"><a class="an-sales-daily-link" href="${esc(salesDayDrilldownUrl(row.date))}" aria-label="Lihat detail penjualan ${esc(salesPeriodLabel(row.date))}">${esc(salesPeriodLabel(row.date))}<i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></th>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`;
         }).join('') : `<tr><td colspan="13">${stateMarkup('empty', 'Belum ada rincian harian', 'Belum ada rincian harian pada periode ini.')}</td></tr>`;

@@ -121,19 +121,77 @@ class MarketplaceAnalyticsSummaryService
     {
         $ads = $this->adsDaily($filters);
         $adDates = array_fill_keys(array_column($ads, 'date'), true);
+        $adsByDate = array_column($ads, null, 'date');
         $quality = $this->adsQuality($filters)['days'];
         $sources = collect($this->adsFacts($filters))->groupBy('date')
             ->map(fn ($rows): array => $rows->pluck('source')->unique()->values()->all());
 
-        return array_map(function (array $row) use ($adDates, $quality, $sources): array {
+        $ledger = $this->profitLedger($filters, [], false, true)['days'];
+
+        $adEstimates = array_column($ads, 'ad_cost_is_estimate', 'date');
+
+        return array_map(function (array $row) use ($adDates, $adsByDate, $adEstimates, $quality, $sources, $ledger): array {
             $state = $quality[$row['date']] ?? [];
             // An absent fact is only a verified zero when sync coverage
             // confirms it for every selected store on that date.
             $row['ads_available'] = isset($adDates[$row['date']]) || ($state['status'] ?? '') === 'zero';
             $row['ads_data_quality'] = $state;
             $row['ads_sources'] = $sources->get($row['date'], []);
+            $row['ad_cost'] = (float) ($adsByDate[$row['date']]['ad_cost'] ?? 0);
+            $row['ad_cost_before_tax'] = (float) ($adsByDate[$row['date']]['ad_cost_before_tax'] ?? 0);
+            $row['ad_cost_vat'] = (float) ($adsByDate[$row['date']]['ad_cost_vat'] ?? 0);
+            $day = $ledger[$row['date']] ?? null;
+            if ($day !== null) {
+                $row['net_sales'] = $day['net_sales'];
+                $row['payout'] = round($day['cash_payout'] + $day['estimated_unsettled_payout'], 2);
+                $row['hpp'] = $day['cogs'];
+                $row['gross_profit'] = $day['profit_before_ads'];
+                $row['operating_profit'] = $day['profit_after_ads'];
+                $row['margin_pct'] = $day['margin_after_ads'] ?? 0;
+                $row['sales_profit_quality'] = [
+                    'missing_cogs_count' => $day['missing_cogs_count'],
+                    'estimated_cogs_count' => $day['estimated_cogs_count'],
+                    'estimated_payout_count' => $day['estimated_payout_count'],
+                    'unresolved_return_count' => $day['unresolved_return_count'],
+                    'return_cogs_pending_review' => $day['return_cogs_pending_review'],
+                    'is_estimated' => $day['is_incomplete'] || ! ($state['is_complete'] ?? false) || ($adEstimates[$row['date']] ?? false),
+                ];
+            }
             return $row;
         }, $this->mergeDaily($this->financialDaily($filters), $this->operationalDaily($filters), $ads));
+    }
+
+    /** Sales performance and its day detail share the same daily figures. */
+    public function salesDaySnapshot(array $filters): array
+    {
+        $filters = $this->normalizeFilters($filters);
+        $snapshot = $this->reportSnapshot($filters);
+        $day = collect($this->dailyWithAdsQuality($filters))->firstWhere('date', $filters['date_from']);
+        if (! $day) {
+            return $snapshot;
+        }
+
+        $netSales = (float) ($day['net_sales'] ?? 0);
+
+        return array_merge($snapshot, [
+            'order_count' => (int) ($day['orders'] ?? 0),
+            'product_qty' => (int) ($day['qty'] ?? 0),
+            'net_order_revenue' => $netSales,
+            'estimated_payout' => (float) ($day['payout'] ?? 0),
+            'sales_marketplace_fee' => ($day['marketplace_fee_orders'] ?? 0) > 0 ? (float) $day['marketplace_fees'] : null,
+            'sales_affiliate_fee' => ($day['affiliate_fee_orders'] ?? 0) > 0 ? (float) $day['affiliate_fees'] : null,
+            'hpp_total' => (float) ($day['hpp'] ?? 0),
+            'estimated_gross_profit' => (float) ($day['gross_profit'] ?? 0),
+            'estimated_net_profit' => (float) ($day['operating_profit'] ?? 0),
+            'ad_cost' => (float) ($day['ad_cost'] ?? 0),
+            'ad_cost_before_tax' => (float) ($day['ad_cost_before_tax'] ?? 0),
+            'ad_cost_vat' => (float) ($day['ad_cost_vat'] ?? 0),
+            'ads_available' => (bool) ($day['ads_available'] ?? false),
+            'ads_data_quality' => $day['ads_data_quality'] ?? $snapshot['ads_data_quality'],
+            'sales_profit_quality' => $day['sales_profit_quality'] ?? null,
+            'hpp_missing_order_count' => $day['sales_profit_quality']['missing_cogs_count'] ?? $snapshot['hpp_missing_order_count'],
+            'margin_after_ads' => $netSales > 0 ? round((float) $day['operating_profit'] / $netSales * 100, 2) : null,
+        ]);
     }
 
     /**
@@ -3742,7 +3800,7 @@ class MarketplaceAnalyticsSummaryService
      * alone cannot prove that stock was restored. Keep their original COGS until
      * a verified inventory disposition is available.
      */
-    private function profitLedger(array $filters, array $settledCash, bool $monthlyFeeEstimate = false): array
+    private function profitLedger(array $filters, array $settledCash, bool $monthlyFeeEstimate = false, bool $salesDaily = false): array
     {
         $days = [];
         $empty = static fn (): array => [
@@ -3754,9 +3812,10 @@ class MarketplaceAnalyticsSummaryService
             'ad_cost' => 0.0, 'return_cogs_pending_review' => 0.0,
             'return_order_count' => 0, 'recorded_refund' => 0.0,
             'unresolved_return_count' => 0, 'missing_cogs_count' => 0, 'missing_payout_count' => 0,
+            'estimated_cogs_count' => 0, 'estimated_payout_count' => 0,
         ];
         $rates = [];
-        foreach ($monthlyFeeEstimate ? [] : $filters['store_ids'] as $storeId) {
+        foreach ($monthlyFeeEstimate || $salesDaily ? [] : $filters['store_ids'] as $storeId) {
             $cash = count($filters['store_ids']) === 1
                 ? $settledCash
                 : $this->cashAggregate(array_merge($filters, ['store_ids' => [$storeId]]));
@@ -3785,7 +3844,7 @@ class MarketplaceAnalyticsSummaryService
             ->selectRaw('DATE(COALESCE(mo.ordered_at, mo.order_date)) AS order_day')
             ->selectRaw('CASE WHEN '.$this->returnRefundExistsSql().' THEN 1 ELSE 0 END AS has_return');
 
-        $query->chunkById(250, function ($orders) use (&$days, $empty, $rates, $monthlyFeeEstimate, &$settledFeeBasis, &$pendingSales): void {
+        $query->chunkById(250, function ($orders) use (&$days, $empty, $rates, $monthlyFeeEstimate, $salesDaily, &$settledFeeBasis, &$pendingSales): void {
             $costs = $this->profitLedgerCogs($orders);
             foreach ($orders as $order) {
                 $status = strtoupper((string) ($order->order_status ?: $order->status ?: ''));
@@ -3805,6 +3864,9 @@ class MarketplaceAnalyticsSummaryService
                 if ($costs[$order->id]['missing'] ?? true) {
                     $day['missing_cogs_count']++;
                 }
+                if ($salesDaily && ($costs[$order->id]['estimated'] ?? false)) {
+                    $day['estimated_cogs_count']++;
+                }
                 $day['cogs'] += $cost;
                 if ($isReturn) {
                     $day['return_cogs_pending_review'] += $cost;
@@ -3819,6 +3881,11 @@ class MarketplaceAnalyticsSummaryService
                     $day['recorded_refund'] += $refund;
                 }
                 $settled = $order->settlement_time !== null && $status !== 'TO_CONFIRM_RECEIVE';
+                if ($salesDaily && $settled && ! $isReturn && $sales > 0 && (float) ($order->final_income ?? 0) === 0.0) {
+                    // A zero payout on a normal positive sale does not establish
+                    // a usable settlement amount. Keep it in the estimate path.
+                    $settled = false;
+                }
                 if ($monthlyFeeEstimate && (float) ($order->final_income ?? 0) === 0.0) {
                     $settled = false;
                 }
@@ -3864,6 +3931,20 @@ class MarketplaceAnalyticsSummaryService
                     } else {
                         $day['missing_marketplace_fee_count']++;
                     }
+                } elseif ($salesDaily && $isReturn) {
+                    // An unsettled return may still contain a pre-return payout.
+                    $day['missing_payout_count']++;
+                } elseif ($salesDaily) {
+                    $day['estimated_payout_count']++;
+                    $fees = array_sum(array_map(fn (string $field): float => (float) ($order->{$field} ?? 0),
+                        array_merge(self::MARKETPLACE_FEE_FIELDS, self::AFFILIATE_FEE_FIELDS)));
+                    if ((float) ($order->estimated_escrow_amount ?? 0) > 0) {
+                        $day['estimated_unsettled_payout'] += (float) $order->estimated_escrow_amount;
+                    } elseif ($fees > 0) {
+                        $day['estimated_unsettled_payout'] += max(0, $sales - $fees);
+                    } else {
+                        $pendingSales[$date][$order->store_id] = ($pendingSales[$date][$order->store_id] ?? 0) + $sales;
+                    }
                 } elseif ($isReturn) {
                     // An unsettled final_income can be a stale pre-return amount.
                     // Do not count it as cash or as a new payout estimate.
@@ -3886,6 +3967,23 @@ class MarketplaceAnalyticsSummaryService
                 unset($day);
             }
         }, 'mo.id', 'id');
+
+        if ($salesDaily) {
+            $monthRates = [];
+            foreach ($pendingSales as $date => $stores) {
+                $month = substr($date, 0, 7);
+                if (! isset($monthRates[$month])) {
+                    $start = Carbon::parse($month.'-01');
+                    $monthRates[$month] = $this->salesMonthlyPayoutRates(array_merge($filters, [
+                        'date_from' => $start->toDateString(), 'date_to' => $start->copy()->endOfMonth()->toDateString(),
+                    ]));
+                }
+                foreach ($stores as $storeId => $sales) {
+                    $rate = $monthRates[$month][$storeId] ?? self::ESTIMATED_MARKETPLACE_FEE_RATE;
+                    $days[$date]['estimated_unsettled_payout'] += $sales * (1 - $rate);
+                }
+            }
+        }
 
         if ($monthlyFeeEstimate) {
             $totalSales = array_sum(array_column($settledFeeBasis, 'sales'));
@@ -3921,6 +4019,27 @@ class MarketplaceAnalyticsSummaryService
         unset($day);
 
         return ['total' => $this->finishProfitLedger($total), 'days' => $days];
+    }
+
+    /** Use only positive, settled payouts as the monthly estimate basis per store. */
+    private function salesMonthlyPayoutRates(array $filters): array
+    {
+        $rows = $this->cashBase($filters)->where('ms.final_income', '>', 0)->select([
+            'mo.id', 'mo.store_id', 'mo.total_amount', 'mo.total_paid_customer', 'mo.subtotal_items',
+            'mo.raw_json as order_raw_json', 'ms.raw_json as settlement_raw_json',
+            'ms.buyer_payment_amount', 'ms.seller_voucher', 'ms.final_income',
+        ])->lazyById(250, 'mo.id', 'id');
+        $basis = [];
+        foreach ($rows as $row) {
+            $sales = $this->cashOrderGrossSales($row);
+            if ($sales <= 0) {
+                continue;
+            }
+            $basis[$row->store_id]['sales'] = ($basis[$row->store_id]['sales'] ?? 0) + $sales;
+            $basis[$row->store_id]['payout'] = ($basis[$row->store_id]['payout'] ?? 0) + (float) $row->final_income;
+        }
+
+        return array_map(fn (array $amounts): float => max(0, min(1, 1 - $amounts['payout'] / $amounts['sales'])), $basis);
     }
 
     /** Batch cost snapshots for order details using the same basis as the profit ledger. */
@@ -3995,7 +4114,11 @@ class MarketplaceAnalyticsSummaryService
                     $sum += $unit * max(1, (int) ($item['model_quantity_purchased'] ?? $item['quantity_purchased'] ?? $item['active_qty'] ?? 1));
                 }
             }
-            $result[$order->id] = ['amount' => round($sum, 2), 'missing' => ! $known || $missing];
+            $result[$order->id] = [
+                'amount' => round($sum, 2),
+                'missing' => ! $known || $missing,
+                'estimated' => ! $items->has($order->id) && $known,
+            ];
         }
         return $result;
     }
@@ -4010,7 +4133,9 @@ class MarketplaceAnalyticsSummaryService
         $ledger['settled_operating_profit'] = round($ledger['cash_payout'] - $ledger['cogs_settled'] - $ledger['ad_cost'], 2);
         $ledger['margin_before_ads'] = $ledger['net_sales'] > 0 ? round($ledger['profit_before_ads'] / $ledger['net_sales'] * 100, 2) : null;
         $ledger['margin_after_ads'] = $ledger['net_sales'] > 0 ? round($ledger['profit_after_ads'] / $ledger['net_sales'] * 100, 2) : null;
-        $ledger['is_incomplete'] = $ledger['missing_cogs_count'] > 0 || $ledger['missing_payout_count'] > 0 || $ledger['unresolved_return_count'] > 0 || $ledger['return_cogs_pending_review'] > 0;
+        $ledger['is_incomplete'] = $ledger['missing_cogs_count'] > 0 || $ledger['missing_payout_count'] > 0
+            || $ledger['unresolved_return_count'] > 0 || $ledger['return_cogs_pending_review'] > 0
+            || $ledger['estimated_cogs_count'] > 0 || $ledger['estimated_payout_count'] > 0;
         return $ledger;
     }
 

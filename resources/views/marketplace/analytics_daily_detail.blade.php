@@ -82,6 +82,7 @@
     $snapshot = $data['snapshot'];
     $orders = $data['orders'];
     $adsComplete = (bool) ($snapshot['ads_data_quality']['is_complete'] ?? false);
+    $profitQuality = $snapshot['sales_profit_quality'] ?? [];
     $money = fn ($value) => $value === null ? '—' : 'Rp '.number_format((float) $value, 0, ',', '.');
     $percent = fn ($value) => $value === null ? '—' : number_format((float) $value, 1, ',', '.').'%';
     $baseQuery = array_filter([
@@ -101,7 +102,7 @@
         ['Order & terjual', number_format((int) ($snapshot['order_count'] ?? 0), 0, ',', '.').' order', number_format((int) ($snapshot['product_qty'] ?? 0), 0, ',', '.').' unit', 'an-sales-kpi--primary', 'bi-bag-check', null],
         ['Net sales', $money($snapshot['net_order_revenue'] ?? null), 'Penjualan neto', '', 'bi-graph-up-arrow', null],
         ['Estimasi gross profit', $money($snapshot['estimated_gross_profit'] ?? null), 'Sebelum iklan', 'an-sales-kpi--success', 'bi-bar-chart', $grossMargin],
-        ['Biaya iklan', $money($snapshot['ad_cost'] ?? null), $adsComplete ? 'Termasuk PPN jika tersedia' : 'Sinkronisasi belum lengkap', '', 'bi-megaphone', null],
+        ['Biaya iklan', ($snapshot['ads_available'] ?? $adsComplete) ? $money($snapshot['ad_cost'] ?? null) : 'Belum tersedia', $adsComplete ? 'Termasuk PPN jika tersedia' : 'Sinkronisasi belum lengkap', '', 'bi-megaphone', null],
         ['Estimasi net profit', $money($snapshot['estimated_net_profit'] ?? null), $adsComplete ? 'Setelah iklan' : 'Iklan belum lengkap', 'an-sales-kpi--success daily-kpi-net', 'bi-bar-chart-line', $adsComplete && $salesBase > 0 ? ($snapshot['margin_after_ads'] ?? null) : null],
     ];
 @endphp
@@ -155,12 +156,15 @@
             <span class="daily-detail-muted" data-filter-loading hidden role="status">Memuat…</span>
         </form>
     </section>
-    @if (($snapshot['hpp_missing_order_count'] ?? 0) > 0 || !$adsComplete)
+    @if (($profitQuality['is_estimated'] ?? false) || ($snapshot['hpp_missing_order_count'] ?? 0) > 0 || !$adsComplete)
         <div class="daily-detail-card daily-detail-muted" role="status">
             <strong>Data estimasi</strong> ·
             @if (($snapshot['hpp_missing_order_count'] ?? 0) > 0)
                 {{ number_format($snapshot['hpp_missing_order_count'], 0, ',', '.') }} order memiliki HPP belum lengkap.
             @endif
+            @if (($profitQuality['estimated_cogs_count'] ?? 0) > 0) HPP sebagian order memakai biaya master saat ini. @endif
+            @if (($profitQuality['estimated_payout_count'] ?? 0) > 0) Payout sebagian order belum cair dan masih diestimasi. @endif
+            @if (($profitQuality['unresolved_return_count'] ?? 0) > 0 || ($profitQuality['return_cogs_pending_review'] ?? 0) > 0) HPP atau payout retur perlu ditinjau. @endif
             @if (!$adsComplete) Data iklan belum lengkap. @endif
         </div>
     @endif
@@ -184,7 +188,7 @@
     <section class="daily-detail-card">
         <h2>Rincian biaya &amp; payout</h2>
         <div class="daily-detail-costs">
-            @foreach (['Fee marketplace (estimasi)' => 'marketplace_fee_estimate', 'Fee afiliasi tercatat' => 'cash_affiliate_fees', 'Estimasi payout' => 'estimated_payout', 'COGS / HPP' => 'hpp_total'] as $label => $key)
+            @foreach (['Fee marketplace tercatat' => 'sales_marketplace_fee', 'Fee afiliasi tercatat' => 'sales_affiliate_fee', 'Estimasi payout' => 'estimated_payout', 'COGS / HPP' => 'hpp_total'] as $label => $key)
                 <div><span>{{ $label }} @if ($key === 'hpp_total' && ($snapshot['hpp_missing_order_count'] ?? 0) > 0)<small>· belum lengkap</small>@endif</span><strong>{{ $money($snapshot[$key] ?? null) }}</strong></div>
             @endforeach
         </div>

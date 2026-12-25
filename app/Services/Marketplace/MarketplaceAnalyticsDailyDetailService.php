@@ -13,7 +13,7 @@ final class MarketplaceAnalyticsDailyDetailService
 
     public function day(array $filters, int $page): array
     {
-        $snapshot = $this->analytics->reportSnapshot($filters);
+        $snapshot = $this->analytics->salesDaySnapshot($filters);
         $orders = $this->analytics->cashOrders($filters, $page, 25, 'all');
         $ids = collect($orders['data'])->pluck('order_id')->all();
         $items = DB::table('marketplace_order_items as oi')

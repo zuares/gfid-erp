@@ -110,6 +110,77 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         $this->assertEquals(68900, $day['operating_profit']);
     }
 
+    public function test_sales_day_detail_matches_sales_rows_for_pending_payout_and_ads(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'DAY-MATCH', 'name' => 'Day Match', 'status' => 'active', 'is_active' => true]);
+        $order = $this->order($store, 'SHIPPED', 100000);
+        $order->update(['net_payout_estimated' => 95000]);
+        DB::table('marketplace_order_income_estimates')->insert([
+            'store_id' => $store->id, 'marketplace_order_id' => $order->id,
+            'channel_order_id' => $order->channel_order_id, 'estimated_escrow_amount' => 90000,
+            'synced_at' => '2026-09-17 12:00:00',
+        ]);
+        MarketplaceOrderItem::create([
+            'marketplace_order_id' => $order->id, 'order_id' => $order->id,
+            'item_name' => 'Produk', 'qty' => 1, 'hpp_snapshot' => 40000, 'data_status' => 'valid',
+        ]);
+        DB::table('marketplace_ads_dailies')->insert(['store_id' => $store->id, 'date' => '2026-09-17', 'spend' => 10000]);
+        $service = app(MarketplaceAnalyticsSummaryService::class);
+        $filters = ['store_id' => $store->id, 'date_from' => '2026-09-17', 'date_to' => '2026-09-17'];
+        $row = $service->summary(array_merge($filters, ['date_from' => '2026-09-01']))['daily'][0];
+        $detail = $service->salesDaySnapshot($filters);
+
+        $this->assertEquals(11100, $row['ad_cost']);
+        $this->assertEquals(50000, $row['gross_profit']);
+        $this->assertEquals(38900, $row['operating_profit']);
+        $this->assertEquals($row['ad_cost'], $detail['ad_cost']);
+        $this->assertEquals($row['gross_profit'], $detail['estimated_gross_profit']);
+        $this->assertEquals($row['operating_profit'], $detail['estimated_net_profit']);
+    }
+
+    public function test_sales_uses_same_month_settlement_rate_and_only_valid_costs(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'MONTH-RATE', 'name' => 'Month Rate', 'status' => 'active', 'is_active' => true]);
+        $pending = $this->order($store, 'SHIPPED', 100000);
+        DB::table('marketplace_order_income_estimates')->insert([
+            'store_id' => $store->id, 'marketplace_order_id' => $pending->id,
+            'channel_order_id' => $pending->channel_order_id, 'estimated_escrow_amount' => 0,
+            'synced_at' => '2026-09-17 12:00:00',
+        ]);
+        MarketplaceOrderSettlement::create([
+            'store_id' => $store->id, 'order_id' => $pending->id,
+            'channel_order_id' => $pending->channel_order_id, 'final_income' => 0,
+            'settlement_time' => '2026-09-17 12:00:00',
+        ]);
+        foreach ([[40000, 'valid'], [99999, 'invalid']] as [$cost, $status]) {
+            MarketplaceOrderItem::create([
+                'marketplace_order_id' => $pending->id, 'order_id' => $pending->id,
+                'item_name' => 'Produk', 'qty' => 1, 'hpp_snapshot' => $cost, 'data_status' => $status,
+            ]);
+        }
+        $settled = $this->order($store, 'COMPLETED', 100000);
+        $settled->update(['ordered_at' => '2026-09-18 10:00:00', 'order_date' => '2026-09-18']);
+        MarketplaceOrderSettlement::create([
+            'store_id' => $store->id, 'order_id' => $settled->id,
+            'channel_order_id' => $settled->channel_order_id, 'buyer_payment_amount' => 100000,
+            'final_income' => 80000, 'settlement_time' => '2026-09-19 10:00:00',
+        ]);
+        DB::table('marketplace_ads_dailies')->insert(['store_id' => $store->id, 'date' => '2026-09-17', 'spend' => 10000]);
+        $service = app(MarketplaceAnalyticsSummaryService::class);
+        $filters = ['store_id' => $store->id, 'date_from' => '2026-09-17', 'date_to' => '2026-09-17'];
+        $day = collect($service->summary(array_merge($filters, ['date_from' => '2026-09-01', 'date_to' => '2026-09-30']))['daily'])->firstWhere('date', '2026-09-17');
+        $detail = $service->salesDaySnapshot($filters);
+        $this->assertEquals(80000, $day['payout']);
+        $this->assertEquals(40000, $day['hpp']);
+        $this->assertEquals(40000, $day['gross_profit']);
+        $this->assertEquals(28900, $day['operating_profit']);
+        $this->assertEquals(1, $day['sales_profit_quality']['missing_cogs_count']);
+        $this->assertTrue($day['sales_profit_quality']['is_estimated']);
+        $this->assertEquals($day['operating_profit'], $detail['estimated_net_profit']);
+    }
+
     public function test_unpaid_and_pending_invoice_orders_are_excluded_from_omzet_for_any_period(): void
     {
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
