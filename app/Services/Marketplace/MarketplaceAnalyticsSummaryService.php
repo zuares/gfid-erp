@@ -1506,21 +1506,91 @@ class MarketplaceAnalyticsSummaryService
         return "ms.settlement_time IS NOT NULL AND UPPER(COALESCE(NULLIF(mo.order_status, ''), mo.status, '')) <> 'TO_CONFIRM_RECEIVE'";
     }
 
-    private function missingHppOrderCount(array $filters): int
+    private function missingHppItemSql(): string
+    {
+        return "oi.qty > 0 AND (COALESCE(oi.data_status, '') <> 'valid' OR (".$this->itemHppExpression().') <= 0)';
+    }
+
+    private function missingHppOrders(array $filters)
     {
         return $this->applyDateAndStoreFilters(DB::table('marketplace_orders as mo'), $filters, 'mo')
             ->whereRaw($this->isRevenueStatus())
             ->where(function ($query): void {
                 $query->whereNotExists(function ($items): void {
                     $items->selectRaw('1')->from('marketplace_order_items as oi')
-                        ->whereColumn('oi.marketplace_order_id', 'mo.id');
+                        ->where(function ($key): void {
+                            $key->whereColumn('oi.marketplace_order_id', 'mo.id')
+                                ->orWhere(function ($legacy): void {
+                                    $legacy->whereNull('oi.marketplace_order_id')->whereColumn('oi.order_id', 'mo.id');
+                                });
+                        });
                 })->orWhereExists(function ($items): void {
                     $items->selectRaw('1')->from('marketplace_order_items as oi')
-                        ->whereColumn('oi.marketplace_order_id', 'mo.id')
-                        ->where('oi.qty', '>', 0)
-                        ->whereRaw("(COALESCE(oi.data_status, '') <> 'valid' OR (".$this->itemHppExpression().') <= 0)');
+                        ->where(function ($key): void {
+                            $key->whereColumn('oi.marketplace_order_id', 'mo.id')
+                                ->orWhere(function ($legacy): void {
+                                    $legacy->whereNull('oi.marketplace_order_id')->whereColumn('oi.order_id', 'mo.id');
+                                });
+                        })->whereRaw($this->missingHppItemSql());
                 });
-            })->count();
+            });
+    }
+
+    private function missingHppOrderCount(array $filters): int
+    {
+        return $this->missingHppOrders($filters)->count();
+    }
+
+    /** Paginate affected orders before loading their missing item lines. */
+    public function hppAudit(array $filters, int $page = 1): array
+    {
+        $filters = $this->normalizeFilters($filters);
+        $orders = $this->missingHppOrders($filters)
+            ->leftJoin('stores as s', 's.id', '=', 'mo.store_id')
+            ->select('mo.id', 'mo.store_id', 'mo.channel_order_id', 'mo.external_order_id', 's.name as store_name')
+            ->selectRaw('COALESCE(mo.ordered_at, mo.order_date) AS ordered_at')
+            ->orderByDesc('ordered_at')->orderByDesc('mo.id')
+            ->paginate(25, ['*'], 'page', $page);
+
+        $items = DB::table('marketplace_order_items as oi')
+            ->whereIn(DB::raw('COALESCE(oi.marketplace_order_id, oi.order_id)'), $orders->pluck('id')->all())
+            ->whereRaw($this->missingHppItemSql())
+            ->selectRaw('COALESCE(oi.marketplace_order_id, oi.order_id) AS order_key')
+            ->addSelect('oi.id', 'oi.item_name', 'oi.item_name_snapshot', 'oi.marketplace_sku',
+                'oi.model_sku', 'oi.item_sku', 'oi.external_sku', 'oi.item_code_snapshot',
+                'oi.qty', 'oi.hpp_snapshot', 'oi.hpp_total_snapshot', 'oi.data_status', 'oi.issue_reason', 'oi.internal_item_id', 'oi.item_id')
+            ->orderBy('oi.id')->get()->groupBy('order_key');
+
+        $eligibleOrders = $this->applyDateAndStoreFilters(DB::table('marketplace_orders as mo'), $filters, 'mo')
+            ->whereRaw($this->isRevenueStatus())->count();
+
+        return [
+            'data' => $orders->getCollection()->map(function ($order) use ($items): array {
+                return [
+                    'id' => $order->id,
+                    'order_number' => $order->channel_order_id ?: $order->external_order_id,
+                    'store_id' => $order->store_id,
+                    'store_name' => $order->store_name,
+                    'ordered_at' => $order->ordered_at,
+                    'items' => $items->get($order->id, collect())->map(fn ($item) => [
+                        'id' => $item->id,
+                        'sku' => $item->marketplace_sku ?: $item->model_sku ?: $item->item_sku ?: $item->external_sku ?: $item->item_code_snapshot,
+                        'name' => $item->item_name ?: $item->item_name_snapshot,
+                        'qty' => (int) $item->qty,
+                        'hpp' => (float) $item->hpp_total_snapshot > 0 && (int) $item->qty > 0
+                            ? round((float) $item->hpp_total_snapshot / (int) $item->qty, 4) : (float) $item->hpp_snapshot,
+                        'master_item_id' => $item->internal_item_id ?: $item->item_id,
+                        'issue_reason' => $item->issue_reason,
+                        'data_status' => $item->data_status,
+                    ])->values()->all(),
+                ];
+            })->values()->all(),
+            'current_page' => $orders->currentPage(),
+            'last_page' => $orders->lastPage(),
+            'total' => $orders->total(),
+            'eligible_orders' => $eligibleOrders,
+            'coverage_pct' => $eligibleOrders > 0 ? round(($eligibleOrders - $orders->total()) / $eligibleOrders * 100, 1) : null,
+        ];
     }
 
     private function rawOrderHppAggregate(array $filters): array

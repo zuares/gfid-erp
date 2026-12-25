@@ -490,6 +490,9 @@
 
     // ── Urlparams pre-fill ────────────────────────────────────────────────
     const urlParams = new URLSearchParams(location.search);
+    for (const [param, id] of [['q', 'fSearch'], ['date_from', 'fDateFrom'], ['date_to', 'fDateTo']]) {
+        if (urlParams.has(param)) document.getElementById(id).value = urlParams.get(param);
+    }
     if (urlParams.get('store_id')) {
         document.addEventListener('DOMContentLoaded', () => {
             const sel = document.getElementById('fStore');

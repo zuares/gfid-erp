@@ -8,6 +8,10 @@
         <div class="an-sales-period"><i class="bi bi-calendar3" aria-hidden="true"></i><span id="anSalesPeriod">Periode aktif</span></div>
     </div>
 
+    <div class="an-hpp-audit-banner" id="anHppAuditBanner" hidden>
+        <div><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> <strong>HPP belum lengkap</strong> <span id="anHppAuditCount"></span></div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="anHppAuditOpen">Lihat rincian HPP <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+    </div>
     <div class="an-sales-kpi-grid" role="region" aria-label="KPI penjualan" tabindex="0">
         <article class="an-sales-kpi an-sales-kpi--primary">
             <div class="an-sales-kpi-top"><span class="an-sales-kpi-label">Order &amp; terjual</span><span class="an-sales-kpi-icon"><i class="bi bi-bag-check" aria-hidden="true"></i></span></div>
@@ -89,3 +93,27 @@
         <div class="an-sales-table-note" id="anSalesDailyNote"></div>
     </section>
 </section>
+
+<dialog id="anHppAuditDialog" class="an-hpp-audit-dialog" aria-labelledby="anHppAuditTitle">
+    <div class="an-hpp-audit-head">
+        <div>
+            <h2 id="anHppAuditTitle">Audit HPP belum lengkap</h2>
+            <p id="anHppAuditScope">Rincian mengikuti filter penjualan aktif.</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="anHppAuditClose" aria-label="Tutup audit HPP"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+    </div>
+    <div class="an-hpp-audit-body">
+        <p class="an-hpp-audit-help" id="anHppAuditHelp">Periksa SKU dan HPP pada item yang terdampak. Profit masih berupa estimasi selama HPP belum lengkap.</p>
+        <div class="an-table-wrap">
+            <table class="an-table an-hpp-audit-table">
+                <thead><tr><th>Order / tanggal</th><th>Toko</th><th>Produk / SKU</th><th>Qty</th><th>HPP / unit</th><th>Masalah</th><th>Tindakan</th></tr></thead>
+                <tbody id="anHppAuditBody"></tbody>
+            </table>
+        </div>
+    </div>
+    <div class="an-hpp-audit-footer">
+        <span id="anHppAuditPage" aria-live="polite"></span>
+        <div><button type="button" class="btn btn-sm btn-outline-secondary" id="anHppAuditPrev">Sebelumnya</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="anHppAuditNext">Berikutnya</button></div>
+    </div>
+</dialog>

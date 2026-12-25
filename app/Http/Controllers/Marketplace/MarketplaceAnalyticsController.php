@@ -7,6 +7,7 @@ use App\Models\Store;
 use App\Services\Marketplace\MarketplaceAnalyticsCashService;
 use App\Services\Marketplace\MarketplaceAnnualReportService;
 use App\Services\Marketplace\MarketplaceAnalyticsOverviewService;
+use App\Services\Marketplace\MarketplaceAnalyticsSummaryService;
 use App\Services\Marketplace\MarketplaceAnalyticsProductService;
 use App\Services\Marketplace\MarketplaceAnalyticsReturnService;
 use App\Services\Marketplace\MarketplaceRevenueCasesService;
@@ -222,6 +223,19 @@ class MarketplaceAnalyticsController extends Controller
         ]);
 
         return $this->json($payload);
+    }
+
+    public function hppAudit(Request $request, MarketplaceAnalyticsSummaryService $analytics): JsonResponse
+    {
+        $filters = $this->validateAnalyticsScope($request->validate([
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'platform' => ['nullable', 'in:shopee,tiktok'],
+            'date_from' => ['required', 'date'],
+            'date_to' => ['required', 'date', 'after_or_equal:date_from'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]));
+
+        return $this->json($analytics->hppAudit($filters, (int) ($filters['page'] ?? 1)));
     }
 
     public function products(Request $request, MarketplaceAnalyticsProductService $products): JsonResponse

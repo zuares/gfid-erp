@@ -1035,6 +1035,21 @@
     .an-sales-section-title { font-size: .92rem; }
     .an-sales-period { display: inline-flex; align-items: center; gap: .35rem; color: var(--dsh-muted, #6b7280); font-size: .65rem; font-weight: 750; white-space: nowrap; }
     .an-sales-period i { color: var(--accent, #2563eb); }
+    .an-hpp-audit-banner:not([hidden]) { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding: .55rem .75rem; border: 1px solid color-mix(in srgb, var(--gf-color-warning, #b7791f) 35%, var(--gf-color-line, #e4e7ec)); border-radius: 10px; background: color-mix(in srgb, var(--gf-color-warning, #b7791f) 7%, var(--gf-color-surface, #fff)); font-size: .78rem; }
+    .an-hpp-audit-banner i { color: var(--gf-color-warning, #946200); }
+    .an-hpp-audit-dialog { width: min(960px, calc(100% - 2rem)); max-height: min(85vh, 760px); padding: 0; border: 1px solid var(--gf-color-line, #e4e7ec); border-radius: 16px; color: var(--gf-color-content, #101828); background: var(--gf-color-surface, #fff); box-shadow: 0 20px 50px rgba(16,24,40,.2); }
+    .an-hpp-audit-dialog[open] { display: flex; flex-direction: column; }
+    .an-hpp-audit-dialog::backdrop { background: rgba(16,24,40,.45); }
+    .an-hpp-audit-head, .an-hpp-audit-footer { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .9rem 1rem; }
+    .an-hpp-audit-head { border-bottom: 1px solid var(--gf-color-line, #e4e7ec); }
+    .an-hpp-audit-head h2 { margin: 0; font-size: 1.1rem; font-weight: 800; }
+    .an-hpp-audit-head p, .an-hpp-audit-help, .an-hpp-audit-footer { margin: .2rem 0 0; color: var(--gf-color-muted, #667085); font-size: .75rem; }
+    .an-hpp-audit-body { overflow: auto; padding: .8rem 1rem; }
+    .an-hpp-audit-help { margin: 0 0 .75rem; }
+    .an-hpp-audit-table { width: 100%; }
+    .an-hpp-audit-table td { vertical-align: top; }
+    .an-hpp-audit-table small { display: block; color: var(--gf-color-muted, #667085); }
+    .an-hpp-audit-footer { border-top: 1px solid var(--gf-color-line, #e4e7ec); flex-wrap: wrap; }
     .an-sales-kpi-grid {
         display: grid;
         grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -2296,8 +2311,77 @@
             `<div class="an-sales-trend-insight ${negativeDays ? 'an-sales-trend-insight--alert' : ''}"><div class="an-sales-trend-insight-label">${negativeDays ? 'Perlu perhatian' : 'Profitabilitas'}</div><div class="an-sales-trend-insight-value">${negativeDays ? `${negativeDays} hari profit negatif` : 'Tidak ada hari negatif'}</div><div class="an-sales-trend-insight-meta"><span>Hari terendah</span><strong>${low ? money(low.sales) : '—'}</strong></div></div>`,
         ].join('');
     };
+    let hppAuditRequest = null;
+    let hppAuditPage = 1;
+    let hppAuditLastPage = 1;
+    const hppAuditDialog = $('anHppAuditDialog');
+    const issueCenterUrl = @json(route('marketplace.issues'));
+    const masterItemsUrl = @json(route('master.items.index'));
+    const masterItemEditUrl = @json(route('master.items.edit', ['item' => '__ITEM__']));
+    const loadHppAudit = async (page = 1) => {
+        hppAuditRequest?.abort();
+        const controller = new AbortController();
+        hppAuditRequest = controller;
+        const body = $('anHppAuditBody');
+        body.innerHTML = '<tr><td colspan="7">Memuat rincian HPP…</td></tr>';
+        $('anHppAuditPrev').disabled = true;
+        $('anHppAuditNext').disabled = true;
+        const params = new URLSearchParams({date_from: from(), date_to: to(), page: String(page)});
+        if (selectedPlatform()) params.set('platform', selectedPlatform());
+        if (selectedStore()) params.set('store_id', selectedStore());
+        try {
+            const result = await api('/api/marketplace/analytics-hpp-audit?' + params, {cache: 'no-store', signal: controller.signal});
+            if (controller.signal.aborted) return;
+            hppAuditPage = result.current_page;
+            hppAuditLastPage = result.last_page;
+            $('anHppAuditPage').textContent = `Halaman ${hppAuditPage} dari ${hppAuditLastPage} · ${Number(result.total).toLocaleString('id-ID')} order`;
+            const coverage = result.coverage_pct == null ? '—' : Number(result.coverage_pct).toLocaleString('id-ID', {maximumFractionDigits: 1}) + '%';
+            $('anHppAuditHelp').textContent = `Kelengkapan HPP per order: ${coverage} · ${Number(result.total).toLocaleString('id-ID')} dari ${Number(result.eligible_orders).toLocaleString('id-ID')} order perlu diperiksa. Profit masih berupa estimasi.`;
+            const reasons = {missing_hpp: 'HPP belum diisi', mapping_not_found: 'Mapping belum ditemukan', marketplace_sku_empty: 'SKU belum diisi'};
+            body.innerHTML = (result.data || []).flatMap(order => {
+                const items = order.items.length ? order.items : [null];
+                const link = new URL(issueCenterUrl, location.origin);
+                link.search = new URLSearchParams({q: order.order_number || '', store_id: order.store_id, date_from: from(), date_to: to()});
+                return items.map(item => {
+                    const master = new URL(item?.master_item_id
+                        ? masterItemEditUrl.replace('__ITEM__', String(Number(item.master_item_id)))
+                        : masterItemsUrl, location.origin);
+                    if (!item?.master_item_id && item?.sku) master.searchParams.set('q', item.sku);
+                    return `<tr>
+                    <td>${esc(order.order_number || '—')}<small>${esc(String(order.ordered_at || '').slice(0, 10))}</small></td>
+                    <td>${esc(order.store_name || '—')}</td>
+                    <td>${esc(item?.name || '—')}<small>${esc(item?.sku || 'SKU belum tersedia')}</small></td>
+                    <td>${item ? Number(item.qty).toLocaleString('id-ID') : '—'}</td>
+                    <td>${item?.hpp > 0 ? money(item.hpp) : '—'}</td>
+                    <td>${esc(item ? (reasons[item.issue_reason] || (item.hpp > 0 ? 'Status item belum valid' : 'HPP belum diisi')) : 'Item order belum tersinkron')}</td>
+                    <td><a href="${esc(link.toString())}" target="_blank" rel="noopener">Issue Center <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
+                    ${(item?.master_item_id || item?.sku) ? `<small><a href="${esc(master.toString())}" target="_blank" rel="noopener">Master produk <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a></small>` : ''}</td>
+                </tr>`;
+                });
+            }).join('') || '<tr><td colspan="7">Tidak ada HPP yang perlu diperiksa pada filter ini.</td></tr>';
+            $('anHppAuditPrev').disabled = hppAuditPage <= 1;
+            $('anHppAuditNext').disabled = hppAuditPage >= hppAuditLastPage;
+        } catch (error) {
+            if (controller.signal.aborted) return;
+            body.innerHTML = '<tr><td colspan="7">Rincian gagal dimuat. Tutup lalu buka kembali untuk mencoba lagi.</td></tr>';
+            $('anHppAuditPage').textContent = 'Gagal memuat';
+        }
+    };
+    $('anHppAuditOpen')?.addEventListener('click', () => {
+        $('anHppAuditScope').textContent = `Periode ${from()} — ${to()} · ${$('anStore')?.selectedOptions?.[0]?.textContent || 'Toko aktif'}`;
+        hppAuditDialog.showModal();
+        loadHppAudit(1);
+    });
+    $('anHppAuditClose')?.addEventListener('click', () => hppAuditDialog.close());
+    hppAuditDialog?.addEventListener('close', () => hppAuditRequest?.abort());
+    $('anHppAuditPrev')?.addEventListener('click', () => loadHppAudit(hppAuditPage - 1));
+    $('anHppAuditNext')?.addEventListener('click', () => loadHppAudit(hppAuditPage + 1));
+
     function renderSalesPane() {
         const current = salesSnapshot(summary?.current);
+        const missingHpp = n(summary?.current?.hpp_missing_order_count);
+        $('anHppAuditBanner').hidden = missingHpp <= 0;
+        $('anHppAuditCount').textContent = `· ${missingHpp.toLocaleString('id-ID')} order terdampak`;
         const previous = salesSnapshot(summary?.previous);
         const currentRows = (summary?.daily || []).map(salesDailyRow).sort((a, b) => a.date.localeCompare(b.date));
         const previousRows = (summary?.previous_daily || []).map(salesDailyRow).sort((a, b) => a.date.localeCompare(b.date));

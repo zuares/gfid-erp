@@ -19,6 +19,41 @@ class MarketplaceAnalyticsEndpointTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_hpp_audit_lists_partial_missing_items_and_scopes_orders(): void
+    {
+        $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'HPP-AUDIT']);
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'HPP-A', 'name' => 'A', 'status' => 'active', 'is_active' => true]);
+        $other = Store::create(['channel_id' => $channel->id, 'code' => 'HPP-B', 'name' => 'B', 'status' => 'active', 'is_active' => true]);
+        $makeOrder = fn ($shop, $number, $status = 'COMPLETED') => MarketplaceOrder::create([
+            'store_id' => $shop->id, 'channel_order_id' => $number, 'external_order_id' => $number,
+            'order_status' => $status, 'status' => strtolower($status), 'total_amount' => 100000,
+            'subtotal_items' => 100000, 'ordered_at' => '2026-09-17 10:00:00',
+            'order_date' => '2026-09-17', 'raw_json' => [],
+        ]);
+        $order = $makeOrder($store, 'PARTIAL');
+        foreach ([['GOOD', 40000, 'valid'], ['BAD', 0, 'incomplete']] as [$sku, $hpp, $status]) {
+            MarketplaceOrderItem::create([
+                'marketplace_order_id' => $order->id, 'order_id' => $order->id, 'item_name' => $sku,
+                'model_sku' => $sku, 'qty' => 2, 'hpp_snapshot' => $hpp, 'data_status' => $status,
+            ]);
+        }
+        $makeOrder($store, 'NO-ITEMS', 'SHIPPED');
+        $makeOrder($store, 'CANCELLED', 'CANCELLED');
+        $makeOrder($other, 'OTHER');
+        $response = $this->actingAs($user)->getJson('/api/marketplace/analytics-hpp-audit?'.http_build_query([
+            'store_id' => $store->id, 'platform' => 'shopee', 'date_from' => '2026-09-17', 'date_to' => '2026-09-17',
+        ]));
+        $response->assertOk()->assertJsonPath('total', 2)->assertJsonPath('eligible_orders', 2)->assertJsonPath('coverage_pct', 0);
+        $partial = collect($response->json('data'))->firstWhere('order_number', 'PARTIAL');
+        $this->assertCount(1, $partial['items']);
+        $this->assertSame('BAD', $partial['items'][0]['sku']);
+        $this->assertSame(2, $partial['items'][0]['qty']);
+        $this->assertSame([], collect($response->json('data'))->firstWhere('order_number', 'NO-ITEMS')['items']);
+        $this->actingAs($user)->getJson('/api/marketplace/analytics-hpp-audit?date_from=2026-09-18&date_to=2026-09-17')
+            ->assertUnprocessable();
+    }
+
     public function test_analytics_page_and_kpi_endpoint_are_available_from_the_split_controller(): void
     {
         $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'ANALYTICS-ENDPOINT']);
