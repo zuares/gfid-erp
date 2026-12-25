@@ -20,6 +20,7 @@ use App\Models\SkuMapping;
 use App\Models\Store;
 use App\Models\Warehouse;
 use App\Services\Marketplace\MarketplaceApiGateway;
+use App\Services\Marketplace\MarketplaceIncomeAdSpendService;
 use App\Services\Marketplace\Ads\ItemHppResolver;
 use App\Services\Channels\ChannelManager;
 use App\Support\GmvMaxAnalytics;
@@ -437,6 +438,7 @@ class MarketplaceFinanceController extends Controller
                 'top_profit_list' => $topProfitList,
                 'top_qty_list' => $topQtyList,
                 'top_margin_list' => $topMarginList,
+                ...app(MarketplaceIncomeAdSpendService::class)->summary($request),
             ],
         ]);
     }

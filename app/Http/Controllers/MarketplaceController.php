@@ -22,6 +22,7 @@ use App\Models\Store;
 use App\Models\Warehouse;
 use App\Services\Marketplace\Ads\ItemHppResolver;
 use App\Services\Marketplace\MarketplaceApiGateway;
+use App\Services\Marketplace\MarketplaceIncomeAdSpendService;
 use App\Services\MarketplaceIssueService;
 use App\Services\MarketplaceSyncService;
 use App\Services\OrderFulfillmentService;
@@ -4340,6 +4341,7 @@ class MarketplaceController extends Controller
                 'estimate_shopee_count' => $estimatedShopeeCount,
                 'estimate_manual_count' => $estimatedManualCount,
                 'estimate_last_synced_at' => $estimateLastSyncedAt?->toISOString(),
+                ...app(MarketplaceIncomeAdSpendService::class)->summary($request),
             ];
         } else {
             $meta = null; // Frontend can preserve previous KPI state on page change
