@@ -16,7 +16,8 @@ class AdsSyncHealthCommand extends Command
     protected $signature = 'marketplace:ads-sync-health
         {--days=3 : Jumlah hari termasuk hari ini, maksimal 7}
         {--store= : Batasi satu toko}
-        {--repair : Antrekan sinkronisasi untuk tanggal yang perlu diperbaiki}';
+        {--repair : Antrekan sinkronisasi untuk tanggal yang perlu diperbaiki}
+        {--refresh-daily : Segarkan total harian Shopee hari ini dan kemarin setiap jam}';
 
     protected $description = 'Periksa cakupan sinkronisasi iklan Shopee dan TikTok per toko dan tanggal.';
 
@@ -62,6 +63,14 @@ class AdsSyncHealthCommand extends Command
                         if ($day['retryable']) {
                             $retryDates[] = $date;
                         }
+                    } elseif ($this->option('refresh-daily')
+                        && $source === MarketplaceAdsSyncHealthService::SHOPEE_DAILY
+                        && $date >= now()->subDay()->toDateString()
+                        && $day['last_attempt_at'] !== null
+                        && Carbon::parse($day['last_attempt_at'])->lte(now()->subHour())) {
+                        // Refresh only the shop total. Campaigns and balances
+                        // remain on the regular daily sync schedule.
+                        $retryDates[] = $date;
                     }
                 }
 

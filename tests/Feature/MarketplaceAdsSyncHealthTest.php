@@ -91,6 +91,29 @@ class MarketplaceAdsSyncHealthTest extends TestCase
         $this->assertSame(0, DB::table('marketplace_ads_sync_health_runs')->count());
     }
 
+    public function test_scheduled_daily_refresh_only_queues_after_an_hour_and_is_deduplicated(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-25 10:00:00'));
+        Cache::flush();
+        Queue::fake();
+        Store::query()->update(['is_active' => false]);
+        $store = $this->store('shopee');
+        $health = app(MarketplaceAdsSyncHealthService::class);
+        foreach ([MarketplaceAdsSyncHealthService::SHOPEE_DAILY, MarketplaceAdsSyncHealthService::SHOPEE_WALLET] as $source) {
+            $health->track($store->id, $source, '2026-12-23', '2026-12-25', fn () => []);
+        }
+        $this->travel(59)->minutes();
+        $options = ['--days' => 3, '--repair' => true, '--refresh-daily' => true];
+        Artisan::call('marketplace:ads-sync-health', $options);
+        Queue::assertNotPushed(ShopeeAdsSyncJob::class);
+
+        $this->travel(2)->minutes();
+        Artisan::call('marketplace:ads-sync-health', $options);
+        Queue::assertPushed(ShopeeAdsSyncJob::class, 1);
+        Artisan::call('marketplace:ads-sync-health', $options);
+        Queue::assertPushed(ShopeeAdsSyncJob::class, 1);
+    }
+
     public function test_jobs_record_completed_daily_and_partial_wallet_coverage(): void
     {
         $this->travelTo(Carbon::parse('2026-12-24 12:00:00'));

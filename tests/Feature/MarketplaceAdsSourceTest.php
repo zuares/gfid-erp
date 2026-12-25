@@ -13,6 +13,38 @@ class MarketplaceAdsSourceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_shopee_campaign_spend_fills_zero_shop_daily_without_double_counting(): void
+    {
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $store = Store::create([
+            'channel_id' => $channel->id, 'code' => 'CAMPAIGN-FALLBACK',
+            'name' => 'Campaign', 'status' => 'active', 'is_active' => true,
+        ]);
+        DB::table('marketplace_ads_dailies')->insert([
+            ['store_id' => $store->id, 'date' => '2026-12-22', 'spend' => 0],
+            ['store_id' => $store->id, 'date' => '2026-12-23', 'spend' => 500000],
+        ]);
+        foreach ([
+            ['2026-12-22', 'REGULAR-1', 100000],
+            ['2026-12-22', 'GMS-'.$store->id, 200000],
+            ['2026-12-23', 'REGULAR-1', 100000],
+        ] as [$date, $campaign, $expense]) {
+            DB::table('marketplace_ad_campaign_dailies')->insert([
+                'store_id' => $store->id, 'date' => $date,
+                'channel_campaign_id' => $campaign, 'expense' => $expense,
+            ]);
+        }
+        $summary = app(MarketplaceAnalyticsSummaryService::class)->summary([
+            'store_id' => $store->id, 'date_from' => '2026-12-22', 'date_to' => '2026-12-23',
+        ]);
+        $days = collect($summary['daily'])->keyBy('date');
+        $this->assertEquals(333000, $days['2026-12-22']['ad_cost']);
+        $this->assertSame(['campaign_daily_fallback'], $days['2026-12-22']['ads_sources']);
+        $this->assertTrue($days['2026-12-22']['ad_cost_is_estimate']);
+        $this->assertEquals(555000, $days['2026-12-23']['ad_cost']);
+        $this->assertSame(['ads_api_or_import'], $days['2026-12-23']['ads_sources']);
+    }
+
     public function test_shopee_uses_daily_then_deduplicated_usage_and_refunds_per_day(): void
     {
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);

@@ -185,7 +185,7 @@ Schedule::call(fn () => Artisan::call('marketplace:sync-tiktok-financial-transac
     ->withoutOverlapping(60);
 
 // Periksa cakupan API iklan dan antrekan hanya rentang yang tertinggal.
-Schedule::command('marketplace:ads-sync-health --days=3 --repair')
+Schedule::command('marketplace:ads-sync-health --days=3 --repair --refresh-daily')
     ->everyThirtyMinutes()
     ->name('repair-recent-ads-sync-coverage')
     ->withoutOverlapping(25)

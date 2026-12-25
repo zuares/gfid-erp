@@ -111,7 +111,7 @@ class MarketplaceAnalyticsController extends Controller
         $year = (int) $filters['year'];
         $month = (int) $filters['month'];
         unset($filters['year'], $filters['month']);
-        $key = 'marketplace:analytics:annual-month-detail:v5:'.sha1(json_encode([$year, $month, $filters], JSON_THROW_ON_ERROR));
+        $key = 'marketplace:analytics:annual-month-detail:v6:'.sha1(json_encode([$year, $month, $filters], JSON_THROW_ON_ERROR));
 
         return $this->json(Cache::remember($key, now()->addSeconds(60), fn () => $report->monthDetail($year, $month, $filters)));
     }
@@ -361,7 +361,7 @@ class MarketplaceAnalyticsController extends Controller
 
     private function cacheKey(string $scope, array $filters): string
     {
-        return 'marketplace:analytics:v11:'.$scope.':'.sha1(implode('|', [
+        return 'marketplace:analytics:v12:'.$scope.':'.sha1(implode('|', [
             (string) ($filters['store_id'] ?? 'all'),
             (string) ($filters['platform'] ?? 'all'),
             Carbon::parse($filters['date_from'])->toDateString(),

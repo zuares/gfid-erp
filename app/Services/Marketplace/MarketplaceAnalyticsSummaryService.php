@@ -3164,6 +3164,16 @@ class MarketplaceAnalyticsSummaryService
             ->groupBy('store_id', 'date')
             ->get();
 
+        // Campaign rows are a fallback for stores whose shop daily has not
+        // been populated. GMS parent rows are distinct from regular campaigns;
+        // item-level GMS rows must not be added again.
+        $campaignRows = DB::table('marketplace_ad_campaign_dailies')
+            ->whereBetween('date', [$filters['date_from'], $filters['date_to']])
+            ->whereIn('store_id', $filters['store_ids'])
+            ->selectRaw('store_id, date, COALESCE(SUM(expense), 0) AS spend')
+            ->groupBy('store_id', 'date')
+            ->get();
+
         $importedRows = collect();
         if (Schema::hasTable('marketplace_imported_ad_spends')) {
             $importedRows = DB::table('marketplace_imported_ad_spends')
@@ -3208,17 +3218,20 @@ class MarketplaceAnalyticsSummaryService
         );
 
         $apiByKey = $apiRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
+        $campaignByKey = $campaignRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
         $importedByKey = $importedRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
         $settlementByKey = $settlementRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
         $platformByKey = $platformRows->keyBy(fn (array $row): string => ((int) $row['store_id']).'|'.substr((string) $row['date'], 0, 10));
         $facts = [];
 
-        foreach ($apiByKey->keys()->merge($importedByKey->keys())->merge($settlementByKey->keys())->merge($platformByKey->keys())->unique() as $key) {
+        foreach ($apiByKey->keys()->merge($campaignByKey->keys())->merge($importedByKey->keys())->merge($settlementByKey->keys())->merge($platformByKey->keys())->unique() as $key) {
             $api = $apiByKey->get($key);
+            $campaign = $campaignByKey->get($key);
             $imported = $importedByKey->get($key);
             $settlement = $settlementByKey->get($key);
             $platform = $platformByKey->get($key);
             $apiSpend = (float) ($api->spend ?? 0);
+            $campaignSpend = (float) ($campaign->spend ?? 0);
             $importedSpend = (float) ($imported->spend ?? 0);
             $settlementSpend = (float) ($settlement->spend ?? 0);
             $platformSpend = (float) ($platform['spend'] ?? 0);
@@ -3227,11 +3240,13 @@ class MarketplaceAnalyticsSummaryService
             $isShopeeStore = isset($shopeeStoreLookup[(int) $storeId]);
             $source = 'ads_api_or_import';
             if ($isShopeeStore) {
-                // Ads Daily takes precedence for each store/day. Wallet charges
-                // and refunds provide a provisional fallback for missing days.
-                $spend = $apiSpend > 0 ? $apiSpend : ($importedSpend > 0 ? $importedSpend : $platformSpend);
+                // Prefer the shop total. Campaign, import and wallet data
+                // cover days when the shop total is missing or zero.
+                $spend = $apiSpend > 0 ? $apiSpend
+                    : ($campaignSpend > 0 ? $campaignSpend : ($importedSpend > 0 ? $importedSpend : $platformSpend));
                 $source = $apiSpend > 0 ? 'ads_api_or_import'
-                    : ($importedSpend > 0 ? 'imported_spend' : 'platform_transaction_fallback');
+                    : ($campaignSpend > 0 ? 'campaign_daily_fallback'
+                        : ($importedSpend > 0 ? 'imported_spend' : 'platform_transaction_fallback'));
             } else {
                 $spend = $platformMutationIsPrimary && $platformSpend > 0
                     ? $platformSpend
@@ -3265,7 +3280,8 @@ class MarketplaceAnalyticsSummaryService
                 'date' => $date,
                 'spend' => $spend,
                 'source' => $source,
-                'is_estimate' => $isShopeeStore && $apiSpend <= 0 && $importedSpend <= 0,
+                'is_estimate' => $source === 'campaign_daily_fallback'
+                    || ($isShopeeStore && $apiSpend <= 0 && $importedSpend <= 0),
                 'primary' => false,
             ];
         }
