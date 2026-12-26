@@ -1344,23 +1344,6 @@
             </div>
         </div>
         <div id="tabKpiGrid" class="income-grid" style="padding:0 1rem 1rem; display:none;"></div>
-        <section id="incomeReturnSummary" aria-labelledby="incomeReturnTitle" hidden style="margin:0 1rem 1rem; padding:1rem; border:1px solid var(--bs-border-color, #cbd5e1); border-radius:12px;">
-            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; margin-bottom:.75rem;">
-                <div>
-                    <h3 id="incomeReturnTitle" style="font-size:1rem; margin:0; font-weight:800;">Ringkasan Retur</h3>
-                    <div id="incomeReturnNote" style="font-size:.75rem; color:var(--shp-muted); margin-top:.25rem;"></div>
-                </div>
-                <a class="btn btn-outline-primary btn-sm" href="{{ route('marketplace.return-review') }}">Buka Peninjauan Retur</a>
-            </div>
-            <div class="income-grid" style="padding:0;">
-                <div class="income-kpi"><div class="income-kpi-label">Order HPP perlu ditinjau</div><div class="income-kpi-value" id="returnReviewCount">-</div></div>
-                <div class="income-kpi"><div class="income-kpi-label">HPP menunggu peninjauan</div><div class="income-kpi-value" id="returnPendingCogs" style="color:#b45309;">-</div></div>
-                <div class="income-kpi"><div class="income-kpi-label">HPP dipulihkan</div><div class="income-kpi-value" id="returnRecoveredCogs" style="color:#15803d;">-</div></div>
-                <div class="income-kpi"><div class="income-kpi-label">Kerugian HPP retur</div><div class="income-kpi-value" id="returnLossCogs" style="color:#b91c1c;">-</div></div>
-                <div class="income-kpi"><div class="income-kpi-label">Refund tercatat</div><div class="income-kpi-value" id="returnRefundRecorded">-</div></div>
-            </div>
-            <div style="font-size:.75rem; margin-top:.75rem;">HPP pending dan kerugian yang masih dibebankan sudah termasuk dalam HPP. Refund ditampilkan sebagai informasi penyesuaian tercatat.</div>
-        </section>
         <div id="legacyKpiGrid" class="income-grid" style="padding:0 1rem 1rem;">
             <div class="income-kpi kpi-order">
                 <div class="income-kpi-label">Order</div>
@@ -1855,20 +1838,13 @@
         const setText = (id, value) => { if ($(id)) $(id).textContent = value; };
         const setHtml = (id, value) => { if ($(id)) $(id).innerHTML = value; };
         const returnPending = toNum(meta.kpi_return_cogs_pending_review ?? meta.return_cogs_pending_review);
-        const returnRecovered = toNum(meta.kpi_return_cogs_recovered ?? meta.return_cogs_recovered);
         const returnLoss = toNum(meta.kpi_return_cogs_loss ?? meta.return_cogs_loss);
-        const returnRefund = toNum(meta.kpi_return_refund_recorded ?? meta.return_refund_recorded);
         const returnCount = toNum(meta.kpi_return_review_count ?? meta.return_review_count);
-        const returnPanel = $('incomeReturnSummary');
-        if (returnPanel) returnPanel.hidden = !(returnCount || returnPending || returnRecovered || returnLoss || returnRefund);
-        setText('returnReviewCount', returnCount.toLocaleString('id-ID'));
-        setText('returnPendingCogs', fmtRp(returnPending));
-        setText('returnRecoveredCogs', fmtRp(returnRecovered));
-        setText('returnLossCogs', fmtRp(returnLoss));
-        setText('returnRefundRecorded', fmtRp(returnRefund));
-        setText('incomeReturnNote', returnCount
-            ? 'Profit masih sementara sampai kondisi barang yang tertunda ditinjau.'
-            : 'Ringkasan retur untuk filter yang sedang digunakan.');
+        const hasReturnKpis = (meta.kpi_return_cogs_pending_review ?? meta.return_cogs_pending_review) != null;
+        const returnKpis = hasReturnKpis ? [
+            { label: 'HPP menunggu peninjauan', value: fmtRp(returnPending), pct: 'Sementara', sub: 'Masih dibebankan sampai kondisi barang ditinjau', color: '#b45309' },
+            { label: 'Kerugian HPP retur', value: fmtRp(returnLoss), pct: 'Termasuk HPP', sub: 'Barang hilang atau penurunan nilai barang rusak', color: '#b91c1c' },
+        ] : [];
 
         const renderInsightGrid = (items) => {
             const grid = $('tabKpiGrid');
@@ -1887,7 +1863,7 @@
                     : 'Belum ada data iklan pada periode ini',
                 color: '#b45309',
             };
-            grid.innerHTML = [...items.slice(0, 4), adsCard, ...items.slice(4)].map(item => `
+            grid.innerHTML = [...items.slice(0, 4), adsCard, ...items.slice(4), ...returnKpis].map(item => `
                 <div class="income-kpi" style="min-height:unset; padding:.9rem .95rem .85rem;">
                     <div class="kpi-head" style="margin-bottom:.45rem;">
                         <div class="income-kpi-label">${esc(item.label || '-')}</div>
