@@ -1546,14 +1546,14 @@
             && ['packed', 'shipped', 'to_confirm', 'completed', 'returning'].includes(currentSubTab);
         const label = $('filterSettlementLabel');
         const input = $('filterSettlement');
-        if (label) label.textContent = isStage ? 'Tgl Cair / Estimasi / Order' : (isPending ? 'Estimasi Tgl Cair' : (currentTab === 'semua' ? 'Tgl Cair / Order Pending' : 'Tgl Cair'));
+        if (label) label.textContent = isStage ? 'Tgl Cair / Estimasi / Order' : (isPending ? 'Estimasi Tgl Cair' : (currentTab === 'semua' ? 'Tgl Cair / Estimasi' : (currentTab === 'produk' ? 'Tgl Cair / Estimasi' : 'Tgl Cair')));
         if (input) {
-            input.placeholder = isPending ? 'Estimasi bulan ini' : 'Bulan ini';
+            input.placeholder = ['semua', 'produk'].includes(currentTab) ? 'Semua tanggal cair' : isPending ? 'Estimasi bulan ini' : 'Bulan ini';
             input.title = isStage
                 ? 'Menggunakan tanggal cair, lalu estimasi payout, atau tanggal order jika estimasi belum tersedia'
                 : isPending
                 ? 'Memfilter estimated_payout_at dari Shopee'
-                : (currentTab === 'semua' ? 'Tanggal settlement untuk order cair dan tanggal order untuk pending' : 'Memfilter tanggal settlement final');
+                : (currentTab === 'semua' ? 'Tanggal settlement untuk order cair dan estimasi payout untuk pending' : 'Memfilter tanggal settlement final');
         }
 
         const status = $('incomeEstimateSyncStatus');
@@ -1591,7 +1591,7 @@
     }
 
     function defaultSettlementRange(restoredValue) {
-        return parseStoredRange(restoredValue) || monthRange();
+        return parseStoredRange(restoredValue) || (['semua', 'produk'].includes(currentTab) ? [] : monthRange());
     }
 
     window.toggleSort = function(col) {
@@ -1735,6 +1735,10 @@
         if (el) el.classList.add('active');
         const previousTab = currentTab;
         currentTab = tabId;
+        if (!settlementDateCustomized && settlementRangePicker) {
+            if (['semua', 'produk'].includes(currentTab)) settlementRangePicker.clear(false);
+            else settlementRangePicker.setDate(monthRange(), false);
+        }
         if ($('incomeSummaryPanel')) {
             $('incomeSummaryPanel').hidden = false;
         }
@@ -1858,7 +1862,7 @@
                 value: meta.kpi_ads_has_data ? fmtRp(meta.kpi_ads_spend) : '—',
                 pct: 'Tanpa PPN',
                 sub: meta.kpi_ads_has_data
-                    ? (meta.kpi_ads_scope === 'store_info_only' ? 'Tidak dipotong dari profit filter ini · ' : 'Semua status toko · ') + 'termasuk PPN ' + fmtRp(meta.kpi_ads_total_with_tax) + ' · ' + ({ order: 'tgl order', settlement: 'tgl cair', all: 'semua tanggal' }[meta.kpi_ads_date_basis] || 'periode filter')
+                    ? (meta.kpi_ads_missing_store_count > 0 ? 'Data iklan belum lengkap · ' : (meta.kpi_ads_scope === 'store_info_only' ? 'Tidak dipotong dari profit filter ini · ' : 'Semua status toko · ')) + 'estimasi termasuk PPN ' + Number(meta.kpi_ads_vat_percent || 0).toLocaleString('id-ID') + '% · ' + fmtRp(meta.kpi_ads_total_with_tax) + ' · ' + ({ order: 'tgl order', settlement: 'tgl cair', all: 'semua tanggal' }[meta.kpi_ads_date_basis] || 'periode filter')
                     : 'Belum ada data iklan pada periode ini',
                 color: '#b45309',
             };

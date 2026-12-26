@@ -3953,8 +3953,9 @@ class MarketplaceController extends Controller
         if ($includeMissingOrders) {
             $pendingOrdersQuery = MarketplaceOrder::with([
                 'store:id,name,channel_id',
+                'store.channel:id,code,name',
                 'incomeEstimate:id,marketplace_order_id,estimated_escrow_amount,estimated_payout_at,income_status,payment_method,status_description,synced_at',
-                'items:id,marketplace_order_id,hpp_snapshot,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id',
+                'items:id,marketplace_order_id,hpp_snapshot,hpp_total_snapshot,item_id,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id',
             ])->whereDoesntHave('settlement');
 
             if ($request->input('tab') === 'batal_return' || ($allOrders && $allOrderSubTab === 'batal_return')) {
@@ -4275,15 +4276,13 @@ class MarketplaceController extends Controller
 
                 $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($s);
                 $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
+                $kpiNet += $this->profitIncomeForSettlement($s, $isReturning, $assessment, $payoutLookup)['income'];
 
                 if ($assessment['mismatch']) {
                     // A known reconciliation mismatch is excluded until verified.
                 } elseif ($isCancelledOrReturned && ! $isReturning && ! $s->order?->shipped_at) {
                     // A stale positive payout is not income for an unshipped cancellation.
                     // Keep an actual negative final charge when one was settled.
-                    if ($isFinalSettlement) {
-                        $kpiNet += min(0, (float) $s->final_income);
-                    }
                 } elseif (($isCancelledOrReturned || $isReturning) && ! $isFinalSettlement) {
                     // Do not use a stale payout while a return is still open.
                 } elseif (! $isFinalSettlement && $payoutAmount !== null) {
@@ -4300,7 +4299,6 @@ class MarketplaceController extends Controller
                     $kpiAffiliate += $affiliateCommission;
                     $kpiMarketplace += $impliedMarketplaceFee;
                     $sellerFeeTotal += $impliedMarketplaceFee + $affiliateCommission;
-                    $kpiNet += $payoutAmount;
                 } elseif (! $isFinalSettlement && $estimatedEscrowAmount !== null) {
                     $estimatedShopeeCount++;
                     $estimateSyncedAt = $s->order?->incomeEstimate?->synced_at;
@@ -4321,7 +4319,6 @@ class MarketplaceController extends Controller
                     $kpiAffiliate += $affiliateCommission;
                     $kpiMarketplace += $impliedMarketplaceFee;
                     $sellerFeeTotal += $impliedMarketplaceFee + $affiliateCommission;
-                    $kpiNet += $estimatedEscrowAmount;
                 } elseif (! $isFinalSettlement && (float) $s->final_income <= 0) {
                     $estimatedManualCount++;
                     $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
@@ -4336,12 +4333,10 @@ class MarketplaceController extends Controller
                     );
 
                     $estimatedFee = round($grossAfterVT * 0.24);
-                    $estimatedNet = max($grossAfterVT - $estimatedFee - $affiliateCommission, 0);
 
                     $kpiAffiliate += $affiliateCommission;
                     $kpiMarketplace += $estimatedFee;
                     $sellerFeeTotal += $estimatedFee + $affiliateCommission;
-                    $kpiNet += $estimatedNet;
                 } else {
                     $affiliateCommission = (float) (
                         data_get($s->raw_json, 'affiliate_commission')
@@ -4355,7 +4350,6 @@ class MarketplaceController extends Controller
                     $kpiAffiliate += $affiliateCommission;
                     $kpiMarketplace += max($feeSeller - $affiliateCommission, 0);
                     $sellerFeeTotal += $feeSeller;
-                    $kpiNet += (float) $s->final_income;
                     if ($isFinalSettlement && isset($tiktokStoreIds[(int) $s->store_id])) {
                         $embeddedTikTokAds += (float) $s->ad_cost;
                     }
@@ -4713,7 +4707,7 @@ class MarketplaceController extends Controller
     }
 
     /** Booking yang belum memiliki order_sn bukan data finansial. */
-    private function isBookingOnlySettlement(MarketplaceOrderSettlement $settlement): bool
+    public function isBookingOnlySettlement(MarketplaceOrderSettlement $settlement): bool
     {
         $orderChannelId = $settlement->order?->channel_order_id ?: $settlement->channel_order_id;
         $bookingSn = $settlement->order?->booking_sn ?: data_get($settlement->raw_json, 'booking_sn');
@@ -5326,7 +5320,7 @@ class MarketplaceController extends Controller
      * @param iterable<int,MarketplaceOrderSettlement> $settlements
      * @return array<string,float>
      */
-    private function settlementPayoutLookup(iterable $settlements): array
+    public function settlementPayoutLookup(iterable $settlements): array
     {
         $keys = collect($settlements)
             ->flatMap(function (MarketplaceOrderSettlement $settlement): array {
@@ -5386,6 +5380,51 @@ class MarketplaceController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Resolve income consistently for the order summary and product allocation.
+     */
+    public function profitIncomeForSettlement(
+        MarketplaceOrderSettlement $s, bool $isReturning, array $assessment, array $lookup
+    ): array {
+        $status = strtoupper($s->order?->order_status ?? '');
+        $cancelled = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class)->isCancellation($status)
+            || in_array($status, ['RETURNED', 'REFUND', 'REFUNDED'], true);
+        $final = (bool) $s->settlement_time && ! $assessment['unsettled_return'] && ! $assessment['mismatch'];
+        $result = static fn (float $income, bool $usesFinal = false): array => [
+            'income' => $income, 'uses_final_income' => $usesFinal,
+        ];
+        if ($assessment['mismatch']) {
+            return $result(0);
+        }
+        if ($cancelled && ! $isReturning && ! $s->order?->shipped_at) {
+            return $result($final ? min(0, (float) $s->final_income) : 0);
+        }
+        if (($cancelled || $isReturning) && ! $final) {
+            return $result(0);
+        }
+        if ($final) {
+            return $result((float) $s->final_income, true);
+        }
+        $payout = $this->settlementPayoutAmount($s, $lookup);
+        if ($payout !== null) {
+            return $result($payout);
+        }
+        $estimate = $this->settlementEstimatedEscrowAmount($s);
+        if ($estimate !== null) {
+            return $result($estimate);
+        }
+        if ((float) $s->final_income > 0) {
+            return $result((float) $s->final_income);
+        }
+        $gross = max($this->settlementGrossSalesAmount($s) - $this->settlementVoucherTokoAmount($s), 0);
+        $affiliate = (float) (data_get($s->raw_json, 'affiliate_commission')
+            ?? data_get($s->raw_json, 'affiliate_commission_amount')
+            ?? data_get($s->raw_json, 'affiliate_fee')
+            ?? data_get($s->raw_json, 'affiliate_commission_fee')
+            ?? data_get($s->raw_json, 'seller_affiliate_fee') ?? 0);
+        return $result(max($gross - round($gross * 0.24) - $affiliate, 0));
     }
 
     /**

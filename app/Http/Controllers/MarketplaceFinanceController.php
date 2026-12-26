@@ -137,29 +137,25 @@ class MarketplaceFinanceController extends Controller
             });
         }
         if ($request->filled('order_date_from')) {
-            $settlementQuery->whereHas('order', fn ($q) => $q->whereDate('ordered_at', '>=', $request->order_date_from));
+            $settlementQuery->whereHas('order', fn ($q) => $q->whereRaw('COALESCE(ordered_at, order_date) >= ?', [$request->order_date_from]));
         }
         if ($request->filled('order_date_to')) {
-            $settlementQuery->whereHas('order', fn ($q) => $q->whereDate('ordered_at', '<=', $request->order_date_to));
+            $settlementQuery->whereHas('order', fn ($q) => $q->whereRaw('COALESCE(ordered_at, order_date) <= ?', [$request->order_date_to.' 23:59:59.999999']));
         }
-        if ($request->filled('settlement_date_from')) {
-            $from = $request->settlement_date_from;
-            $settlementQuery->where(function ($q) use ($from) {
-                $q->whereDate('settlement_time', '>=', $from)
-                  ->orWhere(function ($q2) use ($from) {
-                      $q2->whereNull('settlement_time')
-                         ->whereHas('order', fn ($oq) => $oq->whereDate('ordered_at', '>=', $from));
+        if ($request->filled('settlement_date_from') || $request->filled('settlement_date_to')) {
+            $from = $request->input('settlement_date_from');
+            $to = $request->input('settlement_date_to');
+            $settlementQuery->where(function ($q) use ($from, $to) {
+                $q->where(function ($final) use ($from, $to) {
+                    $final->whereNotNull('settlement_time')
+                        ->when($from, fn ($d) => $d->where('settlement_time', '>=', $from))
+                        ->when($to, fn ($d) => $d->where('settlement_time', '<=', $to.' 23:59:59.999999'));
+                })->orWhere(function ($pending) use ($from, $to) {
+                    $pending->whereNull('settlement_time')->whereHas('order.incomeEstimate', function ($estimate) use ($from, $to) {
+                        $estimate->when($from, fn ($d) => $d->where('estimated_payout_at', '>=', $from))
+                            ->when($to, fn ($d) => $d->where('estimated_payout_at', '<=', $to.' 23:59:59.999999'));
+                    });
                 });
-            });
-        }
-        if ($request->filled('settlement_date_to')) {
-            $to = $request->settlement_date_to;
-            $settlementQuery->where(function ($q) use ($to) {
-                $q->whereDate('settlement_time', '<=', $to)
-                  ->orWhere(function ($q2) use ($to) {
-                      $q2->whereNull('settlement_time')
-                         ->whereHas('order', fn ($oq) => $oq->whereDate('ordered_at', '<=', $to));
-                  });
             });
         }
 
@@ -183,10 +179,8 @@ class MarketplaceFinanceController extends Controller
             'store:id,name,channel_id',
             'store.channel:id,code,name',
             'incomeEstimate:id,marketplace_order_id,estimated_escrow_amount,estimated_payout_at,income_status,status_description,synced_at',
-            'items:id,marketplace_order_id,hpp_snapshot,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id,price',
-        ])
-            ->whereDoesntHave('settlement')
-            ->whereNotIn('order_status', ['UNPAID', 'CANCELLED', 'BATAL', 'RETURNED', 'REFUND']);
+            'items:id,marketplace_order_id,hpp_snapshot,hpp_total_snapshot,item_id,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id,price',
+        ])->whereDoesntHave('settlement');
 
         if ($request->filled('store_id')) {
             $pendingOrdersQuery->where('store_id', $request->store_id);
@@ -197,16 +191,18 @@ class MarketplaceFinanceController extends Controller
             });
         }
         if ($request->filled('order_date_from')) {
-            $pendingOrdersQuery->whereDate('ordered_at', '>=', $request->order_date_from);
+            $pendingOrdersQuery->whereRaw('COALESCE(ordered_at, order_date) >= ?', [$request->order_date_from]);
         }
         if ($request->filled('order_date_to')) {
-            $pendingOrdersQuery->whereDate('ordered_at', '<=', $request->order_date_to);
+            $pendingOrdersQuery->whereRaw('COALESCE(ordered_at, order_date) <= ?', [$request->order_date_to.' 23:59:59.999999']);
         }
-        if ($request->filled('settlement_date_from')) {
-            $pendingOrdersQuery->whereDate('ordered_at', '>=', $request->settlement_date_from);
-        }
-        if ($request->filled('settlement_date_to')) {
-            $pendingOrdersQuery->whereDate('ordered_at', '<=', $request->settlement_date_to);
+        if ($request->filled('settlement_date_from') || $request->filled('settlement_date_to')) {
+            $from = $request->input('settlement_date_from');
+            $to = $request->input('settlement_date_to');
+            $pendingOrdersQuery->whereHas('incomeEstimate', function ($estimate) use ($from, $to) {
+                $estimate->when($from, fn ($d) => $d->where('estimated_payout_at', '>=', $from))
+                    ->when($to, fn ($d) => $d->where('estimated_payout_at', '<=', $to.' 23:59:59.999999'));
+            });
         }
 
         $pendingSettlements = $pendingOrdersQuery->get()->map(function (MarketplaceOrder $order) {
@@ -229,6 +225,8 @@ class MarketplaceFinanceController extends Controller
         });
 
         $settlements = $settlements->concat($pendingSettlements);
+        $incomeCalculator = app(MarketplaceController::class);
+        $payoutLookup = $incomeCalculator->settlementPayoutLookup($settlements->filter(fn ($s) => ! $s->settlement_time));
         $returnOrders = $settlements->pluck('order')->filter();
         $dispositions = $returnProfit->dispositions($returnOrders);
         $returnRequests = $returnProfit->returnOrders($returnOrders);
@@ -242,14 +240,12 @@ class MarketplaceFinanceController extends Controller
         foreach ($settlements as $settlement) {
             $order = $settlement->order;
             if (! $order) continue;
-            if ($this->isBookingOnlyOrder($order)) continue;
+            if ($incomeCalculator->isBookingOnlySettlement($settlement)) continue;
             $totalOrderCount++;
             $isSettled = ! empty($settlement->settlement_time);
 
             $sellerDiscountOrder = (float) data_get($settlement->raw_json, 'seller_discount', 0);
             $grossOrder = (float) ($order->subtotal_items ?? $settlement->buyer_payment_amount ?? 0) - $sellerDiscountOrder;
-            $finalIncome = (float) ($settlement->final_income ?? 0);
-            $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($settlement);
             $status = strtoupper($order->order_status ?? '');
             $isCancelledOrReturned = $returnProfit->isCancellation($status) || in_array($status, ['RETURNED', 'REFUND', 'REFUNDED'], true);
             $isReturning = $returnProfit->isReturnOrder(
@@ -280,15 +276,38 @@ class MarketplaceFinanceController extends Controller
                 $returnRefundRecorded += abs((float) $settlement->drc_adjustable_refund);
             }
             $items = $order->items ?? collect();
-            if ($items->isEmpty()) continue;
+            if ($items->isEmpty()) {
+                // Keep order income visible in the reconciliation even when
+                // marketplace item details have not been synchronized.
+                $items = collect([(object) [
+                    'id' => -$order->id, 'qty' => 0, 'price' => null,
+                    'hpp_snapshot' => 0, 'hpp_total_snapshot' => 0,
+                    'internal_item_id' => null, 'item_id' => null,
+                    'model_sku' => null, 'item_sku' => null, 'marketplace_sku' => null,
+                    'item_name' => 'Tanpa rincian produk', 'variant_name' => null,
+                    'image_url' => null, 'mapping_status' => null,
+                ]]);
+            }
 
+            $income = $incomeCalculator->profitIncomeForSettlement($settlement, $isReturning, $assessment, $payoutLookup);
+            $estimatedNetIncomeOrder = $income['income'];
+            if ($income['uses_final_income'] && isset($tiktokStoreIds[(int) $settlement->store_id])) {
+                $embeddedTikTokAds += (float) $settlement->ad_cost;
+            }
+            // Normalize against item weights so all allocated shares sum to one.
+            // If any price is missing, distribute by quantity across the whole order.
+            $hasAllPrices = $items->every(fn ($item) => (float) $item->price > 0);
+            $weights = $items->mapWithKeys(fn ($item) => [
+                $item->id => max(1, (int) $item->qty) * ($hasAllPrices ? (float) $item->price : 1),
+            ]);
+            $weightTotal = $weights->sum();
             foreach ($items as $item) {
                 $qty = max((int) ($item->qty ?? 0), 1);
                 $lineGrossBeforeSellerDiscount = (float) (($item->price ?? 0) * $qty);
                 if ($lineGrossBeforeSellerDiscount <= 0 && $grossOrder > 0) {
-                    $lineGrossBeforeSellerDiscount = $grossOrder / max($items->count(), 1);
+                    $lineGrossBeforeSellerDiscount = $grossOrder * ($weights[$item->id] / $weightTotal);
                 }
-                $share = $grossOrder > 0 ? ($lineGrossBeforeSellerDiscount / max((float) ($order->subtotal_items ?? $grossOrder), 1)) : (1 / max($items->count(), 1));
+                $share = $weights[$item->id] / $weightTotal;
                 $voucherTokoOrder = (float) $this->settlementVoucherTokoAmount($settlement);
                 $grossAfterVoucherTokoOrder = max($grossOrder - $voucherTokoOrder, 0);
                 $lineGrossAfterSellerDiscount = $grossOrder * $share;
@@ -296,22 +315,6 @@ class MarketplaceFinanceController extends Controller
                 $lineCogs = max(0, $returnProfit->itemCost($item) - ($recovery['by_item'][$item->id] ?? 0));
                 if ($isCancelledOrReturned && ! $isReturning && ! $order->shipped_at) {
                     $lineCogs = 0;
-                }
-                $estimatedNetIncomeOrder = $finalIncome;
-                if ($assessment['mismatch'] || (($isCancelledOrReturned || $isReturning) && ! $isSettled)) {
-                    $estimatedNetIncomeOrder = 0;
-                } elseif ($isCancelledOrReturned && ! $isReturning && ! $order->shipped_at) {
-                    $estimatedNetIncomeOrder = min(0, $finalIncome);
-                } elseif (! $isSettled && $estimatedEscrowAmount !== null) {
-                    // Untuk pending, estimasi resmi Shopee mengalahkan fallback
-                    // 24%, termasuk ketika nilainya memang 0.
-                    $estimatedNetIncomeOrder = $estimatedEscrowAmount;
-                } elseif (! $isSettled && $estimatedNetIncomeOrder <= 0) {
-                    $estimatedNetIncomeOrder = max($grossAfterVoucherTokoOrder * 0.76, 0);
-                }
-                if ($isSettled && ! $isCancelledOrReturned && ! $isReturning
-                    && isset($tiktokStoreIds[(int) $settlement->store_id])) {
-                    $embeddedTikTokAds += (float) $settlement->ad_cost * $share;
                 }
                 $lineIncome = $estimatedNetIncomeOrder * $share;
                 $lineProfit = $lineIncome - $lineCogs;
@@ -493,49 +496,6 @@ class MarketplaceFinanceController extends Controller
                 ...app(MarketplaceIncomeAdSpendService::class)->profitSummary($request, $totalProfit, $embeddedTikTokAds),
             ],
         ]);
-    }
-
-    /**
-     * Return the pending payout estimate when the field was explicitly supplied.
-     * Null means the income-detail field was not available, while 0 is a valid
-     * estimate and must not trigger the legacy 24% fallback.
-     */
-    private function settlementEstimatedEscrowAmount(MarketplaceOrderSettlement $settlement): ?float
-    {
-        if ($settlement->settlement_time) {
-            return null;
-        }
-
-        $estimate = $settlement->order?->incomeEstimate;
-        if ($estimate && $estimate->estimated_escrow_amount !== null) {
-            return max(0.0, (float) $estimate->estimated_escrow_amount);
-        }
-
-        $raw = is_array($settlement->raw_json) ? $settlement->raw_json : [];
-        $hasNestedValue = array_key_exists('estimated_escrow_amount', (array) data_get($raw, '_income_detail', []));
-        $hasTopLevelValue = array_key_exists('estimated_escrow_amount', $raw);
-
-        if (! $hasNestedValue && ! $hasTopLevelValue) {
-            return null;
-        }
-
-        $value = $hasNestedValue
-            ? data_get($raw, '_income_detail.estimated_escrow_amount')
-            : data_get($raw, 'estimated_escrow_amount');
-
-        if ($value === null || $value === '' || ! is_numeric($value)) {
-            return null;
-        }
-
-        return max(0.0, (float) $value);
-    }
-
-    private function isBookingOnlyOrder(?MarketplaceOrder $order): bool
-    {
-        return $order
-            && filled($order->booking_sn)
-            && filled($order->channel_order_id)
-            && (string) $order->channel_order_id === (string) $order->booking_sn;
     }
 
     private function settlementVoucherTokoAmount(MarketplaceOrderSettlement $settlement): float

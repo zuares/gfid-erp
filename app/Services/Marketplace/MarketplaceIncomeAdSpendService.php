@@ -91,25 +91,43 @@ class MarketplaceIncomeAdSpendService
             }
         }
 
+        // A store with orders but no advertising source has unknown spend.
+        // A recorded daily zero is valid evidence of zero spend.
+        $expectedStores = ($useOrderDates || (! $from && ! $to))
+            ? DB::table('marketplace_orders as mo')->whereIn('mo.store_id', $stores)
+                ->when($from, fn ($q) => $q->whereRaw('COALESCE(mo.ordered_at, mo.order_date) >= ?', [$from]))
+                ->when($to, fn ($q) => $q->whereRaw('COALESCE(mo.ordered_at, mo.order_date) <= ?', [$to.' 23:59:59.999999']))
+                ->distinct()->pluck('mo.store_id')
+            : DB::table('marketplace_order_settlements as ms')->whereIn('ms.store_id', $stores)
+                ->when($from, fn ($q) => $q->where('ms.settlement_time', '>=', $from))
+                ->when($to, fn ($q) => $q->where('ms.settlement_time', '<=', $to.' 23:59:59.999999'))
+                ->distinct()->pluck('ms.store_id');
+        $coveredStores = collect();
         $spend = 0.0;
         $hasData = false;
         foreach ($daily->keys()->merge($settlements->keys())->merge($wallet->keys())->unique() as $key) {
+            $storeId = (int) explode('|', (string) $key, 2)[0];
             $dailySpend = (float) ($daily->get($key)->spend ?? 0);
             $settlementSpend = (float) ($settlements->get($key)->spend ?? 0);
             $walletSpend = (float) $wallet->get($key, 0);
-            if ($dailySpend > 0 || ($daily->has($key) && $settlementSpend <= 0 && $walletSpend == 0)) {
+            $dailyKnown = is_numeric($daily->get($key)->spend ?? null);
+            if ($dailySpend > 0 || ($dailyKnown && $settlementSpend <= 0 && $walletSpend == 0)) {
                 $spend += $dailySpend;
                 $hasData = true;
+                $coveredStores->push($storeId);
             } elseif ($settlementSpend > 0 || $walletSpend != 0) {
                 // Finance and wallet amounts already include tax.
                 $spend += ($settlementSpend > 0 ? $settlementSpend : $walletSpend) / (1 + $rate);
                 $hasData = true;
+                $coveredStores->push($storeId);
             }
         }
 
         return [
             'kpi_ads_spend' => round($spend, 2),
             'kpi_ads_has_data' => $hasData,
+            'kpi_ads_missing_store_count' => $expectedStores->map(fn ($id) => (int) $id)->diff($coveredStores)->count(),
+            'kpi_ads_vat_percent' => $rate * 100,
             'kpi_ads_date_basis' => $useOrderDates ? 'order' : (($from || $to) ? 'settlement' : 'all'),
         ];
     }
@@ -136,13 +154,16 @@ class MarketplaceIncomeAdSpendService
             || $request->filled('search')
             || $request->boolean('cogs_zero')
             || $request->filled('ad_cost_filter')
-            || $request->filled('settlement_status');
+            || $request->filled('settlement_status')
+            || $request->filled('status')
+            || (($request->filled('order_date_from') || $request->filled('order_date_to'))
+                && ($request->filled('settlement_date_from') || $request->filled('settlement_date_to')));
 
         return $ads + [
             'kpi_ads_total_with_tax' => $adsTotal,
             'kpi_ads_scope' => $partialScope ? 'store_info_only' : 'applied',
             'kpi_profit_before_ads' => $profitBeforeAds,
-            'kpi_profit_after_ads' => $adsTotal === null || $partialScope ? null : round($profitBeforeAds - $adsTotal, 2),
+            'kpi_profit_after_ads' => $adsTotal === null || $partialScope || $ads['kpi_ads_missing_store_count'] > 0 ? null : round($profitBeforeAds - $adsTotal, 2),
         ];
     }
 }

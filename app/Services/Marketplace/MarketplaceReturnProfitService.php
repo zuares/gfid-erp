@@ -56,13 +56,20 @@ class MarketplaceReturnProfitService
         $mismatch = is_numeric($importedNet)
             ? (! is_numeric($settlement->final_income ?? null) || abs((float) $importedNet - (float) $settlement->final_income) >= 0.01)
             : (($reconciliation['status'] ?? null) === 'mismatch');
+        $finalIncome = $settlement->final_income ?? null;
+        $adjustment = $this->hasConfirmedAdjustment(
+            (float) ($settlement->drc_adjustable_refund ?? 0),
+            (float) ($settlement->reversal_amount ?? 0),
+            (float) ($finalIncome ?? 0)
+        );
+        // A positive payout can still be the pre-refund value. Require an
+        // independent imported net before treating a partial return as final.
+        $netConfirmed = is_numeric($finalIncome) && (
+            (is_numeric($importedNet) && abs((float) $importedNet - (float) $finalIncome) < 0.01)
+            || ((float) $finalIncome <= 0 && $adjustment)
+        );
         $unsettledReturn = $isReturn && (
-            empty($settlement->settlement_time)
-            || ! $this->hasConfirmedAdjustment(
-                (float) ($settlement->drc_adjustable_refund ?? 0),
-                (float) ($settlement->reversal_amount ?? 0),
-                (float) ($settlement->final_income ?? 0)
-            )
+            empty($settlement->settlement_time) || ! $adjustment || ! $netConfirmed
         );
 
         return ['mismatch' => $mismatch, 'unsettled_return' => $unsettledReturn];
