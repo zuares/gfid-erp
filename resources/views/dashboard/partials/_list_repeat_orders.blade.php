@@ -45,9 +45,12 @@
                                         {{ $row['order_number'] ?: '—' }}
                                     @endif
                                 </td>
-                                <td class="drepeat-order">
+                                <td class="drepeat-items">
                                     @forelse($row['items'] ?? [] as $item)
-                                        <div class="drepeat-item-line"><code>{{ $item['sku'] ?: '—' }}</code></div>
+                                        <div class="drepeat-item-line">
+                                            <code>{{ $item['sku'] ?: '—' }}</code>
+                                            @if(!empty($item['variant']))<div class="drepeat-variant">{{ $item['variant'] }}</div>@endif
+                                        </div>
                                     @empty
                                         —
                                     @endforelse
@@ -74,7 +77,10 @@
                                 </td>
                                 <td class="drepeat-items drepeat-mobile-secondary">
                                     @forelse($row['last_items'] ?? [] as $item)
-                                        <div class="drepeat-item-line"><code>{{ $item['sku'] ?: '—' }}</code></div>
+                                        <div class="drepeat-item-line">
+                                            <code>{{ $item['sku'] ?: '—' }}</code>
+                                            @if(!empty($item['variant']))<div class="drepeat-variant">{{ $item['variant'] }}</div>@endif
+                                        </div>
                                     @empty
                                         —
                                     @endforelse

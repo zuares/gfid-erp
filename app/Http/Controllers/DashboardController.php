@@ -936,15 +936,21 @@ class DashboardController extends Controller
                     ->unique()
                     ->values()
                     ->all();
+                $itemColumns = [
+                    'marketplace_order_id', 'order_id', 'marketplace_sku',
+                    'model_sku', 'item_sku', 'external_sku', 'qty',
+                ];
+                foreach (['variant_name', 'variant_snapshot'] as $column) {
+                    if (Schema::hasColumn('marketplace_order_items', $column)) {
+                        $itemColumns[] = $column;
+                    }
+                }
                 $items = DB::table('marketplace_order_items')
                     ->where(function ($query) use ($orderIds) {
                         $query->whereIn('marketplace_order_id', $orderIds)
                             ->orWhereIn('order_id', $orderIds);
                     })
-                    ->get([
-                        'marketplace_order_id', 'order_id', 'marketplace_sku',
-                        'model_sku', 'item_sku', 'external_sku', 'qty',
-                    ]);
+                    ->get($itemColumns);
 
                 foreach ($items as $item) {
                     $orderId = (int) ($item->marketplace_order_id ?: $item->order_id);
@@ -956,6 +962,8 @@ class DashboardController extends Controller
                     $normalizedSku = $this->normalizeMarketplaceBundleSku($sku, $item->qty ?? 0);
                     $itemsByOrder[$orderId][] = [
                         'sku' => $normalizedSku['sku'] !== '' ? $normalizedSku['sku'] : 'SKU belum ada',
+                        'variant' => trim((string) ($item->variant_name ?? ''))
+                            ?: trim((string) ($item->variant_snapshot ?? '')),
                         'qty' => $normalizedSku['qty'],
                     ];
                 }

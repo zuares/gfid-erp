@@ -327,6 +327,8 @@
     .drepeat-items { color: var(--dsh-muted); font-size: .7rem !important; }
     .drepeat-items code { color: var(--text, #0f172a); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .69rem; }
     .drepeat-item-line { line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
+    .drepeat-item-line + .drepeat-item-line { margin-top: .25rem; }
+    .drepeat-variant { color: var(--dsh-muted); font-family: inherit; font-size: .64rem; line-height: 1.3; }
     .drepeat-date { color: var(--dsh-muted); white-space: nowrap; font-size: .72rem !important; }
     body[data-theme="dark"] .drepeat-panel { border-color: color-mix(in srgb, var(--gf-color-brand, #5b5ce2) 52%, var(--dsh-border)); }
     body[data-theme="dark"] .drepeat-panel .dpanel-head { background: linear-gradient(90deg, color-mix(in srgb, var(--gf-color-brand, #5b5ce2) 22%, var(--dsh-surface, #0f172a)), var(--dsh-surface, #0f172a)); border-bottom-color: color-mix(in srgb, var(--gf-color-brand, #5b5ce2) 30%, var(--dsh-border)); }
