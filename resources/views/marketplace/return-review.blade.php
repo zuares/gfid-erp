@@ -131,6 +131,7 @@
                     $order = $row['order'];
                     $orderStatus = strtoupper((string) ($order->order_status ?: $order->status));
                     $failedDelivery = (bool) $order->review_failed_delivery;
+                    $warehouseReceipt = $row['warehouse_receipt'] ?? null;
                 @endphp
                 <article class="rr-order">
                     <header class="rr-order-row">
@@ -201,6 +202,12 @@
                         </div>
                         <div class="rr-cell">
                             <span class="rr-mobile-label">Status</span>
+                            @if ($warehouseReceipt)
+                                <x-gf.badge :tone="$warehouseReceipt['received_qty'] >= $warehouseReceipt['expected_qty'] ? 'success' : 'warning'">
+                                    {{ $warehouseReceipt['received_qty'] >= $warehouseReceipt['expected_qty'] ? 'Diterima penjual' : 'Sebagian diterima' }}
+                                </x-gf.badge>
+                                <small>{{ $warehouseReceipt['received_qty'] }} / {{ $warehouseReceipt['expected_qty'] }} item</small>
+                            @endif
                             <x-gf.badge :tone="$row['state'] === 'pending' ? 'warning' : 'success'">
                                 {{ $row['state'] === 'pending' ? 'Perlu ditinjau' : 'Sudah ditinjau' }}
                             </x-gf.badge>
@@ -228,6 +235,14 @@
                                 @empty
                                     <x-gf.button variant="ghost" disabled title="Nomor retur belum tersedia">Lacak retur</x-gf.button>
                                 @endforelse
+                            @endif
+                            @if ($canReviewWarehouse && $warehouseReceipt)
+                                @foreach ($warehouseReceipt['documents'] as $document)
+                                    <x-gf.button variant="ghost" :href="route('sales.shipment_returns.edit', $document['id'])"
+                                        :aria-label="'Buka retur gudang '.($document['code'] ?: '#'.$document['id'])">
+                                        <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Buka retur gudang
+                                    </x-gf.button>
+                                @endforeach
                             @endif
                         </div>
                     </header>
@@ -270,6 +285,21 @@
                         @endif
                     </details>
 
+                    @if ($warehouseReceipt)
+                        <details class="rr-details rr-warehouse" open>
+                            <summary>Dokumen retur gudang</summary>
+                            @foreach ($warehouseReceipt['documents'] as $document)
+                                <div class="rr-receipt-head rr-receipt">
+                                    <strong>{{ $document['code'] ?: '#'.$document['id'] }}</strong>
+                                    <span>{{ $document['status'] === 'posted' ? 'Stok sudah diposting' : 'Stok belum diposting' }}</span>
+                                    @if ($canReviewWarehouse)
+                                        <x-gf.button variant="ghost" :href="route('sales.shipment_returns.edit', $document['id'])">Buka retur gudang</x-gf.button>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </details>
+                    @endif
+
                     @if ($row['receipts'])
                         <details class="rr-details rr-warehouse">
                             <summary>Penerimaan gudang</summary>
@@ -279,9 +309,6 @@
                                         <div class="rr-receipt-head">
                                             <strong>Item #{{ $itemId }} · Qty {{ $entry['qty'] }}</strong>
                                             <span>{{ ['pending' => 'Belum diperiksa', 'sellable' => 'Layak jual', 'damaged' => 'Rusak'][$entry['status']] ?? $entry['status'] }}</span>
-                                            @if ($canReviewWarehouse)
-                                                <x-gf.button variant="ghost" :href="route('sales.shipment_returns.show', $entry['return_id'])">Buka retur gudang</x-gf.button>
-                                            @endif
                                         </div>
                                         @if ($canReviewWarehouse)
                                             <form method="POST" action="{{ route('sales.shipment_returns.profit_disposition', [$entry['return_id'], $entry['line_id']]) }}" class="rr-form">

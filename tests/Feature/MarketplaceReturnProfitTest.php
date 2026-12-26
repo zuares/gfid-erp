@@ -278,6 +278,26 @@ class MarketplaceReturnProfitTest extends TestCase
             ->assertOk()->assertSee('RET-1')->assertSee('FAIL-2')->assertViewHas('type', 'all');
     }
 
+    public function test_review_links_scanned_items_to_warehouse_return_without_posting_stock(): void
+    {
+        $f = $this->fixture();
+        $header = $f['receipt']->header()->firstOrFail();
+        $header->update(['status' => 'draft']);
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-SCAN']);
+        $response = $this->actingAs($owner)->get(route('marketplace.return-review'));
+        $response->assertOk()->assertSee('Sebagian diterima')->assertSee('Stok belum diposting')
+            ->assertSee(route('sales.shipment_returns.edit', $header->id));
+        $this->assertDatabaseHas('shipment_returns', ['id' => $header->id, 'status' => 'draft']);
+
+        $f['receipt']->update(['qty' => 2]);
+        ShipmentReturnOrderScanItem::where('shipment_return_line_id', $f['receipt']->id)->update(['qty_scanned' => 2]);
+        $this->get(route('marketplace.return-review'))->assertOk()->assertSee('Diterima penjual');
+
+        ShipmentReturnOrderScanItem::where('shipment_return_line_id', $f['receipt']->id)->update(['qty_scanned' => 0]);
+        $this->get(route('marketplace.return-review'))->assertOk()->assertDontSee('Diterima penjual')->assertDontSee('Sebagian diterima')
+            ->assertDontSee(route('sales.shipment_returns.edit', $header->id));
+    }
+
     public function test_review_can_search_by_tracking_number_and_show_tracking_action(): void
     {
         $f = $this->fixture();

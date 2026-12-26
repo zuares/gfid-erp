@@ -6,12 +6,13 @@ use App\Models\MarketplaceOrder;
 use App\Models\MarketplaceReturn;
 use App\Models\Store;
 use App\Services\Marketplace\MarketplaceReturnProfitService;
+use App\Services\Marketplace\MarketplaceReturnWarehouseReceiptService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class MarketplaceReturnReviewController extends Controller
 {
-    public function index(Request $request, MarketplaceReturnProfitService $profit)
+    public function index(Request $request, MarketplaceReturnProfitService $profit, MarketplaceReturnWarehouseReceiptService $warehouse)
     {
         $filters = $request->validate([
             'status' => ['nullable', 'in:pending,reviewed,all'],
@@ -153,6 +154,7 @@ class MarketplaceReturnReviewController extends Controller
         });
         // Fetch return identifiers only for the displayed page, matching within each store.
         if ($rows) {
+            $warehouseReceipts = $warehouse->forReviewRows($rows);
             $orders = collect($rows)->pluck('order');
             $numbers = $orders->flatMap(fn ($order) => [$order->channel_order_id, $order->external_order_id])->filter()->unique();
             $returns = MarketplaceReturn::query()
@@ -163,6 +165,7 @@ class MarketplaceReturnReviewController extends Controller
                 ->groupBy(fn ($return) => $return->store_id.'|'.$return->order_sn);
             foreach ($rows as &$row) {
                 $order = $row['order'];
+                $row['warehouse_receipt'] = $warehouseReceipts[$order->id] ?? null;
                 $row['returns'] = collect([$order->channel_order_id, $order->external_order_id])->filter()->unique()
                     ->flatMap(fn ($number) => $returns->get($order->store_id.'|'.$number, collect()))
                     ->unique('id')->values();

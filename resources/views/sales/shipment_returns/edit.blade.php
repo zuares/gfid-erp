@@ -1161,6 +1161,15 @@
         .qty-edit-input { width: 58px; min-height: 38px; font-size: 1rem; }
         .btn-del { width: 36px; height: 36px; }
     }
+    .sr-entry-form { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
+    .sr-entry-form label { display: grid; gap: .25rem; color: var(--sr-muted); font-size: .76rem; font-weight: 600; }
+    .sr-entry-form .sr-entry-field { flex: 1 1 160px; min-width: 0; }
+    .sr-entry-form .sr-entry-qty { width: 76px; }
+    .sr-entry-form .form-control { min-height: 38px; }
+    .sr-item-entry { padding: .7rem; border-top: 1px solid rgba(148, 163, 184, .2); }
+    @media (max-width: 480px) {
+        .sr-entry-form .sr-entry-field { flex-basis: 100%; }
+    }
 </style>
 @endpush
 
@@ -1314,6 +1323,16 @@
         @endif
 
         <div class="sr-panel sr-order-section">
+            @if ($shipmentReturn->status === 'draft')
+                <div class="sr-panel-body">
+                    <form class="sr-entry-form" id="addOrderForm">
+                        <label class="sr-entry-field" for="addOrderNumber">Nomor order
+                            <input class="form-control" id="addOrderNumber" name="order_number" maxlength="100" placeholder="Ketik atau scan nomor order" autocomplete="off" required>
+                        </label>
+                        <button type="submit" class="sr-btn sr-btn-primary">Tambah order</button>
+                    </form>
+                </div>
+            @endif
             <div class="sr-order-tools" id="orderTools">
                 <input type="search" id="orderSearch" class="form-control sr-order-search" placeholder="Cari order" autocomplete="off">
             </div>
@@ -1367,6 +1386,7 @@
     const submitBtn = document.getElementById('submitBtn');
     const orderTools = document.getElementById('orderTools');
     const orderSearch = document.getElementById('orderSearch');
+    const addOrderForm = document.getElementById('addOrderForm');
     const orderPanelBody = document.querySelector('.sr-order-panel-body');
     const devOrderCommand = document.getElementById('devOrderCommand');
     const devToggleOrdersBtn = document.getElementById('devToggleOrdersBtn');
@@ -1399,6 +1419,35 @@
     let nativeCameraDetecting = false;
 
     function normalize(value) { return String(value || '').trim().toUpperCase(); }
+    async function postEntry(url, data) {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': csrf,
+            },
+            body: JSON.stringify(data),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.message || 'Data gagal disimpan.');
+        return payload;
+    }
+    function showEntryError(form, message) {
+        let error = form.querySelector('[data-entry-error]');
+        if (!error) {
+            error = document.createElement('div');
+            error.dataset.entryError = '';
+            error.className = 'text-danger small w-100';
+            error.setAttribute('role', 'alert');
+            form.appendChild(error);
+        }
+        error.textContent = message;
+    }
+    function clearEntryError(form) {
+        form.querySelector('[data-entry-error]')?.remove();
+    }
     function formatScanTime(value) {
         if (!value) return 'Belum ada timestamp';
         const date = new Date(value);
@@ -1814,7 +1863,7 @@
         state.orders.forEach(order => {
             delete order.items[String(lineId)];
         });
-        state.orders = state.orders.filter(order => Object.keys(order.items).length > 0);
+        state.orders = state.orders.filter(order => order.code !== 'MANUAL' || Object.keys(order.items).length > 0);
         if (state.expanded && !state.orders.some(order => order.code === state.expanded)) {
             state.expanded = state.current || state.orders[state.orders.length - 1]?.code || null;
         }
@@ -1877,6 +1926,17 @@
                         </div>
                     </button>
                     <div class="sr-item-list">
+                        ${isDraft && order.code !== 'MANUAL' ? `
+                            <form class="sr-entry-form sr-item-entry" data-add-item="${esc(order.code)}">
+                                <label class="sr-entry-field">Kode / barcode item
+                                    <input class="form-control" name="scan_code" placeholder="Kode item" maxlength="255" autocomplete="off" required>
+                                </label>
+                                <label>Qty
+                                    <input class="form-control sr-entry-qty" name="qty" type="number" min="1" step="1" value="1" required>
+                                </label>
+                                <button type="submit" class="sr-btn">Tambah item</button>
+                            </form>
+                        ` : ''}
                         ${items.length ? `
                             <table class="sr-return-table">
                                 <thead>
@@ -2326,6 +2386,72 @@
     });
 
     if (isDraft) {
+        addOrderForm?.addEventListener('submit', async event => {
+            event.preventDefault();
+            const input = addOrderForm.elements.order_number;
+            const code = normalize(input.value);
+            if (!code) return;
+            const button = addOrderForm.querySelector('button[type="submit"]');
+            clearEntryError(addOrderForm);
+            button.disabled = true;
+            try {
+                const payload = await postEntry(scanOrderUrl, { order_number: code });
+                if (state.flow !== 'order_first') setFlow('order_first');
+                const order = ensureOrder(payload.order.code, {
+                    label: payload.order.label,
+                    scannedAt: payload.order.scanned_at,
+                });
+                input.value = '';
+                scrollTarget = { orderCode: order.code, lineId: null };
+                setMode('item');
+                toast('ok', payload.message);
+                setTimeout(() => ordersWrap.querySelector('.sr-order-active [data-add-item] input[name="scan_code"]')?.focus(), 80);
+            } catch (error) {
+                showEntryError(addOrderForm, error.message || 'Order gagal disimpan.');
+            } finally {
+                button.disabled = false;
+            }
+        });
+        ordersWrap.addEventListener('submit', async event => {
+            const form = event.target.closest('[data-add-item]');
+            if (!form) return;
+            event.preventDefault();
+            const code = normalize(form.elements.scan_code.value);
+            const qty = Number(form.elements.qty.value);
+            if (!code || !Number.isInteger(qty) || qty < 1) return;
+            const orderCode = form.dataset.addItem;
+            const button = form.querySelector('button[type="submit"]');
+            clearEntryError(form);
+            button.disabled = true;
+            try {
+                const payload = await postEntry(scanUrl, { scan_code: code, qty, order_number: orderCode });
+                const current = state.current;
+                const expanded = state.expanded;
+                upsertItem(orderCode, {
+                    line_id: payload.line.id,
+                    item_id: payload.line.item_id,
+                    code: payload.line.item_code,
+                    name: payload.line.item_name,
+                    qty: payload.line.qty,
+                    scanned_at: payload.line.scanned_at,
+                    update_url: payload.line.update_qty_url,
+                });
+                if (current !== orderCode) {
+                    state.current = current;
+                    state.expanded = expanded;
+                    scrollTarget = null;
+                }
+                render();
+                toast('ok', `+${qty} ${payload.line.item_code}`);
+                if (current === orderCode) {
+                    setTimeout(() => ordersWrap.querySelector('.sr-order-active [data-add-item] input[name="scan_code"]')?.focus({ preventScroll: true }), 80);
+                }
+            } catch (error) {
+                showEntryError(form, error.message || 'Item gagal disimpan.');
+            } finally {
+                button.disabled = false;
+            }
+        });
         setFlow(initialScanFlow);
         cameraBtn?.addEventListener('click', openCamera);
         cameraClose?.addEventListener('click', closeCamera);
@@ -2381,6 +2507,7 @@
             });
         }
         const refocusScanner = () => {
+            if (document.activeElement?.matches('input:not(#scanInput), textarea, select')) return;
             if (!devOrderCommand || devOrderCommand.hidden) focusScan({ preventScroll: true });
         };
         window.addEventListener('load', refocusScanner);
