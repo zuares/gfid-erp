@@ -4074,7 +4074,7 @@ class MarketplaceController extends Controller
             if (! $summaryOnly) {
                 $sortValue = function ($s) use ($sortBy) {
                     if ($sortBy === 'ordered_at') {
-                        return $s->order?->ordered_at?->timestamp ?? 0;
+                        return ($s->order?->ordered_at ?? $s->order?->order_date)?->timestamp ?? 0;
                     }
                     if ($sortBy === 'final_income') {
                         return $this->settlementSortIncome($s);

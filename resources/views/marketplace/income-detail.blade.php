@@ -1496,6 +1496,7 @@
     let searchTimer = null;
     let sortBy = 'settlement_time';
     let sortDir = 'desc';
+    let sortCustomized = false;
     let currentTab = 'cair';
     let currentSubTab = '';
     let lastMeta = null;
@@ -1595,6 +1596,7 @@
     }
 
     window.toggleSort = function(col) {
+        sortCustomized = true;
         if (sortBy === col) {
             sortDir = sortDir === 'asc' ? 'desc' : 'asc';
         } else {
@@ -1625,7 +1627,8 @@
             sub_tab: currentSubTab,
             page: currentPage,
             sortBy: sortBy,
-            sortDir: sortDir
+            sortDir: sortDir,
+            sort_customized: sortCustomized
         }));
     }
 
@@ -1666,8 +1669,9 @@
         }
         updateSubTabs();
         currentPage = state.page || 1;
-        sortBy = state.sortBy || 'settlement_time';
-        sortDir = state.sortDir || 'desc';
+        sortCustomized = state.sort_customized === true;
+        sortBy = sortCustomized ? (state.sortBy || 'settlement_time') : (currentTab === 'semua' ? 'ordered_at' : (state.sortBy || 'settlement_time'));
+        sortDir = sortCustomized ? (state.sortDir || 'desc') : 'desc';
 
         return state;
     }
@@ -1746,7 +1750,15 @@
             $('productTopSummary').hidden = true;
             $('productTopSummary').innerHTML = '';
         }
-        if (previousTab !== currentTab) currentSubTab = '';
+        if (previousTab === currentTab && currentTab === 'semua' && currentSubTab) {
+            currentSubTab = '';
+        }
+        if (previousTab !== currentTab) {
+            currentSubTab = '';
+            sortCustomized = false;
+            sortBy = currentTab === 'semua' ? 'ordered_at' : 'settlement_time';
+            sortDir = 'desc';
+        }
         updateSubTabs();
         updateIncomeModeLabels();
         goFirstPage();
@@ -1763,6 +1775,9 @@
         currentPage = 1;
         currentTab = 'cair';
         currentSubTab = '';
+        sortBy = 'settlement_time';
+        sortDir = 'desc';
+        sortCustomized = false;
         orderDateCustomized = false;
         settlementDateCustomized = false;
         updateSubTabs();
@@ -2354,12 +2369,15 @@
 
     function getOrderStatusMeta(status) {
         const st = String(status || '').toUpperCase();
-        if (st === 'COMPLETED') return { label: 'Selesai', cls: 'success', icon: 'bi-check-circle-fill' };
-        if (['READY_TO_SHIP', 'PROCESSED', 'MATCHED', 'PACKED', 'DIKEMAS'].includes(st)) {
+        if (['COMPLETED', 'SELESAI'].includes(st)) return { label: 'Selesai', cls: 'success', icon: 'bi-check-circle-fill' };
+        if (st === 'TO_CONFIRM_RECEIVE') return { label: 'Menunggu konfirmasi', cls: 'primary', icon: 'bi-clock-history' };
+        if (['DELIVERED', 'RECEIVED'].includes(st)) return { label: 'Diterima', cls: 'primary', icon: 'bi-box2' };
+        if (st === 'IN_CANCEL') return { label: 'Menunggu pembatalan', cls: 'warning', icon: 'bi-clock-history' };
+        if (['READY_TO_SHIP', 'READY_TO_HANDOVER', 'PROCESSED', 'MATCHED', 'PACKED', 'DIKEMAS'].includes(st)) {
             return { label: 'Dikemas', cls: 'warning', icon: 'bi-box-seam' };
         }
         if (st === 'SHIPPED' || st === 'DIKIRIM') return { label: 'Dikirim', cls: 'primary', icon: 'bi-truck' };
-        if (['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND'].includes(st)) return { label: 'Batal / Return', cls: 'danger', icon: 'bi-x-circle-fill' };
+        if (['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND', 'REFUNDED'].includes(st)) return { label: 'Batal / Return', cls: 'danger', icon: 'bi-x-circle-fill' };
         if (st === 'TO_RETURN' || st === 'RETURNING') return { label: 'Return', cls: 'warning', icon: 'bi-arrow-return-left' };
         if (st) return { label: st.replace(/_/g, ' '), cls: 'neutral', icon: 'bi-info-circle' };
         return { label: 'Unknown', cls: 'neutral', icon: 'bi-info-circle' };
@@ -2410,7 +2428,7 @@
         };
 
         const tabLabel = tabLabels[currentTab] || 'Semua Order';
-        const subLabel = ['belum_cair', 'semua'].includes(currentTab) && currentSubTab ? ` • ${subLabels[currentSubTab] || currentSubTab}` : '';
+        const subLabel = ['belum_cair', 'semua'].includes(currentTab) && currentSubTab ? ` • ${subLabels[currentSubTab] || currentSubTab}` : (currentTab === 'semua' ? ' • Semua status' : '');
         if (!paginationData) {
             el.textContent = `${tabLabel}${subLabel} • Memuat data…`;
             return;
@@ -2687,8 +2705,9 @@
                     : '';
                 const statusMeta = isBookingOnly
                     ? { label: 'Booking • Belum Match', cls: 'warning', icon: 'bi-lightning-charge-fill' }
-                    : getOrderStatusMeta(s.order?.order_status || s.order_status);
-                const orderDateText = s.order?.ordered_at ? fmtShortDate(s.order.ordered_at) : '—';
+                    : getOrderStatusMeta(s.order?.order_status || s.order?.status || s.order_status);
+                const orderDate = s.order?.ordered_at || s.order?.order_date;
+                const orderDateText = orderDate ? fmtShortDate(orderDate) : '—';
                 const settlementDateText = s.settlement_time
                     ? fmtShortDate(s.settlement_time)
                     : (s.estimated_payout_at ? `Est. ${fmtShortDate(s.estimated_payout_at)}` : 'Belum cair');
