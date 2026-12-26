@@ -183,13 +183,9 @@
                                         @else
                                             <strong>—</strong>
                                         @endif
-                                        @if (filled($return->return_sn))
-                                            <small class="rr-live-tracking" data-rr-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/returns/'.rawurlencode($return->return_sn).'/tracking') }}" aria-live="polite">Memuat status pengiriman…</small>
-                                        @endif
                                     </div>
                                 @endforeach
                             @endif
-                            <small>{{ $order->delivery_failed && in_array($orderStatus, ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE'], true) ? 'Pengiriman gagal' : ($statusLabels[$orderStatus] ?? $orderStatus) }}</small>
                         </div>
                         <div class="rr-cell">
                             <span class="rr-mobile-label">Produk</span>
@@ -208,6 +204,13 @@
                         </div>
                         <div class="rr-cell rr-status-cell">
                             <span class="rr-mobile-label">Status</span>
+                            @if (! $failedDelivery)
+                                @foreach ($row['returns']->filter(fn ($return) => filled($return->return_sn)) as $return)
+                                    <small class="rr-live-tracking" data-rr-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/returns/'.rawurlencode($return->return_sn).'/tracking') }}" aria-live="polite">Memuat status…</small>
+                                @endforeach
+                            @else
+                                <small class="rr-live-tracking">Pengiriman gagal</small>
+                            @endif
                             @if ($warehouseReceipt)
                                 <div class="rr-status-stack">
                                     <x-gf.badge class="rr-status-badge" :tone="$complete ? 'success' : 'warning'">

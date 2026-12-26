@@ -205,7 +205,7 @@
                     retry.className = 'rr-tracking-retry';
                     retry.textContent = 'Coba lagi';
                     retry.addEventListener('click', () => {
-                        node.textContent = 'Memuat status pengiriman…';
+                        node.textContent = 'Memuat status…';
                         trackingQueue.push(node);
                         pumpTrackingQueue();
                     }, { once: true });

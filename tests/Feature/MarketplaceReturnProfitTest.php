@@ -422,10 +422,11 @@ class MarketplaceReturnProfitTest extends TestCase
             'tracking_number' => 'AWB-RETURN', 'status' => 'REQUESTED',
         ]);
         $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-LIVE']);
-        $this->actingAs($owner)->get(route('marketplace.return-review', ['type' => 'return']))
+        $response = $this->actingAs($owner)->get(route('marketplace.return-review', ['type' => 'return']))
             ->assertOk()->assertSee('data-rr-tracking-url=', false)
             ->assertSee('/api/marketplace/stores/'.$f['store']->id.'/returns/RETURN-TRACK/tracking')
-            ->assertSee('Memuat status pengiriman');
+            ->assertSee('Memuat status…');
+        $this->assertMatchesRegularExpression('/rr-status-cell[^>]*>.*?data-rr-tracking-url=/s', $response->getContent());
     }
 
     public function test_review_displays_marketplace_product_and_financial_details(): void
