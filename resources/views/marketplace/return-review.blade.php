@@ -42,9 +42,9 @@
 
     <section class="rr-summary" aria-label="Ringkasan peninjauan">
         @foreach ([
-            ['HPP menunggu peninjauan', $rupiah($totals['pending_cogs']), 'Barang belum diperiksa, masih membebani profit', 'warning', 'bi-clock-history'],
-            ['HPP dipulihkan', $rupiah($totals['recovered_cogs']), 'Barang kembali dan memiliki nilai persediaan', 'success', 'bi-check-circle'],
-            ['Kerugian retur', $rupiah($totals['loss']), 'Barang hilang atau nilai barang rusak', 'danger', 'bi-graph-down'],
+            ['HPP menunggu penerimaan', $rupiah($totals['pending_cogs']), 'Barang belum diterima atau hasilnya belum ditetapkan', 'warning', 'bi-clock-history'],
+            ['HPP dipulihkan', $rupiah($totals['recovered_cogs']), 'Nilai barang yang dapat dipulihkan', 'success', 'bi-check-circle'],
+            ['Kerugian HPP retur', $rupiah($totals['loss']), 'Barang hilang atau penurunan nilai', 'danger', 'bi-graph-down'],
             ['Total refund', $rupiah($totals['refund']), 'Refund tercatat pada settlement marketplace', 'info', 'bi-currency-dollar'],
             ['Retur belum ditinjau', number_format($totals['pending_count'], 0, ',', '.'), 'Jumlah order yang perlu ditindaklanjuti', 'brand', 'bi-box-seam'],
         ] as [$label, $value, $note, $tone, $icon])
@@ -335,7 +335,7 @@
                                                 @csrf
                                                 @method('PATCH')
                                                 <x-gf.select-field :id="'rr-condition-'.$entry['line_id']" label="Kondisi barang" name="profit_disposition" icon="bi-box-seam">
-                                                        @foreach (['pending' => 'Belum diperiksa', 'sellable' => 'Layak jual', 'damaged' => 'Rusak'] as $value => $label)
+                                                        @foreach (['sellable' => 'Layak jual', 'damaged' => 'Rusak'] as $value => $label)
                                                             <option value="{{ $value }}" @selected($entry['status'] === $value)>{{ $label }}</option>
                                                         @endforeach
                                                 </x-gf.select-field>

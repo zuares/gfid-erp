@@ -707,7 +707,7 @@ class ShipmentReturnController extends Controller
     public function reviewProfitDisposition(Request $request, ShipmentReturn $shipmentReturn, ShipmentReturnLine $line)
     {
         $data = $request->validate([
-            'profit_disposition' => ['required', 'in:pending,sellable,damaged'],
+            'profit_disposition' => ['required', 'in:sellable,damaged'],
             'recoverable_unit_cost' => ['nullable', 'required_if:profit_disposition,damaged', 'numeric', 'min:0', 'max:99999999999999'],
         ]);
 
@@ -716,12 +716,11 @@ class ShipmentReturnController extends Controller
             abort_unless($header->status === 'posted', 422, 'Retur harus sudah diterima.');
             $record = ShipmentReturnLine::query()->where('shipment_return_id', $header->id)
                 ->lockForUpdate()->findOrFail($line->id);
-            $pending = $data['profit_disposition'] === 'pending';
             $record->update([
                 'profit_disposition' => $data['profit_disposition'],
                 'recoverable_unit_cost' => $data['profit_disposition'] === 'damaged' ? $data['recoverable_unit_cost'] : null,
-                'profit_reviewed_at' => $pending ? null : now(),
-                'profit_reviewed_by' => $pending ? null : Auth::id(),
+                'profit_reviewed_at' => now(),
+                'profit_reviewed_by' => Auth::id(),
             ]);
         });
 
@@ -800,6 +799,13 @@ class ShipmentReturnController extends Controller
                     unitCost: $unitCost,
                     affectLotCost: false,
                 );
+                if (in_array($line->profit_disposition, [null, '', 'pending'], true)) {
+                    $line->update([
+                        'profit_disposition' => 'sellable',
+                        'profit_reviewed_at' => now(),
+                        'profit_reviewed_by' => auth()->id(),
+                    ]);
+                }
             }
 
             if ($totalQty <= 0) {

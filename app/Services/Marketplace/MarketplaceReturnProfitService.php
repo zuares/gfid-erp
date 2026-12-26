@@ -87,7 +87,7 @@ class MarketplaceReturnProfitService
     /** Return requests are evidence for review, not proof of a refund or restock. */
     public function returnOrders(iterable $orders): array
     {
-        $orders = collect($orders)->filter(fn ($o) => filled($o->channel_order_id ?? null));
+        $orders = collect($orders)->filter(fn ($o) => filled($o->channel_order_id ?? null) || filled($o->external_order_id ?? null));
         if ($orders->isEmpty()) {
             return [];
         }
@@ -119,7 +119,7 @@ class MarketplaceReturnProfitService
      */
     public function dispositions(iterable $orders): array
     {
-        $orders = collect($orders)->filter(fn ($o) => filled($o->channel_order_id ?? null));
+        $orders = collect($orders)->filter(fn ($o) => filled($o->channel_order_id ?? null) || filled($o->external_order_id ?? null));
         if ($orders->isEmpty() || ! Schema::hasColumn('shipment_return_lines', 'profit_disposition')) {
             return [];
         }
@@ -130,35 +130,22 @@ class MarketplaceReturnProfitService
             }
             return $result;
         }
-        $lookup = MarketplaceReturnOrderLookup::aliasesForOrders($orders);
-        $numbers = MarketplaceReturnOrderLookup::aliasNumbers($lookup);
-        if (! $numbers) {
-            return [];
-        }
-        $rows = DB::table('shipment_return_order_scan_items as si')
-            ->join('shipment_return_order_scans as sc', 'sc.id', '=', 'si.shipment_return_order_scan_id')
-            ->join('shipment_return_lines as l', 'l.id', '=', 'si.shipment_return_line_id')
-            ->join('shipment_returns as r', 'r.id', '=', 'l.shipment_return_id')
-            ->whereColumn('sc.shipment_return_id', 'r.id')
-            ->whereColumn('si.item_id', 'l.item_id')
-            ->where('r.status', 'posted')
-            ->whereIn('r.store_id', $orders->pluck('store_id')->unique())
-            ->whereIn(DB::raw('UPPER(TRIM(sc.order_number))'), $numbers)
-            ->select('r.store_id', 'sc.order_number', 'l.id', 'l.item_id', 'l.qty', 'si.qty_scanned',
-                'l.profit_disposition', 'l.recoverable_unit_cost', 'r.id as return_id')->orderBy('l.id')->get();
+        $rows = app(MarketplaceReturnWarehouseScanQuery::class)->forOrders($orders, ['posted']);
         $result = [];
         $seen = [];
         foreach ($rows as $row) {
-            $orderId = $lookup[$row->store_id.'|'.MarketplaceReturnOrderLookup::normalize($row->order_number)] ?? null;
-            if (! $orderId || isset($seen[$row->id])) {
+            $orderId = $row->order_id;
+            if (isset($seen[$row->line_id])) {
                 continue;
             }
-            $seen[$row->id] = true;
+            $seen[$row->line_id] = true;
             $result[$orderId][(int) $row->item_id][] = [
-                'line_id' => (int) $row->id,
+                'line_id' => (int) $row->line_id,
                 'return_id' => (int) $row->return_id,
                 'qty' => max(0, min((int) $row->qty, (int) $row->qty_scanned)),
-                'status' => (string) $row->profit_disposition,
+                // Posting to WH-RTS confirms inspection and stock acceptance.
+                'status' => in_array($row->profit_disposition, [null, '', 'pending'], true)
+                    ? 'sellable' : (string) $row->profit_disposition,
                 'unit' => $row->recoverable_unit_cost === null ? null : (float) $row->recoverable_unit_cost,
             ];
         }
@@ -215,6 +202,7 @@ class MarketplaceReturnProfitService
             $byItem[(int) ($item->id ?? 0)] = round($itemRecovered, 2);
         }
 
-        return ['recovered' => round($recovered, 2), 'pending' => round($pending, 2), 'loss' => round($loss, 2), 'by_item' => $byItem];
+        return ['recovered' => round($recovered, 2), 'pending' => round($pending, 2),
+            'loss' => round($loss, 2), 'by_item' => $byItem];
     }
 }

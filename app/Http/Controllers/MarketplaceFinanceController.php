@@ -122,7 +122,7 @@ class MarketplaceFinanceController extends Controller
         $settlementQuery = MarketplaceOrderSettlement::with([
             'store:id,name,channel_id',
             'store.channel:id,code,name',
-            'order:id,store_id,channel_order_id,external_order_id,return_remainder_outcome,booking_sn,order_status,status,ordered_at,shipped_at,delivery_failed,tracking_status,raw_json,subtotal_items,total_paid_customer',
+            'order:id,store_id,channel_order_id,external_order_id,shipping_awb_no,return_remainder_outcome,booking_sn,order_status,status,ordered_at,shipped_at,delivery_failed,tracking_status,raw_json,subtotal_items,total_paid_customer',
             'order.incomeEstimate:id,marketplace_order_id,estimated_escrow_amount,estimated_payout_at,income_status,status_description,synced_at',
             'order.items:id,marketplace_order_id,hpp_snapshot,hpp_total_snapshot,internal_item_id,item_id,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,price',
         ]);

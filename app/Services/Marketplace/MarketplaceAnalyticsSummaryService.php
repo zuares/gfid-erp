@@ -3926,7 +3926,7 @@ class MarketplaceAnalyticsSummaryService
             $filters,
             'mo'
         )->select([
-            'mo.id', 'mo.store_id', 'mo.channel_order_id', 'mo.shipped_at', 'mo.delivery_failed', 'mo.return_remainder_outcome', 'mo.order_status', 'mo.status', 'mo.total_amount',
+            'mo.id', 'mo.store_id', 'mo.channel_order_id', 'mo.external_order_id', 'mo.shipping_awb_no', 'mo.shipped_at', 'mo.delivery_failed', 'mo.return_remainder_outcome', 'mo.order_status', 'mo.status', 'mo.total_amount',
             'mo.total_paid_customer', 'mo.subtotal_items', 'mo.raw_json as order_raw_json',
             'ms.raw_json as settlement_raw_json', 'ms.buyer_payment_amount', 'ms.seller_voucher',
             'ms.final_income', 'ms.settlement_time', 'ms.drc_adjustable_refund',

@@ -18,7 +18,7 @@ class MarketplaceReturnOrderLookup
     public static function aliasesForOrders(iterable $orders): array
     {
         $orders = collect($orders);
-        $numbers = $orders->flatMap(fn ($order) => [$order->channel_order_id ?? null, $order->external_order_id ?? null])
+        $numbers = $orders->flatMap(fn ($order) => [$order->channel_order_id ?? null, $order->external_order_id ?? null, $order->shipping_awb_no ?? null])
             ->map([self::class, 'normalize'])->filter()->unique()->values();
         if ($numbers->isEmpty()) {
             return [];
@@ -30,7 +30,7 @@ class MarketplaceReturnOrderLookup
         $byOrder = $returns->groupBy(fn ($return) => $return->store_id.'|'.self::normalize($return->order_sn));
         $candidates = [];
         foreach ($orders as $order) {
-            foreach (array_unique([self::normalize($order->channel_order_id ?? null), self::normalize($order->external_order_id ?? null)]) as $number) {
+            foreach (array_unique([self::normalize($order->channel_order_id ?? null), self::normalize($order->external_order_id ?? null), self::normalize($order->shipping_awb_no ?? null)]) as $number) {
                 if ($number === '') {
                     continue;
                 }
@@ -61,6 +61,71 @@ class MarketplaceReturnOrderLookup
     }
 
     /**
+     * Resolve legacy warehouse identifiers only when they identify one order
+     * across all stores. Never infer a store from a number's format.
+     *
+     * @return array<string, array{order_id:int, store_id:int}>
+     */
+    public static function uniqueOrdersForIdentifiers(iterable $identifiers): array
+    {
+        $numbers = collect($identifiers)->map([self::class, 'normalize'])->filter()->unique()->values();
+        $candidates = [];
+        foreach ($numbers->chunk(300) as $chunk) {
+            $returns = MarketplaceReturn::query()
+                ->whereRaw("UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')")
+                ->where(function ($query) use ($chunk) {
+                    $query->whereIn(DB::raw('UPPER(TRIM(return_sn))'), $chunk)
+                        ->orWhereIn(DB::raw('UPPER(TRIM(tracking_number))'), $chunk);
+                })->get(['store_id', 'order_sn', 'return_sn', 'tracking_number']);
+            $orderNumbers = $chunk->merge($returns->pluck('order_sn')->map([self::class, 'normalize']))->unique();
+            $orders = \App\Models\MarketplaceOrder::query()
+                ->where(function ($query) use ($orderNumbers) {
+                    $query->whereIn(DB::raw('UPPER(TRIM(channel_order_id))'), $orderNumbers)
+                        ->orWhereIn(DB::raw('UPPER(TRIM(external_order_id))'), $orderNumbers)
+                        ->orWhereIn(DB::raw('UPPER(TRIM(shipping_awb_no))'), $orderNumbers);
+                })->get(['id', 'store_id', 'channel_order_id', 'external_order_id', 'shipping_awb_no']);
+            $aliases = self::aliasesForOrders($orders);
+            $wanted = array_fill_keys($chunk->all(), true);
+            $stores = $orders->keyBy('id');
+            foreach ($aliases as $key => $orderId) {
+                [, $number] = explode('|', $key, 2);
+                if (isset($wanted[$number])) {
+                    $candidates[$number][$orderId] = (int) $stores[$orderId]->store_id;
+                }
+            }
+            // aliasesForOrders omits ambiguous aliases within a store. Include
+            // their candidates too, so an alias cannot appear uniquely resolved
+            // merely because another store also uses it.
+            foreach ($orders as $order) {
+                foreach (array_unique([self::normalize($order->channel_order_id), self::normalize($order->external_order_id), self::normalize($order->shipping_awb_no)]) as $number) {
+                    if (isset($wanted[$number])) {
+                        $candidates[$number][$order->id] = (int) $order->store_id;
+                    }
+                }
+                foreach ($returns as $return) {
+                    if ((int) $return->store_id !== (int) $order->store_id
+                        || ! in_array(self::normalize($return->order_sn), [self::normalize($order->channel_order_id), self::normalize($order->external_order_id)], true)) {
+                        continue;
+                    }
+                    foreach ([$return->return_sn, $return->tracking_number] as $alias) {
+                        $number = self::normalize($alias);
+                        if (isset($wanted[$number])) {
+                            $candidates[$number][$order->id] = (int) $order->store_id;
+                        }
+                    }
+                }
+            }
+        }
+        $result = [];
+        foreach ($candidates as $number => $orders) {
+            if (count($orders) === 1) {
+                $result[$number] = ['order_id' => (int) array_key_first($orders), 'store_id' => reset($orders)];
+            }
+        }
+        return $result;
+    }
+
+    /**
      * Resolve order numbers, return numbers and return tracking numbers to
      * review-eligible orders. Keep all matches so callers can detect ambiguity.
      */
@@ -86,10 +151,11 @@ class MarketplaceReturnOrderLookup
             ->when($storeId, fn ($query) => $query->where('store_id', $storeId))
             ->where(function ($query) use ($orderNumbers) {
                 $query->whereIn(DB::raw('UPPER(TRIM(channel_order_id))'), $orderNumbers)
-                    ->orWhereIn(DB::raw('UPPER(TRIM(external_order_id))'), $orderNumbers);
+                    ->orWhereIn(DB::raw('UPPER(TRIM(external_order_id))'), $orderNumbers)
+                    ->orWhereIn(DB::raw('UPPER(TRIM(shipping_awb_no))'), $orderNumbers);
             });
         if (! $withItems) {
-            $query->withoutEagerLoads()->select(['id', 'store_id', 'channel_order_id', 'external_order_id']);
+            $query->withoutEagerLoads()->select(['id', 'store_id', 'channel_order_id', 'external_order_id', 'shipping_awb_no']);
         }
 
         $orders = $query->get();
@@ -97,7 +163,7 @@ class MarketplaceReturnOrderLookup
         $matches = [];
         $requested = array_fill_keys($numbers->all(), true);
         foreach ($orders as $order) {
-            foreach (array_unique([$order->channel_order_id, $order->external_order_id]) as $number) {
+            foreach (array_unique([$order->channel_order_id, $order->external_order_id, $order->shipping_awb_no]) as $number) {
                 $number = self::normalize($number);
                 $byStoreAndNumber[$order->store_id.'|'.$number][$order->id] = $order;
                 if (isset($requested[$number])) {

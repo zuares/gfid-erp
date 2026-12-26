@@ -81,7 +81,7 @@ class MarketplaceReturnProfitTest extends TestCase
         $this->assertEquals(60000, $analytics['return_cogs_pending_review']);
     }
 
-    public function test_damaged_and_unreviewed_receipts_do_not_restore_full_cost(): void
+    public function test_damaged_receipts_restore_reviewed_value_and_posted_pending_is_accepted(): void
     {
         $f = $this->fixture();
         $service = app(MarketplaceReturnProfitService::class);
@@ -93,7 +93,97 @@ class MarketplaceReturnProfitTest extends TestCase
         $this->assertEquals(60000, $result['pending']);
         $f['receipt']->update(['profit_disposition' => 'pending', 'recoverable_unit_cost' => null]);
         $rows = $service->dispositions([$f['order']]);
-        $this->assertEquals(0, $service->recovery([$f['line']], $rows[$f['order']->id], true)['recovered']);
+        $this->assertEquals(60000, $service->recovery([$f['line']], $rows[$f['order']->id], true)['recovered']);
+    }
+
+    public function test_legacy_receipt_without_store_is_matched_only_when_order_is_globally_unique(): void
+    {
+        $f = $this->fixture();
+        $f['receipt']->header()->update(['store_id' => null]);
+        $f['receipt']->update(['profit_disposition' => 'pending']);
+        $service = app(MarketplaceReturnProfitService::class);
+        $rows = $service->dispositions([$f['order']]);
+        $result = $service->recovery([$f['line']], $rows[$f['order']->id], true);
+        $this->assertEquals(60000, $result['pending']);
+        $this->assertEquals(60000, $result['recovered']);
+
+        $other = Store::create(['channel_id' => $f['store']->channel_id, 'code' => 'OTHER', 'name' => 'Other', 'is_active' => true, 'status' => 'active']);
+        MarketplaceOrder::create([
+            'store_id' => $other->id, 'channel_order_id' => 'RET-1', 'external_order_id' => 'RET-1',
+            'order_status' => 'RETURNED', 'order_date' => '2026-11-10',
+        ]);
+        $this->assertSame([], $service->dispositions([$f['order']]));
+    }
+
+    public function test_legacy_link_repair_is_dry_run_by_default_and_idempotent(): void
+    {
+        $f = $this->fixture();
+        $f['receipt']->header()->update(['store_id' => null]);
+        ShipmentReturnOrderScanItem::query()->where('shipment_return_line_id', $f['receipt']->id)->delete();
+        $this->artisan('marketplace:repair-return-warehouse-links')->assertSuccessful();
+        $this->assertDatabaseHas('shipment_returns', ['id' => $f['receipt']->shipment_return_id, 'store_id' => null]);
+        $this->artisan('marketplace:repair-return-warehouse-links', ['--apply' => true])->assertSuccessful();
+        $this->assertDatabaseHas('shipment_returns', ['id' => $f['receipt']->shipment_return_id, 'store_id' => $f['store']->id]);
+        $this->assertDatabaseHas('shipment_return_order_scan_items', [
+            'shipment_return_line_id' => $f['receipt']->id, 'qty_scanned' => 1,
+        ]);
+        $this->assertDatabaseHas('shipment_return_lines', ['id' => $f['receipt']->id, 'profit_disposition' => 'sellable']);
+        $this->artisan('marketplace:repair-return-warehouse-links', ['--apply' => true])->assertSuccessful();
+        $this->assertEquals(1, ShipmentReturnOrderScanItem::where('shipment_return_line_id', $f['receipt']->id)->count());
+    }
+
+    public function test_failed_delivery_awb_links_only_to_a_unique_order(): void
+    {
+        $f = $this->fixture();
+        $f['order']->update(['shipping_awb_no' => 'SPX-TEST']);
+        $f['receipt']->header()->update(['store_id' => null]);
+        ShipmentReturnOrderScan::query()->where('shipment_return_id', $f['receipt']->shipment_return_id)
+            ->update(['order_number' => 'SPX-TEST']);
+        $service = app(MarketplaceReturnProfitService::class);
+        $rows = $service->dispositions([$f['order']->fresh()]);
+        $this->assertEquals(60000, $service->recovery([$f['line']], $rows[$f['order']->id], true)['recovered']);
+
+        $other = Store::create(['channel_id' => $f['store']->channel_id, 'code' => 'AWB-OTHER', 'name' => 'Other', 'is_active' => true, 'status' => 'active']);
+        MarketplaceOrder::create([
+            'store_id' => $other->id, 'channel_order_id' => 'OTHER-ORDER', 'external_order_id' => 'OTHER-ORDER', 'shipping_awb_no' => 'SPX-TEST',
+            'order_status' => 'RETURNED', 'order_date' => '2026-11-10',
+        ]);
+        $this->assertSame([], $service->dispositions([$f['order']->fresh()]));
+    }
+
+    public function test_backfill_accepts_posted_items_without_overwriting_damage_or_drafts(): void
+    {
+        $f = $this->fixture();
+        $f['receipt']->update(['profit_disposition' => 'pending']);
+        $damaged = ShipmentReturnLine::create([
+            'shipment_return_id' => $f['receipt']->shipment_return_id, 'item_id' => $f['receipt']->item_id,
+            'qty' => 1, 'profit_disposition' => 'damaged', 'recoverable_unit_cost' => 15000,
+        ]);
+        $draft = ShipmentReturn::create(['code' => 'RET-DRAFT', 'date' => '2026-11-12', 'status' => 'draft']);
+        $draftLine = ShipmentReturnLine::create([
+            'shipment_return_id' => $draft->id, 'item_id' => $f['receipt']->item_id, 'qty' => 1,
+        ]);
+        $this->artisan('marketplace:backfill-received-return-hpp')->assertSuccessful();
+        $this->assertDatabaseHas('shipment_return_lines', ['id' => $f['receipt']->id, 'profit_disposition' => 'pending']);
+        $this->artisan('marketplace:backfill-received-return-hpp', ['--apply' => true])->assertSuccessful();
+        $this->assertDatabaseHas('shipment_return_lines', ['id' => $f['receipt']->id, 'profit_disposition' => 'sellable']);
+        $this->assertDatabaseHas('shipment_return_lines', ['id' => $damaged->id, 'profit_disposition' => 'damaged', 'recoverable_unit_cost' => 15000]);
+        $this->assertDatabaseHas('shipment_return_lines', ['id' => $draftLine->id, 'profit_disposition' => 'pending']);
+    }
+
+    public function test_receiving_into_wh_rts_marks_items_as_accepted(): void
+    {
+        $f = $this->fixture();
+        $f['receipt']->header()->update(['status' => 'draft']);
+        $f['receipt']->update(['profit_disposition' => 'pending']);
+        \App\Models\Warehouse::create(['code' => 'WH-RTS', 'name' => 'Retur', 'active' => true]);
+        $this->mock(\App\Services\Inventory\InventoryService::class, function ($mock) {
+            $mock->shouldReceive('stockIn')->once()->andReturnNull();
+        });
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RET-RECEIVE']);
+        $this->actingAs($owner)->post(route('sales.shipment_returns.receive', $f['receipt']->shipment_return_id))->assertRedirect();
+        $this->assertDatabaseHas('shipment_return_lines', ['id' => $f['receipt']->id, 'profit_disposition' => 'sellable']);
+        $this->assertDatabaseHas('shipment_returns', ['id' => $f['receipt']->shipment_return_id, 'status' => 'posted']);
     }
 
     public function test_unconfirmed_return_does_not_use_old_positive_payout(): void
@@ -176,7 +266,7 @@ class MarketplaceReturnProfitTest extends TestCase
         )->assertRedirect();
         $this->assertDatabaseHas('marketplace_orders', ['id' => $f['order']->id, 'return_remainder_outcome' => 'lost']);
         $this->get(route('marketplace.return-review', ['status' => 'reviewed']))
-            ->assertOk()->assertSee('RET-1')->assertSee('Kerugian retur');
+            ->assertOk()->assertSee('RET-1')->assertSee('Kerugian HPP retur');
         $this->get(route('marketplace.return-review', ['status' => 'pending']))
             ->assertOk()->assertDontSee('RET-1');
     }
@@ -347,8 +437,8 @@ class MarketplaceReturnProfitTest extends TestCase
         $response = $this->actingAs($owner)->get(route('marketplace.return-review', [
             'store_id' => $f['store']->id, 'date_from' => '2026-11-10', 'date_to' => '2026-11-10',
         ]));
-        $response->assertOk()->assertSee('HPP menunggu peninjauan')->assertSee('HPP dipulihkan')
-            ->assertSee('Kerugian retur')->assertSee('Total refund')->assertSee('Retur belum ditinjau')
+        $response->assertOk()->assertSee('HPP menunggu penerimaan')->assertSee('HPP dipulihkan')
+            ->assertSee('Kerugian HPP retur')->assertSee('Total refund')->assertSee('Retur belum ditinjau')
             ->assertViewHas('totals', fn ($totals) => $totals['pending_cogs'] == 60000
                 && $totals['recovered_cogs'] == 15000 && $totals['loss'] == 45000
                 && $totals['refund'] == 100000 && $totals['pending_count'] == 1);
