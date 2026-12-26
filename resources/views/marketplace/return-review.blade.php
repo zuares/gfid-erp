@@ -104,64 +104,86 @@
             @endforeach
         </nav>
 
-        <div class="rr-orders">
+        <div class="rr-order-table">
+            <div class="rr-table-head" aria-hidden="true">
+                <span>Toko / tanggal</span><span>No. order</span><span>Produk</span><span>HPP ditinjau</span><span>Status</span><span>Aksi</span>
+            </div>
+            <div class="rr-orders">
             @forelse ($paginator as $row)
                 @php
                     $order = $row['order'];
                     $orderStatus = strtoupper((string) ($order->order_status ?: $order->status));
                 @endphp
                 <article class="rr-order">
-                    <header class="rr-order-header">
-                        <div>
-                            <div class="rr-order-caption">Nomor order</div>
-                            <h3>{{ $order->channel_order_id ?: $order->external_order_id }}</h3>
-                            <div class="rr-order-meta">
-                                <span><i class="bi bi-shop" aria-hidden="true"></i> {{ $order->store?->name ?? '-' }}</span>
-                                <span><i class="bi bi-calendar3" aria-hidden="true"></i> {{ $order->ordered_at?->format('d M Y') ?? $order->order_date?->format('d M Y') ?? '-' }}</span>
-                                <span><i class="bi bi-truck" aria-hidden="true"></i> {{ $order->delivery_failed && in_array($orderStatus, ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE'], true) ? 'Pengiriman gagal' : ($statusLabels[$orderStatus] ?? $orderStatus) }}</span>
-                            </div>
+                    <header class="rr-order-row">
+                        <div class="rr-cell">
+                            <span class="rr-mobile-label">Toko</span>
+                            <strong>{{ $order->store?->name ?? '-' }}</strong>
+                            <small>{{ $order->ordered_at?->format('d M Y') ?? $order->order_date?->format('d M Y') ?? '-' }}</small>
                         </div>
-                        <div class="rr-order-actions">
+                        <div class="rr-cell">
+                            <span class="rr-mobile-label">Order</span>
+                            <h3>{{ $order->channel_order_id ?: $order->external_order_id }}</h3>
+                            <small>{{ $order->delivery_failed && in_array($orderStatus, ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE'], true) ? 'Pengiriman gagal' : ($statusLabels[$orderStatus] ?? $orderStatus) }}</small>
+                        </div>
+                        <div class="rr-cell">
+                            <span class="rr-mobile-label">Produk</span>
+                            @if ($row['items']->isNotEmpty())
+                                @php($firstItem = $row['items']->first())
+                                <strong>{{ $firstItem->item_name ?: ($firstItem->model_sku ?: ($firstItem->item_sku ?: '-')) }}</strong>
+                                <small>{{ $row['items']->sum('qty') }} pcs @if ($row['items']->count() > 1) · {{ $row['items']->count() }} item @endif</small>
+                            @else
+                                <small>—</small>
+                            @endif
+                        </div>
+                        <div class="rr-cell">
+                            <span class="rr-mobile-label">HPP ditinjau</span>
+                            <strong>{{ $rupiah($row['recovery']['pending']) }}</strong>
+                        </div>
+                        <div class="rr-cell">
+                            <span class="rr-mobile-label">Status</span>
                             <span class="rr-badge {{ $row['state'] === 'pending' ? 'rr-badge--warning' : 'rr-badge--success' }}">
                                 {{ $row['state'] === 'pending' ? 'Perlu ditinjau' : 'Sudah ditinjau' }}
                             </span>
+                        </div>
+                        <div class="rr-order-actions">
+                            <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#rr-detail-{{ $order->id }}" aria-expanded="false" aria-controls="rr-detail-{{ $order->id }}">
+                                {{ $row['state'] === 'pending' ? 'Periksa' : 'Detail' }}
+                            </button>
                             @if ($order->channel_order_id)
-                                <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
+                                <button type="button" class="btn btn-outline-secondary btn-sm" aria-label="Lacak paket" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
                                     data-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/orders/'.rawurlencode($order->channel_order_id).'/tracking') }}"
                                     data-return-base="{{ url('/api/marketplace/stores/'.$order->store_id.'/returns') }}"
                                     data-order="{{ $order->channel_order_id }}" data-awb="{{ $order->shipping_awb_no }}">
-                                    <i class="bi bi-truck" aria-hidden="true"></i> Lacak paket
+                                    <i class="bi bi-truck" aria-hidden="true"></i> Lacak
                                 </button>
                             @endif
                         </div>
                     </header>
+                    <div class="collapse" id="rr-detail-{{ $order->id }}">
+                    <div class="rr-order-detail">
 
                     <div class="rr-money-grid">
                         <div class="rr-money-highlight"><span>HPP masih ditinjau</span><strong>{{ $rupiah($row['recovery']['pending']) }}</strong></div>
                         <div><span>HPP awal</span><strong>{{ $rupiah($row['cost']) }}</strong></div>
                         <div><span>HPP dipulihkan</span><strong>{{ $rupiah($row['recovery']['recovered']) }}</strong></div>
-                        <div><span>Kerugian HPP</span><strong>{{ $rupiah($row['recovery']['loss']) }}</strong></div>
-                        <div><span>Refund tercatat</span><strong>{{ $rupiah(abs((float) $order->settlement?->drc_adjustable_refund)) }}</strong></div>
-                        <div><span>Payout settlement</span><strong>{{ $order->settlement?->settlement_time ? $rupiah($order->settlement->final_income) : 'Belum tersedia' }}</strong></div>
                     </div>
 
                     @if (! $row['payout_confirmed'] || $row['missing_cost'])
                         <div class="rr-notices">
-                            <strong><i class="bi bi-exclamation-circle" aria-hidden="true"></i> Perlu diperhatikan</strong>
-                            <ul>
-                                @if (! $row['payout_confirmed'])
-                                    <li>Refund atau penyesuaian settlement belum terkonfirmasi. Profit masih sementara.</li>
-                                @endif
-                                @if ($row['missing_cost'])
-                                    <li>HPP sebagian atau seluruh item belum tersedia. Periksa pemetaan dan HPP order.</li>
-                                @endif
-                            </ul>
+                            <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
+                            {{ collect([! $row['payout_confirmed'] ? 'Settlement belum terkonfirmasi' : null, $row['missing_cost'] ? 'HPP item belum lengkap' : null])->filter()->implode(' · ') }}
                         </div>
                     @endif
 
-                    @if ($row['items']->isNotEmpty())
-                        <details class="rr-details">
-                            <summary>Rincian item order <span>({{ $row['items']->count() }})</span></summary>
+                    <details class="rr-details">
+                        <summary>Rincian biaya & item <span>({{ $row['items']->count() }})</span></summary>
+                        <div class="rr-money-grid rr-extra-money">
+                            <div><span>Kerugian HPP</span><strong>{{ $rupiah($row['recovery']['loss']) }}</strong></div>
+                            <div><span>Refund tercatat</span><strong>{{ $rupiah(abs((float) $order->settlement?->drc_adjustable_refund)) }}</strong></div>
+                            <div><span>Payout settlement</span><strong>{{ $order->settlement?->settlement_time ? $rupiah($order->settlement->final_income) : 'Belum tersedia' }}</strong></div>
+                        </div>
+                        @if ($row['items']->isNotEmpty())
                             <div class="table-responsive">
                                 <table class="table table-sm mb-0">
                                     <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">HPP awal</th></tr></thead>
@@ -176,12 +198,12 @@
                                     </tbody>
                                 </table>
                             </div>
-                        </details>
-                    @endif
+                        @endif
+                    </details>
 
-                    <section class="rr-review-section" aria-label="Penerimaan gudang">
-                        <h4>Penerimaan gudang</h4>
-                        @if ($row['receipts'])
+                    @if ($row['receipts'])
+                        <details class="rr-details rr-warehouse">
+                            <summary>Penerimaan gudang</summary>
                             @foreach ($row['receipts'] as $itemId => $entries)
                                 @foreach ($entries as $entry)
                                     <div class="rr-receipt">
@@ -212,27 +234,25 @@
                                     </div>
                                 @endforeach
                             @endforeach
-                        @else
-                            <p class="rr-help">Belum ada penerimaan gudang yang terhubung ke order ini.</p>
-                        @endif
-                    </section>
+                        </details>
+                    @endif
 
                     <section class="rr-review-section" aria-label="Pemeriksaan sisa barang">
-                        <h4>Pemeriksaan sisa barang</h4>
-                        <p class="rr-help">Catat hasil untuk barang yang belum diterima gudang. HPP barang yang belum diterima tetap dibebankan.</p>
                         <form method="POST" action="{{ route('marketplace.return-review.update', $order) }}" class="rr-form">
                             @csrf
                             @method('PATCH')
-                            <label>Hasil pemeriksaan
+                            <label>Sisa barang
                                 <select name="outcome" class="form-select">
                                     @foreach (['pending' => 'Belum diperiksa', 'retained' => 'Tetap di pembeli', 'lost' => 'Hilang', 'mixed' => 'Campuran'] as $value => $label)
                                         <option value="{{ $value }}" @selected(($order->return_remainder_outcome ?: 'pending') === $value)>{{ $label }}</option>
                                     @endforeach
                                 </select>
                             </label>
-                            <button class="btn btn-primary" type="submit">Simpan pemeriksaan</button>
+                            <button class="btn btn-primary" type="submit">Simpan</button>
                         </form>
                     </section>
+                    </div>
+                    </div>
                 </article>
             @empty
                 <div class="rr-empty">
@@ -242,6 +262,7 @@
                     <a class="btn btn-outline-secondary" href="{{ route('marketplace.return-review', ['status' => $status]) }}">Reset filter</a>
                 </div>
             @endforelse
+            </div>
         </div>
         @if ($paginator->hasPages())
             <div class="mt-3">{{ $paginator->links() }}</div>
