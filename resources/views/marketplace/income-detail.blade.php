@@ -3139,11 +3139,13 @@
                 // Show the table first, even when the server has only one worker.
                 const summaryParams = new URLSearchParams(params);
                 summaryParams.set('page', '1');
-                summaryParams.set('summary_only', '1');
+                // Use the regular response path for KPI compatibility.
+                summaryParams.set('per_page', '1');
                 summaryParams.set('include_meta', '1');
                 api('/api/marketplace/settlements?' + summaryParams.toString(), { signal: controller.signal })
                     .then(summary => {
-                        if (controller !== incomeRequestController || !summary?.meta) return;
+                        if (controller !== incomeRequestController) return;
+                        if (!summary?.meta) throw new Error('Respons ringkasan tidak lengkap.');
                         lastMeta = summary.meta;
                         renderKpi(summary.meta);
                         updateIncomeModeLabels(summary.meta);
@@ -3151,8 +3153,11 @@
                     .catch(e => {
                         if (e.name === 'AbortError' || controller !== incomeRequestController) return;
                         lastMeta = null;
+                        console.error('Gagal memuat ringkasan penghasilan', e);
                         kpiIds.forEach(id => { if ($(id)) $(id).textContent = '—'; });
-                        if ($('kpiSummaryNote')) $('kpiSummaryNote').textContent = 'Ringkasan gagal dimuat. Muat ulang untuk mencoba lagi.';
+                        if ($('kpiSummaryNote')) $('kpiSummaryNote').textContent = e.status
+                            ? `Ringkasan gagal dimuat (HTTP ${e.status}). Tekan Refresh untuk mencoba lagi.`
+                            : 'Ringkasan gagal ditampilkan. Tekan Refresh untuk mencoba lagi.';
                     });
             }
             setTimeout(() => {
