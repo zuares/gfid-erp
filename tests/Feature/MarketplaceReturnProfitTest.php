@@ -285,16 +285,25 @@ class MarketplaceReturnProfitTest extends TestCase
         $header->update(['status' => 'draft']);
         $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-SCAN']);
         $response = $this->actingAs($owner)->get(route('marketplace.return-review'));
-        $response->assertOk()->assertSee('Sebagian diterima')->assertSee('Stok belum diposting')
+        $response->assertOk()->assertSee('Menunggu posting WH-RTS')->assertDontSee('Diterima WH-RTS')->assertSee('Stok belum diposting')
             ->assertSee(route('sales.shipment_returns.edit', $header->id));
         $this->assertDatabaseHas('shipment_returns', ['id' => $header->id, 'status' => 'draft']);
 
         $f['receipt']->update(['qty' => 2]);
         ShipmentReturnOrderScanItem::where('shipment_return_line_id', $f['receipt']->id)->update(['qty_scanned' => 2]);
-        $this->get(route('marketplace.return-review'))->assertOk()->assertSee('Diterima penjual');
+        $this->get(route('marketplace.return-review'))->assertOk()->assertSee('Menunggu posting WH-RTS')->assertDontSee('Diterima WH-RTS');
+
+        $header->update(['status' => 'posted']);
+        $this->get(route('marketplace.return-review', ['status' => 'all']))->assertOk()->assertSee('Diterima WH-RTS')
+            ->assertSee('2 / 2 item diposting')->assertDontSee('Menunggu posting WH-RTS');
+
+        $f['receipt']->update(['qty' => 1]);
+        ShipmentReturnOrderScanItem::where('shipment_return_line_id', $f['receipt']->id)->update(['qty_scanned' => 1]);
+        $this->get(route('marketplace.return-review', ['status' => 'all']))->assertOk()->assertSee('Sebagian diterima WH-RTS')
+            ->assertSee('1 / 2 item diposting');
 
         ShipmentReturnOrderScanItem::where('shipment_return_line_id', $f['receipt']->id)->update(['qty_scanned' => 0]);
-        $this->get(route('marketplace.return-review'))->assertOk()->assertDontSee('Diterima penjual')->assertDontSee('Sebagian diterima')
+        $this->get(route('marketplace.return-review'))->assertOk()->assertDontSee('Diterima WH-RTS')->assertDontSee('Sebagian diterima WH-RTS')
             ->assertDontSee(route('sales.shipment_returns.edit', $header->id));
     }
 

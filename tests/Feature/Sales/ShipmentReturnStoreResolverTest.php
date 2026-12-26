@@ -63,8 +63,13 @@ class ShipmentReturnStoreResolverTest extends TestCase
         $this->assertSame('ORDER-1', $comparison[0]['order_number']);
         $this->assertSame('Sesuai', $comparison[0]['status']);
         $rows = [['order' => $order, 'items' => collect([$orderItem])]];
-        $this->assertSame(2, app(MarketplaceReturnWarehouseReceiptService::class)->forReviewRows($rows)[$order->id]['received_qty']);
+        $receipt = app(MarketplaceReturnWarehouseReceiptService::class)->forReviewRows($rows)[$order->id];
+        $this->assertSame(0, $receipt['received_qty']);
+        $this->assertSame(2, $receipt['pending_qty']);
         $return->update(['status' => 'posted']);
+        $receipt = app(MarketplaceReturnWarehouseReceiptService::class)->forReviewRows($rows)[$order->id];
+        $this->assertSame(2, $receipt['received_qty']);
+        $this->assertSame(0, $receipt['pending_qty']);
         $this->assertSame(2, app(MarketplaceReturnProfitService::class)->dispositions([$order])[$order->id][$item->id][0]['qty']);
 
         $other = ShipmentReturn::create(['code' => 'RET-SN', 'date' => now()->toDateString(), 'status' => 'draft']);

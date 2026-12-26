@@ -15,7 +15,7 @@
             document.querySelector('.rr-list')?.setAttribute('aria-busy', String(busy));
             document.querySelector('.rr-summary')?.setAttribute('aria-busy', String(busy));
         };
-        async function refreshFilters() {
+        async function refreshFilters(preservePage = false) {
             clearTimeout(debounce);
             pending?.abort();
             const current = new AbortController();
@@ -23,6 +23,10 @@
             const url = new URL(filterForm.action, location.href);
             for (const [key, value] of new FormData(filterForm)) {
                 if (String(value).trim()) url.searchParams.set(key, String(value).trim());
+            }
+            if (preservePage) {
+                const page = new URL(location.href).searchParams.get('page');
+                if (page) url.searchParams.set('page', page);
             }
             updateReset();
             setBusy(true);
@@ -36,6 +40,15 @@
                 const list = page.querySelector('.rr-list');
                 const summary = page.querySelector('.rr-summary');
                 if (!list || !summary) throw new Error('Halaman tidak tersedia');
+                if (preservePage) {
+                    document.querySelectorAll('.rr-list .collapse.show[id]').forEach(open => {
+                        const replacement = list.querySelector('#' + CSS.escape(open.id));
+                        if (!replacement) return;
+                        replacement.classList.add('show');
+                        list.querySelector('[aria-controls="' + CSS.escape(open.id) + '"]')?.setAttribute('aria-expanded', 'true');
+                        list.querySelector('[aria-controls="' + CSS.escape(open.id) + '"]')?.classList.remove('collapsed');
+                    });
+                }
                 document.querySelector('.rr-list')?.replaceWith(list);
                 document.querySelector('.rr-summary')?.replaceWith(summary);
                 history.replaceState(null, '', url);
@@ -61,6 +74,14 @@
             setBusy(false);
             updateReset();
             debounce = setTimeout(refreshFilters, 400);
+        });
+        const refreshWarehouseStatus = () => {
+            if (document.hidden || document.querySelector('.modal.show')) return;
+            refreshFilters(true);
+        };
+        window.addEventListener('focus', refreshWarehouseStatus);
+        window.addEventListener('pageshow', event => {
+            if (event.persisted) refreshWarehouseStatus();
         });
         updateReset();
     }

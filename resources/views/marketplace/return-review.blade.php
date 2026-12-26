@@ -203,13 +203,19 @@
                         <div class="rr-cell">
                             <span class="rr-mobile-label">Status</span>
                             @if ($warehouseReceipt)
-                                <x-gf.badge :tone="$warehouseReceipt['received_qty'] >= $warehouseReceipt['expected_qty'] ? 'success' : 'warning'">
-                                    {{ $warehouseReceipt['received_qty'] >= $warehouseReceipt['expected_qty'] ? 'Diterima penjual' : 'Sebagian diterima' }}
-                                </x-gf.badge>
-                                <small>{{ $warehouseReceipt['received_qty'] }} / {{ $warehouseReceipt['expected_qty'] }} item</small>
+                                @if ($warehouseReceipt['received_qty'] > 0)
+                                    <x-gf.badge :tone="$warehouseReceipt['received_qty'] >= $warehouseReceipt['expected_qty'] ? 'success' : 'warning'">
+                                        {{ $warehouseReceipt['received_qty'] >= $warehouseReceipt['expected_qty'] ? 'Diterima WH-RTS' : 'Sebagian diterima WH-RTS' }}
+                                    </x-gf.badge>
+                                    <small>{{ $warehouseReceipt['received_qty'] }} / {{ $warehouseReceipt['expected_qty'] }} item diposting</small>
+                                @endif
+                                @if ($warehouseReceipt['pending_qty'] > 0)
+                                    <x-gf.badge tone="warning">Menunggu posting WH-RTS</x-gf.badge>
+                                    <small>{{ $warehouseReceipt['pending_qty'] }} item sudah discan</small>
+                                @endif
                             @endif
                             <x-gf.badge :tone="$row['state'] === 'pending' ? 'warning' : 'success'">
-                                {{ $row['state'] === 'pending' ? 'Perlu ditinjau' : 'Sudah ditinjau' }}
+                                {{ $row['state'] === 'pending' ? (($warehouseReceipt['received_qty'] ?? 0) > 0 ? 'Keuangan perlu ditinjau' : 'Perlu ditinjau') : 'Sudah ditinjau' }}
                             </x-gf.badge>
                         </div>
                         <div class="rr-order-actions">
@@ -293,7 +299,7 @@
                                     <strong>{{ $document['code'] ?: '#'.$document['id'] }}</strong>
                                     <span>{{ $document['status'] === 'posted' ? 'Stok sudah diposting' : 'Stok belum diposting' }}</span>
                                     @if ($canReviewWarehouse)
-                                        <x-gf.button variant="ghost" :href="route('sales.shipment_returns.edit', $document['id'])">Buka retur gudang</x-gf.button>
+                                        <x-gf.button variant="ghost" :href="route($document['status'] === 'posted' ? 'sales.shipment_returns.show' : 'sales.shipment_returns.edit', $document['id'])">Buka retur gudang</x-gf.button>
                                     @endif
                                 </div>
                             @endforeach

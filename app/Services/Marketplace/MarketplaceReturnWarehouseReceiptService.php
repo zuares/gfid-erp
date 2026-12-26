@@ -57,6 +57,9 @@ class MarketplaceReturnWarehouseReceiptService
                     continue;
                 }
                 $result[$orderId]['items'][$itemId] = ($result[$orderId]['items'][$itemId] ?? 0) + $qty;
+                if ($scan->status === 'posted') {
+                    $result[$orderId]['posted_items'][$itemId] = ($result[$orderId]['posted_items'][$itemId] ?? 0) + $qty;
+                }
                 $result[$orderId]['documents'][$scan->return_id] = [
                     'id' => (int) $scan->return_id, 'code' => $scan->code, 'status' => $scan->status,
                 ];
@@ -64,10 +67,14 @@ class MarketplaceReturnWarehouseReceiptService
         }
         foreach ($result as $orderId => &$receipt) {
             $receipt['received_qty'] = 0;
+            $receipt['scanned_qty'] = 0;
             $receipt['expected_qty'] = $totalExpected[$orderId] ?? 0;
             foreach ($receipt['items'] as $itemId => $qty) {
-                $receipt['received_qty'] += min($qty, $expected[$orderId][$itemId]);
+                $target = $expected[$orderId][$itemId];
+                $receipt['scanned_qty'] += min($qty, $target);
+                $receipt['received_qty'] += min($receipt['posted_items'][$itemId] ?? 0, $target);
             }
+            $receipt['pending_qty'] = $receipt['scanned_qty'] - $receipt['received_qty'];
         }
         unset($receipt);
 
