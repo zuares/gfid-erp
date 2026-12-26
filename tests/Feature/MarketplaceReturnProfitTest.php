@@ -262,9 +262,25 @@ class MarketplaceReturnProfitTest extends TestCase
             'search' => 'AWB-TEST-123', 'date_from' => '2026-11-10', 'date_to' => '2026-11-10',
         ]))->assertOk()->assertSee('RET-1')->assertSee('Lacak paket')
             ->assertSee('/api/marketplace/stores/'.$f['store']->id.'/orders/RET-1/tracking')
-            ->assertSee('id="rr-date-range"', false);
+            ->assertSee('id="rr-period"', false)
+            ->assertSee('name="date_from"', false)->assertSee('name="date_to"', false);
         $this->get(route('marketplace.return-review', ['search' => 'AWB-OTHER']))
             ->assertOk()->assertDontSee('RET-1');
+    }
+
+    public function test_review_displays_marketplace_product_and_financial_details(): void
+    {
+        $f = $this->fixture();
+        $f['line']->update([
+            'item_name' => 'Produk Shopee', 'marketplace_sku' => 'SHP-VARIAN-01',
+            'image_url' => 'https://example.com/product.jpg',
+        ]);
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-PRODUCT']);
+        $this->actingAs($owner)->get(route('marketplace.return-review'))
+            ->assertOk()->assertSee('Produk Shopee')->assertSee('SHP-VARIAN-01')
+            ->assertSee('https://example.com/product.jpg')->assertSee('HPP masih ditinjau')
+            ->assertSee('HPP awal')->assertSee('HPP dipulihkan')->assertSee('Kerugian HPP')
+            ->assertSee('Refund tercatat')->assertSee('Payout settlement');
     }
 
 }

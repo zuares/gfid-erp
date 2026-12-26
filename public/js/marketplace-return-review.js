@@ -1,57 +1,6 @@
 (function () {
     'use strict';
 
-    const range = document.getElementById('rr-date-range');
-    const from = document.getElementById('rr-date-from');
-    const to = document.getElementById('rr-date-to');
-    const clear = document.getElementById('rr-clear-date');
-
-    if (range && from && to && clear) {
-        const updateClear = () => { clear.disabled = !from.value && !to.value; };
-        updateClear();
-        if (window.GFID && window.flatpickr) {
-            const picker = window.GFID.initDateRange(range, {
-                allowInput: false,
-                altFormat: 'j M Y',
-                defaultDate: [from.value, to.value].filter(Boolean),
-                onChange(dates, text, instance) {
-                    from.value = dates[0] ? instance.formatDate(dates[0], 'Y-m-d') : '';
-                    to.value = dates[1] ? instance.formatDate(dates[1], 'Y-m-d') : from.value;
-                    updateClear();
-                }
-            });
-            clear.addEventListener('click', () => {
-                picker.clear();
-                from.value = '';
-                to.value = '';
-                updateClear();
-                (picker.altInput || range).focus();
-            });
-        } else {
-            // Keep filtering available if the calendar script cannot load.
-            const fallback = document.createElement('div');
-            fallback.className = 'rr-date-fallback';
-            [from, to].forEach((hidden, index) => {
-                const label = document.createElement('label');
-                label.textContent = index ? 'Sampai' : 'Dari';
-                const input = document.createElement('input');
-                input.type = 'date';
-                input.className = 'form-control';
-                input.value = hidden.value;
-                input.addEventListener('change', () => { hidden.value = input.value; updateClear(); });
-                label.append(input);
-                fallback.append(label);
-            });
-            range.hidden = true;
-            range.parentElement.prepend(fallback);
-            clear.addEventListener('click', () => {
-                from.value = to.value = '';
-                fallback.querySelectorAll('input').forEach(input => { input.value = ''; });
-                updateClear();
-            });
-        }
-    }
-
     const modal = document.getElementById('rr-tracking-modal');
     const body = document.getElementById('rr-tracking-body');
     if (!modal || !body) return;
@@ -105,14 +54,14 @@
                 const section = element('div', '', 'rr-tracking-return');
                 section.append(element('strong', 'Pengiriman balik'));
                 section.append(element('p', returnShipment.tracking_number ? 'Resi retur: ' + returnShipment.tracking_number : 'Resi retur belum tersedia.', 'text-muted mb-2'));
-                const button = element('button', 'Lacak resi retur', 'btn btn-outline-primary');
+                const button = element('button', 'Lacak resi retur', 'gf-button gf-button--ghost');
                 button.type = 'button';
                 button.addEventListener('click', () => loadTracking(returnBase + '/' + encodeURIComponent(returnShipment.return_sn) + '/tracking', order, '', returnBase, true));
                 section.append(button);
                 body.append(section);
             }
             if (isReturn) {
-                const back = element('button', 'Kembali ke pelacakan order', 'btn btn-outline-secondary mt-2');
+                const back = element('button', 'Kembali ke pelacakan order', 'gf-button gf-button--ghost mt-2');
                 back.type = 'button';
                 back.addEventListener('click', () => loadTracking(modal.dataset.url, order, modal.dataset.awb, returnBase));
                 body.append(back);

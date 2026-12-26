@@ -1,0 +1,124 @@
+/* Blade adapters for the GFID design-system primitives. Theme values come from the app tokens. */
+.gf-master-section {
+    display: grid;
+    gap: var(--gf-space-section, 24px);
+    width: 100%;
+    max-width: var(--gf-content-max, 1280px);
+    margin-inline: auto;
+    color: var(--gf-color-content, var(--text));
+}
+.gf-master-header-layout, .gf-master-actions, .gf-panel-header, .gf-panel-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75rem;
+}
+.gf-master-header-layout, .gf-panel-header { justify-content: space-between; }
+.gf-master-header-copy, .gf-panel { min-width: 0; }
+.gf-master-eyebrow {
+    color: var(--gf-color-brand, #5b5ce2);
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+.gf-master-title {
+    margin: .25rem 0 0;
+    font-size: clamp(1.5rem, 2.4vw, 2rem);
+    font-weight: 750;
+    letter-spacing: -.035em;
+    line-height: 1.2;
+}
+.gf-master-desc, .gf-subtext { color: var(--gf-color-muted, var(--muted)); }
+.gf-master-desc { margin: .4rem 0 0; }
+.gf-panel {
+    border: 1px solid var(--gf-color-line, var(--line));
+    border-radius: var(--gf-radius-card, 16px);
+    background: var(--gf-color-surface, var(--card));
+    box-shadow: var(--gf-shadow-sm, none);
+}
+.gf-panel-header { padding: 1rem 1.15rem; border-bottom: 1px solid var(--gf-color-line, var(--line)); }
+.gf-panel-title { font-size: 1rem; font-weight: 700; }
+.gf-panel-body { padding: 1rem 1.15rem; }
+.gf-subtext { font-size: .875rem; margin-top: .15rem; }
+.gf-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .4rem;
+    min-height: var(--gf-touch-target, 44px);
+    padding: .5rem .85rem;
+    border: 1px solid transparent;
+    border-radius: var(--gf-radius-control, 10px);
+    font: inherit;
+    font-size: .875rem;
+    font-weight: 650;
+    line-height: 1.25;
+    text-decoration: none;
+    cursor: pointer;
+}
+.gf-button > i { color: inherit; }
+.gf-button--primary { color: #fff; background: var(--gf-color-brand, #5b5ce2); }
+.gf-button--primary:hover { color: #fff; background: var(--gf-color-brand-strong, #4142bb); }
+.gf-button--ghost {
+    color: var(--gf-color-content, var(--text));
+    background: var(--gf-color-surface, var(--card));
+    border-color: var(--gf-color-line, var(--line));
+}
+.gf-button--ghost:hover { color: var(--gf-color-brand, #5b5ce2); background: var(--gf-color-surface-muted, var(--card-soft)); }
+.gf-button--danger { color: #fff; background: var(--gf-color-danger, #d6455d); }
+.gf-button:focus-visible, .gf-field input:focus-visible {
+    outline: 3px solid var(--gf-color-brand, #5b5ce2);
+    outline-offset: 2px;
+}
+.gf-button:disabled { opacity: .55; cursor: not-allowed; }
+.gf-field { display: grid; align-content: start; gap: .32rem; min-width: 0; }
+.gf-field > label, .gf-field-label { color: var(--gf-color-muted, var(--muted)); font-size: .875rem; font-weight: 650; }
+.gf-field .form-control {
+    min-height: var(--gf-touch-target, 44px);
+    border: 1px solid var(--gf-color-line, var(--line));
+    border-radius: var(--gf-radius-control, 10px);
+    color: var(--gf-color-content, var(--text));
+    background: var(--gf-color-surface, var(--card));
+    font-size: 1rem;
+}
+.gf-badge {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    border-radius: 999px;
+    padding: .3rem .65rem;
+    font-size: .78rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--gf-color-content, var(--text));
+    background: var(--gf-color-surface-muted, var(--card-soft));
+}
+.gf-badge--success { --gf-badge-tone: var(--gf-color-success, #14945a); }
+.gf-badge--warning { --gf-badge-tone: var(--gf-color-warning, #b7791f); }
+.gf-badge--danger { --gf-badge-tone: var(--gf-color-danger, #d6455d); }
+.gf-badge--success, .gf-badge--warning, .gf-badge--danger {
+    background: color-mix(in srgb, var(--gf-badge-tone) 15%, var(--gf-color-surface, var(--card)));
+    border: 1px solid color-mix(in srgb, var(--gf-badge-tone) 40%, var(--gf-color-line, var(--line)));
+}
+.gf-analytics-state {
+    display: grid;
+    place-items: center;
+    text-align: center;
+    padding: 1.5rem 1rem;
+    color: var(--gf-color-content, var(--text));
+}
+.gf-analytics-state p { color: var(--gf-color-muted, var(--muted)); margin: .35rem 0 0; }
+.gf-analytics-state .ds-empty-icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin: 0 auto .5rem;
+    border-radius: var(--gf-radius-control, 10px);
+    color: var(--gf-color-brand, #5b5ce2);
+    background: var(--gf-color-surface-muted, var(--card-soft));
+}
+@media (prefers-reduced-motion: reduce) {
+    .gf-button, .gf-select-field .ds-select-control { transition: none; }
+}

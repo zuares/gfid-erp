@@ -3,7 +3,9 @@
 @section('title', 'Peninjauan Retur Marketplace')
 
 @push('head')
+<link rel="stylesheet" href="{{ asset('css/gf-blade-ui.css') }}">
 <link rel="stylesheet" href="{{ asset('css/marketplace-return-review.css') }}">
+<style>@include('marketplace.partials._analytics_select_styles')</style>
 @endpush
 
 @section('content')
@@ -26,7 +28,7 @@
 <x-gf.page class="return-review" eyebrow="Marketplace" title="Peninjauan Retur & Refund"
     description="Periksa kondisi barang dan pencatatan biaya untuk pengiriman gagal, retur, atau refund.">
     <x-slot:actions>
-        <a class="btn btn-outline-secondary" href="{{ route('marketplace.returns') }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Retur Marketplace</a>
+        <x-gf.button variant="ghost" :href="route('marketplace.returns')"><i class="bi bi-arrow-left" aria-hidden="true"></i> Retur Marketplace</x-gf.button>
     </x-slot:actions>
 
     @if (session('success'))
@@ -55,36 +57,32 @@
         <form method="GET" action="{{ route('marketplace.return-review') }}">
             <input type="hidden" name="status" value="{{ $status }}">
             <div class="rr-filter-grid">
-                <label>Toko
-                    <select name="store_id" class="form-select">
+                <x-gf.select-field id="rr-store" label="Toko" name="store_id" icon="bi-shop">
                         <option value="">Semua toko</option>
                         @foreach ($stores as $store)
                             <option value="{{ $store->id }}" @selected((string) ($filters['store_id'] ?? '') === (string) $store->id)>{{ $store->name }}</option>
                         @endforeach
-                    </select>
-                </label>
-                <label>Nomor order atau resi
-                    <input type="search" name="search" class="form-control" value="{{ $filters['search'] ?? '' }}" placeholder="Cari nomor order / resi">
-                </label>
-                <div class="rr-date-field">
-                    <label for="rr-date-range">Rentang tanggal order</label>
-                    <div class="rr-date-control">
-                        <input id="rr-date-range" type="text" class="form-control" placeholder="Semua tanggal" autocomplete="off" data-gf-date="off" aria-describedby="rr-date-help">
-                        <button type="button" class="btn btn-outline-secondary" id="rr-clear-date" aria-label="Hapus rentang tanggal" title="Hapus rentang tanggal"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
-                    </div>
-                    <input type="hidden" name="date_from" id="rr-date-from" value="{{ $filters['date_from'] ?? '' }}">
-                    <input type="hidden" name="date_to" id="rr-date-to" value="{{ $filters['date_to'] ?? '' }}">
-                    <small id="rr-date-help" class="rr-help">Pilih tanggal awal dan akhir.</small>
+                </x-gf.select-field>
+                <div class="gf-field">
+                    <label for="rr-search">Nomor order atau resi</label>
+                    <input id="rr-search" type="search" name="search" class="form-control" value="{{ $filters['search'] ?? '' }}" placeholder="Cari order / resi">
+                </div>
+                <div class="rr-date-field gf-field" role="group" aria-label="Tanggal order">
+                    <span class="gf-field-label">Tanggal order</span>
+                    <x-gf.period-picker id="rr-period" input-id-prefix="rr-period-date" label=""
+                        :date-from="$filters['date_from'] ?? ''" :date-to="$filters['date_to'] ?? ''"
+                        :active-preset-label="! empty($filters['date_from']) ? 'Rentang tanggal' : 'Semua tanggal'"
+                        :summary="! empty($filters['date_from']) ? $filters['date_from'].(! empty($filters['date_to']) ? ' – '.$filters['date_to'] : '') : 'Pilih periode'" />
                     <noscript>
-                        <style>.rr-date-control { display: none !important; }</style>
+                        <style>#rr-period { display: none; }</style>
                         <label>Dari <input type="date" name="date_from" value="{{ $filters['date_from'] ?? '' }}" class="form-control"></label>
                         <label>Sampai <input type="date" name="date_to" value="{{ $filters['date_to'] ?? '' }}" class="form-control"></label>
                     </noscript>
                 </div>
             </div>
             <div class="rr-filter-actions">
-                <button class="btn btn-primary" type="submit"><i class="bi bi-funnel" aria-hidden="true"></i> Terapkan filter</button>
-                <a class="btn btn-outline-secondary" href="{{ route('marketplace.return-review', ['status' => $status]) }}">Reset filter</a>
+                <x-gf.button type="submit"><i class="bi bi-funnel" aria-hidden="true"></i> Terapkan filter</x-gf.button>
+                <x-gf.button variant="ghost" :href="route('marketplace.return-review', ['status' => $status])">Reset filter</x-gf.button>
             </div>
         </form>
     </x-gf.panel>
@@ -130,8 +128,10 @@
                             <span class="rr-mobile-label">Produk</span>
                             @if ($row['items']->isNotEmpty())
                                 @php($firstItem = $row['items']->first())
-                                <strong>{{ $firstItem->item_name ?: ($firstItem->model_sku ?: ($firstItem->item_sku ?: '-')) }}</strong>
-                                <small>{{ $row['items']->sum('qty') }} pcs @if ($row['items']->count() > 1) · {{ $row['items']->count() }} item @endif</small>
+                                @include('marketplace.partials.return-review-product', ['item' => $firstItem])
+                                @if ($row['items']->count() > 1)
+                                    <small>+{{ $row['items']->count() - 1 }} produk</small>
+                                @endif
                             @else
                                 <small>—</small>
                             @endif
@@ -142,21 +142,21 @@
                         </div>
                         <div class="rr-cell">
                             <span class="rr-mobile-label">Status</span>
-                            <span class="rr-badge {{ $row['state'] === 'pending' ? 'rr-badge--warning' : 'rr-badge--success' }}">
+                            <x-gf.badge :tone="$row['state'] === 'pending' ? 'warning' : 'success'">
                                 {{ $row['state'] === 'pending' ? 'Perlu ditinjau' : 'Sudah ditinjau' }}
-                            </span>
+                            </x-gf.badge>
                         </div>
                         <div class="rr-order-actions">
-                            <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#rr-detail-{{ $order->id }}" aria-expanded="false" aria-controls="rr-detail-{{ $order->id }}">
+                            <x-gf.button data-bs-toggle="collapse" data-bs-target="#rr-detail-{{ $order->id }}" aria-expanded="false" aria-controls="rr-detail-{{ $order->id }}">
                                 {{ $row['state'] === 'pending' ? 'Periksa' : 'Detail' }}
-                            </button>
+                            </x-gf.button>
                             @if ($order->channel_order_id)
-                                <button type="button" class="btn btn-outline-secondary btn-sm" aria-label="Lacak paket" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
+                                <x-gf.button variant="ghost" aria-label="Lacak paket" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
                                     data-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/orders/'.rawurlencode($order->channel_order_id).'/tracking') }}"
                                     data-return-base="{{ url('/api/marketplace/stores/'.$order->store_id.'/returns') }}"
                                     data-order="{{ $order->channel_order_id }}" data-awb="{{ $order->shipping_awb_no }}">
                                     <i class="bi bi-truck" aria-hidden="true"></i> Lacak
-                                </button>
+                                </x-gf.button>
                             @endif
                         </div>
                     </header>
@@ -167,6 +167,9 @@
                         <div class="rr-money-highlight"><span>HPP masih ditinjau</span><strong>{{ $rupiah($row['recovery']['pending']) }}</strong></div>
                         <div><span>HPP awal</span><strong>{{ $rupiah($row['cost']) }}</strong></div>
                         <div><span>HPP dipulihkan</span><strong>{{ $rupiah($row['recovery']['recovered']) }}</strong></div>
+                        <div><span>Kerugian HPP</span><strong>{{ $rupiah($row['recovery']['loss']) }}</strong></div>
+                        <div><span>Refund tercatat</span><strong>{{ $rupiah(abs((float) $order->settlement?->drc_adjustable_refund)) }}</strong></div>
+                        <div><span>Payout settlement</span><strong>{{ $order->settlement?->settlement_time ? $rupiah($order->settlement->final_income) : 'Belum tersedia' }}</strong></div>
                     </div>
 
                     @if (! $row['payout_confirmed'] || $row['missing_cost'])
@@ -178,11 +181,6 @@
 
                     <details class="rr-details">
                         <summary>Rincian biaya & item <span>({{ $row['items']->count() }})</span></summary>
-                        <div class="rr-money-grid rr-extra-money">
-                            <div><span>Kerugian HPP</span><strong>{{ $rupiah($row['recovery']['loss']) }}</strong></div>
-                            <div><span>Refund tercatat</span><strong>{{ $rupiah(abs((float) $order->settlement?->drc_adjustable_refund)) }}</strong></div>
-                            <div><span>Payout settlement</span><strong>{{ $order->settlement?->settlement_time ? $rupiah($order->settlement->final_income) : 'Belum tersedia' }}</strong></div>
-                        </div>
                         @if ($row['items']->isNotEmpty())
                             <div class="table-responsive">
                                 <table class="table table-sm mb-0">
@@ -190,7 +188,7 @@
                                     <tbody>
                                         @foreach ($row['items'] as $item)
                                             <tr>
-                                                <td>{{ $item->item_name ?: ($item->model_sku ?: ($item->item_sku ?: '-')) }}</td>
+                                                <td>@include('marketplace.partials.return-review-product', ['item' => $item])</td>
                                                 <td>{{ $item->qty }}</td>
                                                 <td>{{ $rupiah(app(\App\Services\Marketplace\MarketplaceReturnProfitService::class)->itemCost($item)) }}</td>
                                             </tr>
@@ -211,24 +209,22 @@
                                             <strong>Item #{{ $itemId }} · Qty {{ $entry['qty'] }}</strong>
                                             <span>{{ ['pending' => 'Belum diperiksa', 'sellable' => 'Layak jual', 'damaged' => 'Rusak'][$entry['status']] ?? $entry['status'] }}</span>
                                             @if ($canReviewWarehouse)
-                                                <a class="btn btn-outline-secondary btn-sm" href="{{ route('sales.shipment_returns.show', $entry['return_id']) }}">Buka retur gudang</a>
+                                                <x-gf.button variant="ghost" :href="route('sales.shipment_returns.show', $entry['return_id'])">Buka retur gudang</x-gf.button>
                                             @endif
                                         </div>
                                         @if ($canReviewWarehouse)
                                             <form method="POST" action="{{ route('sales.shipment_returns.profit_disposition', [$entry['return_id'], $entry['line_id']]) }}" class="rr-form">
                                                 @csrf
                                                 @method('PATCH')
-                                                <label>Kondisi barang
-                                                    <select name="profit_disposition" class="form-select">
+                                                <x-gf.select-field :id="'rr-condition-'.$entry['line_id']" label="Kondisi barang" name="profit_disposition" icon="bi-box-seam">
                                                         @foreach (['pending' => 'Belum diperiksa', 'sellable' => 'Layak jual', 'damaged' => 'Rusak'] as $value => $label)
                                                             <option value="{{ $value }}" @selected($entry['status'] === $value)>{{ $label }}</option>
                                                         @endforeach
-                                                    </select>
-                                                </label>
-                                                <label>Nilai pulih per unit jika rusak
+                                                </x-gf.select-field>
+                                                <label class="gf-field">Nilai pulih per unit jika rusak
                                                     <input type="number" name="recoverable_unit_cost" min="0" step="0.0001" value="{{ $entry['unit'] }}" class="form-control">
                                                 </label>
-                                                <button class="btn btn-outline-primary" type="submit">Simpan kondisi</button>
+                                                <x-gf.button variant="ghost" type="submit">Simpan kondisi</x-gf.button>
                                             </form>
                                         @endif
                                     </div>
@@ -241,14 +237,12 @@
                         <form method="POST" action="{{ route('marketplace.return-review.update', $order) }}" class="rr-form">
                             @csrf
                             @method('PATCH')
-                            <label>Sisa barang
-                                <select name="outcome" class="form-select">
+                            <x-gf.select-field :id="'rr-outcome-'.$order->id" label="Sisa barang" name="outcome" icon="bi-box-seam">
                                     @foreach (['pending' => 'Belum diperiksa', 'retained' => 'Tetap di pembeli', 'lost' => 'Hilang', 'mixed' => 'Campuran'] as $value => $label)
                                         <option value="{{ $value }}" @selected(($order->return_remainder_outcome ?: 'pending') === $value)>{{ $label }}</option>
                                     @endforeach
-                                </select>
-                            </label>
-                            <button class="btn btn-primary" type="submit">Simpan</button>
+                            </x-gf.select-field>
+                            <x-gf.button type="submit">Simpan</x-gf.button>
                         </form>
                     </section>
                     </div>
@@ -256,10 +250,8 @@
                 </article>
             @empty
                 <div class="rr-empty">
-                    <i class="bi bi-inbox" aria-hidden="true"></i>
-                    <h3>Tidak ada order untuk ditampilkan</h3>
-                    <p>Coba ubah filter atau pilih status lain.</p>
-                    <a class="btn btn-outline-secondary" href="{{ route('marketplace.return-review', ['status' => $status]) }}">Reset filter</a>
+                    <x-gf.state title="Tidak ada order" message="Coba ubah filter atau pilih status lain." />
+                    <x-gf.button variant="ghost" :href="route('marketplace.return-review', ['status' => $status])">Reset filter</x-gf.button>
                 </div>
             @endforelse
             </div>
