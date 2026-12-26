@@ -146,7 +146,8 @@
 .return-review .rr-status-badge.gf-badge--success i { color: var(--gf-color-success); }
 .return-review .rr-status-badge.gf-badge--warning i { color: var(--gf-color-warning); }
 .return-review .rr-cell .rr-status-meta { margin: 0; line-height: 1.35; }
-.return-review .rr-live-tracking { display: block; color: var(--gf-color-text-secondary, #64748b); line-height: 1.4; }
+.return-review .rr-live-tracking { display: inline-flex; width: fit-content; max-width: 100%; line-height: 1.4; }
+.return-review .rr-live-tracking.gf-badge--info { color: #2563a6; background: #e8f1fc; border-color: #c7dcf6; }
 .return-review .rr-tracking-retry { border: 0; padding: 0; background: none; color: inherit; text-decoration: underline; }
 .return-review .rr-store-detail { display: flex; align-items: center; gap: .45rem; min-width: 0; }
 .return-review .rr-store-detail > div { min-width: 0; }

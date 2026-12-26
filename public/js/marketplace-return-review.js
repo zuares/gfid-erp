@@ -178,7 +178,11 @@
         };
         const code = String(status || '').toUpperCase();
         const fallback = latest?.tracking_description || latest?.description || statusLabel(code);
-        return compactLabels[code] || (fallback ? String(fallback).slice(0, 36) : 'Status tersedia');
+        const tone = /FAILED|CANCELLED|CANCELED/.test(code) ? 'danger'
+            : /DELIVERY_DONE|COMPLETED|RETURNED_TO_SELLER/.test(code) ? 'success'
+            : /NOT_START|REQUEST_CREATED|INITIATED/.test(code) ? 'warning'
+            : /TRANSIT|IN_PROGRESS|PICKUP|RETURN_TO_SELLER/.test(code) ? 'info' : 'neutral';
+        return { label: compactLabels[code] || (fallback ? String(fallback).slice(0, 36) : 'Status tersedia'), tone };
     }
 
     function pumpTrackingQueue() {
@@ -197,14 +201,18 @@
                         cached = { summary: trackingSummary(data.response || data), expires: Date.now() + 300000 };
                         trackingCache.set(url, cached);
                     }
-                    node.textContent = cached.summary || 'Status belum tersedia';
+                    const tone = cached.summary?.tone || 'neutral';
+                    node.className = 'gf-badge gf-badge--' + tone + ' rr-live-tracking';
+                    node.textContent = cached.summary?.label || 'Status belum tersedia';
                 } catch (_) {
+                    node.className = 'gf-badge gf-badge--warning rr-live-tracking';
                     node.textContent = 'Tracking gagal dimuat ';
                     const retry = document.createElement('button');
                     retry.type = 'button';
                     retry.className = 'rr-tracking-retry';
                     retry.textContent = 'Coba lagi';
                     retry.addEventListener('click', () => {
+                        node.className = 'gf-badge gf-badge--neutral rr-live-tracking';
                         node.textContent = 'Memuat status…';
                         trackingQueue.push(node);
                         pumpTrackingQueue();

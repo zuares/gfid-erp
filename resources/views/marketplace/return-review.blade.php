@@ -206,10 +206,10 @@
                             <span class="rr-mobile-label">Status</span>
                             @if (! $failedDelivery)
                                 @foreach ($row['returns']->filter(fn ($return) => filled($return->return_sn)) as $return)
-                                    <small class="rr-live-tracking" data-rr-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/returns/'.rawurlencode($return->return_sn).'/tracking') }}" aria-live="polite">Memuat status…</small>
+                                    <span class="gf-badge gf-badge--neutral rr-live-tracking" data-rr-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/returns/'.rawurlencode($return->return_sn).'/tracking') }}" aria-live="polite">Memuat status…</span>
                                 @endforeach
                             @else
-                                <small class="rr-live-tracking">Pengiriman gagal</small>
+                                <x-gf.badge tone="danger" class="rr-live-tracking">Pengiriman gagal</x-gf.badge>
                             @endif
                             @if ($warehouseReceipt)
                                 <div class="rr-status-stack">
