@@ -85,6 +85,7 @@ use App\Http\Controllers\Owner\FulfillmentController;
 use App\Http\Controllers\Owner\SkuMappingController;
 use App\Http\Controllers\ShopeeStoreAuthController;
 use App\Http\Controllers\TikTokShopAuthController;
+use App\Http\Controllers\TikTokBusinessAuthController;
 
 // Marketplace — halaman
 Route::middleware(['auth', 'access:marketplace'])->group(function () {
@@ -151,6 +152,9 @@ Route::middleware(['auth', 'access:marketplace'])->group(function () {
 });
 
 Route::middleware(['auth', 'access:marketplace'])->group(function () {
+    Route::get('/tiktok/ads-connection', [TikTokBusinessAuthController::class, 'status'])->name('tiktok.business.status');
+    Route::get('/tiktok/connect', [TikTokBusinessAuthController::class, 'redirect'])->name('tiktok.business.connect');
+    Route::get('/tiktok/callback', [TikTokBusinessAuthController::class, 'callback'])->name('tiktok.business.callback');
     // Shopee OAuth
     Route::get('/marketplace/shopee/connect', [ShopeeStoreAuthController::class, 'redirect'])->name('marketplace.shopee.connect');
     Route::get('/marketplace/shopee/callback', [ShopeeStoreAuthController::class, 'callback'])->name('marketplace.shopee.callback');

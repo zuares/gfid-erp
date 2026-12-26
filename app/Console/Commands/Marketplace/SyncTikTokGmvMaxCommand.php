@@ -3,6 +3,7 @@
 namespace App\Console\Commands\Marketplace;
 
 use App\Models\Store;
+use App\Models\TikTokBusinessAuthorization;
 use App\Services\Marketplace\Ads\TikTokGmvMaxReportService;
 use App\Services\Marketplace\Ads\TikTokGmvMaxSyncException;
 use Carbon\CarbonImmutable;
@@ -44,6 +45,16 @@ class SyncTikTokGmvMaxCommand extends Command
             }
             try {
                 $store = Store::findOrFail($storeId);
+                if (! empty($connection['authorization_id'])) {
+                    $authorization = TikTokBusinessAuthorization::find($connection['authorization_id']);
+                    $advertiserIds = array_map('strval', $authorization?->advertiser_ids ?? []);
+                    if (! $authorization || $authorization->status !== 'connected'
+                        || ! $authorization->access_token
+                        || ! in_array((string) ($connection['advertiser_id'] ?? ''), $advertiserIds, true)) {
+                        throw new TikTokGmvMaxSyncException('Koneksi TikTok Business atau Advertiser ID tidak valid.');
+                    }
+                    $connection['access_token'] = $authorization->access_token;
+                }
                 $count = $service->sync($store, $connection, $start, $end);
                 $this->info("Toko {$storeId}: {$count} hari disinkronkan.");
             } catch (TikTokGmvMaxSyncException $e) {

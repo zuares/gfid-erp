@@ -3084,6 +3084,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div>
             <div class="text-muted small mb-1">Marketplace / Dashboard Iklan</div>
             <h1 class="title mb-1"><i class="bi bi-megaphone text-primary me-1"></i> Iklan Shopee</h1>
+            <a class="btn btn-sm btn-outline-primary my-2" href="{{ route('tiktok.business.status') }}">Koneksi TikTok Ads</a>
             <div class="sub">Pantau efisiensi, biaya, dan margin profit kampanye.</div>
             <div id="globalSyncStatus" data-last-sync="{{ $lastSyncTime ?? '' }}" style="display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;margin-top:.35rem;font-size:.68rem;color:var(--dsh-muted);">
                 <span class="global-sync-dot" style="width:7px;height:7px;border-radius:50%;background:#16a34a;display:inline-block;"></span>
