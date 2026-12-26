@@ -90,6 +90,9 @@
     text-decoration: none;
 }
 .return-review .rr-tabs a:hover, .return-review .rr-tabs a.is-active { color: var(--rr-brand); }
+.return-review .rr-case-tabs { border-bottom: 0; gap: .4rem; margin-bottom: .4rem; }
+.return-review .rr-case-tabs a { border: 1px solid var(--rr-line); border-radius: 999px; padding: .5rem .9rem; }
+.return-review .rr-case-tabs a.is-active { border-color: var(--rr-brand); background: var(--rr-soft); }
 .return-review .rr-tabs a.is-active { border-bottom-color: var(--rr-brand); }
 .return-review .rr-tabs a:focus-visible, .return-review summary:focus-visible {
     outline: 3px solid var(--rr-brand);

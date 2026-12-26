@@ -15,6 +15,7 @@ class MarketplaceReturnReviewController extends Controller
     {
         $filters = $request->validate([
             'status' => ['nullable', 'in:pending,reviewed,all'],
+            'type' => ['nullable', 'in:failed,return'],
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
             'search' => ['nullable', 'string', 'max:100'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
@@ -22,6 +23,7 @@ class MarketplaceReturnReviewController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
         $status = $filters['status'] ?? 'pending';
+        $type = $filters['type'] ?? 'return';
         $page = (int) ($filters['page'] ?? 1);
         $perPage = 25;
         $rows = [];
@@ -29,6 +31,14 @@ class MarketplaceReturnReviewController extends Controller
             'recovered_cogs' => 0.0, 'loss' => 0.0, 'refund' => 0.0];
 
         $orderStatus = "UPPER(TRIM(COALESCE(NULLIF(order_status, ''), status, '')))";
+        $grammar = MarketplaceOrder::query()->getQuery()->getGrammar();
+        $packageLogistics = $grammar->wrap('raw_json->package_list[0]->logistics_status');
+        $rootLogistics = $grammar->wrap('raw_json->logistics_status');
+        $failedDelivery = "(COALESCE(delivery_failed, false) = true
+            OR {$orderStatus} IN ('DELIVERY_FAILED', 'FAILED_DELIVERY', 'LOGISTICS_DELIVERY_FAILED', 'GAGAL_KIRIM', 'UNDELIVERED')
+            OR UPPER(TRIM(COALESCE(tracking_status, ''))) = 'LOGISTICS_DELIVERY_FAILED'
+            OR UPPER(TRIM(COALESCE({$packageLogistics}, ''))) = 'LOGISTICS_DELIVERY_FAILED'
+            OR UPPER(TRIM(COALESCE({$rootLogistics}, ''))) = 'LOGISTICS_DELIVERY_FAILED')";
         $shopeeFailedCancellation = function ($q) use ($orderStatus): void {
             $q->whereRaw("{$orderStatus} IN ('CANCELLED', 'CANCELED')")
                 ->whereHas('store.channel', fn ($channel) => $channel->whereRaw('LOWER(code) IN (?, ?)', ['shopee', 'shp']))
@@ -41,7 +51,8 @@ class MarketplaceReturnReviewController extends Controller
         $itemColumns = 'id,marketplace_order_id,order_id,internal_item_id,item_id,qty,hpp_snapshot,hpp_total_snapshot,item_name,item_name_snapshot,model_sku,item_sku,external_sku,marketplace_sku,image_url';
         $query = MarketplaceOrder::query()
             ->select(['id', 'store_id', 'channel_order_id', 'external_order_id', 'order_status', 'status',
-                'ordered_at', 'order_date', 'shipped_at', 'shipping_awb_no', 'delivery_failed', 'tracking_status', 'raw_json', 'return_remainder_outcome'])
+                'ordered_at', 'order_date', 'shipped_at', 'shipping_awb_no', 'delivery_failed', 'return_remainder_outcome'])
+            ->selectRaw("CASE WHEN {$failedDelivery} THEN 1 ELSE 0 END AS review_failed_delivery")
             ->with([
                 'store:id,name',
                 'settlement:id,order_id,drc_adjustable_refund,reversal_amount,final_income,settlement_time,return_refund_status',
@@ -71,6 +82,7 @@ class MarketplaceReturnReviewController extends Controller
                             })->whereRaw("UPPER(COALESCE(mr.status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')");
                     });
             })
+            ->whereRaw($type === 'failed' ? $failedDelivery : "NOT {$failedDelivery}")
             ->when($filters['store_id'] ?? null, fn ($q, $id) => $q->where('store_id', $id))
             ->when($filters['search'] ?? null, function ($q, $search): void {
                 $q->where(function ($q) use ($search): void {
@@ -154,7 +166,7 @@ class MarketplaceReturnReviewController extends Controller
             'path' => $request->url(), 'query' => $request->except('page'),
         ]);
         $stores = Store::query()->orderBy('name')->get(['id', 'name']);
-        return view('marketplace.return-review', compact('paginator', 'stores', 'filters', 'status', 'totals'));
+        return view('marketplace.return-review', compact('paginator', 'stores', 'filters', 'status', 'type', 'totals'));
     }
 
     public function update(Request $request, MarketplaceOrder $order)

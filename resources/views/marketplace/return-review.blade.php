@@ -13,7 +13,9 @@
     $rupiah = fn ($value) => 'Rp'.number_format((float) $value, 0, ',', '.');
     $canReviewWarehouse = auth()->user()?->canAccessModule('sales') ?? false;
     $tabs = ['pending' => 'Perlu ditinjau', 'reviewed' => 'Sudah ditinjau', 'all' => 'Semua'];
-    $tabQuery = request()->except(['status', 'page']);
+    $typeTabs = ['failed' => 'Pengiriman gagal', 'return' => 'Retur'];
+    $tabQuery = array_merge(request()->except(['status', 'page']), ['type' => $type]);
+    $typeQuery = request()->except(['type', 'page']);
     $statusLabels = [
         'TO_RETURN' => 'Akan diretur', 'RETURNING' => 'Retur berjalan', 'RETURNED' => 'Retur selesai',
         'REFUND' => 'Refund', 'REFUNDED' => 'Refund selesai', 'CANCELLED' => 'Dibatalkan · pengiriman gagal',
@@ -54,9 +56,10 @@
         @endforeach
     </section>
 
-    <x-gf.panel class="rr-filter" title="Filter order" subtitle="Ringkasan mengikuti toko, pencarian, dan tanggal order yang dipilih.">
+    <x-gf.panel class="rr-filter" title="Filter order" subtitle="Ringkasan mengikuti jenis kasus, toko, pencarian, dan tanggal order.">
         <form method="GET" action="{{ route('marketplace.return-review') }}">
             <input type="hidden" name="status" value="{{ $status }}">
+            <input type="hidden" name="type" value="{{ $type }}">
             <div class="rr-filter-grid">
                 <x-gf.select-field id="rr-store" label="Toko" name="store_id" icon="bi-shop">
                         <option value="">Semua toko</option>
@@ -83,7 +86,7 @@
             </div>
             <div class="rr-filter-actions">
                 <x-gf.button type="submit"><i class="bi bi-funnel" aria-hidden="true"></i> Terapkan filter</x-gf.button>
-                <x-gf.button variant="ghost" :href="route('marketplace.return-review', ['status' => $status])">Reset filter</x-gf.button>
+                <x-gf.button variant="ghost" :href="route('marketplace.return-review', ['status' => $status, 'type' => $type])">Reset filter</x-gf.button>
             </div>
         </form>
     </x-gf.panel>
@@ -92,10 +95,16 @@
         <div class="rr-list-heading">
             <div>
                 <h2 id="rr-list-title">Daftar order</h2>
-                <p>Pilih status untuk melihat order yang perlu ditangani atau riwayatnya.</p>
+                <p>Pilih jenis kasus dan status peninjauan.</p>
             </div>
             <span class="rr-result-count">{{ number_format($paginator->total(), 0, ',', '.') }} order</span>
         </div>
+        <nav class="rr-tabs rr-case-tabs" aria-label="Jenis kasus">
+            @foreach ($typeTabs as $value => $label)
+                <a href="{{ route('marketplace.return-review', array_merge($typeQuery, ['type' => $value])) }}"
+                   class="{{ $type === $value ? 'is-active' : '' }}" @if ($type === $value) aria-current="page" @endif>{{ $label }}</a>
+            @endforeach
+        </nav>
         <nav class="rr-tabs" aria-label="Status peninjauan">
             @foreach ($tabs as $value => $label)
                 <a href="{{ route('marketplace.return-review', array_merge($tabQuery, ['status' => $value])) }}"
@@ -105,18 +114,14 @@
 
         <div class="rr-order-table">
             <div class="rr-table-head" aria-hidden="true">
-                <span>Toko / tanggal</span><span>No. Retur / Pesanan</span><span>Resi Pengembalian</span><span>Produk</span><span>HPP ditinjau</span><span>Status</span><span>Aksi</span>
+                <span>Toko / tanggal</span><span>No. Retur / Pesanan</span><span>{{ $type === 'failed' ? 'Resi Pengiriman' : 'Resi Pengembalian' }}</span><span>Produk</span><span>HPP ditinjau</span><span>Status</span><span>Aksi</span>
             </div>
             <div class="rr-orders">
             @forelse ($paginator as $row)
                 @php
                     $order = $row['order'];
                     $orderStatus = strtoupper((string) ($order->order_status ?: $order->status));
-                    $failedDelivery = $order->delivery_failed
-                        || in_array($orderStatus, ['DELIVERY_FAILED', 'FAILED_DELIVERY', 'LOGISTICS_DELIVERY_FAILED', 'GAGAL_KIRIM', 'UNDELIVERED'], true)
-                        || in_array('LOGISTICS_DELIVERY_FAILED', [strtoupper((string) $order->tracking_status),
-                            strtoupper((string) data_get($order->raw_json, 'logistics_status')),
-                            strtoupper((string) data_get($order->raw_json, 'package_list.0.logistics_status'))], true);
+                    $failedDelivery = (bool) $order->review_failed_delivery;
                 @endphp
                 <article class="rr-order">
                     <header class="rr-order-row">
@@ -150,8 +155,14 @@
                             <small>{{ $order->delivery_failed && in_array($orderStatus, ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE'], true) ? 'Pengiriman gagal' : ($statusLabels[$orderStatus] ?? $orderStatus) }}</small>
                         </div>
                         <div class="rr-cell">
-                            <span class="rr-mobile-label">Resi Pengembalian</span>
-                            @if ($row['returns']->isEmpty())
+                            <span class="rr-mobile-label">{{ $type === 'failed' ? 'Resi Pengiriman' : 'Resi Pengembalian' }}</span>
+                            @if ($type === 'failed')
+                                @if (filled($order->shipping_awb_no))
+                                    <strong>@include('marketplace.partials.return-review-copy', ['value' => $order->shipping_awb_no, 'label' => 'resi pengiriman'])</strong>
+                                @else
+                                    <small>—</small>
+                                @endif
+                            @elseif ($row['returns']->isEmpty())
                                 <small>—</small>
                             @else
                                 @foreach ($row['returns'] as $return)
@@ -193,10 +204,10 @@
                                     <x-gf.button variant="ghost" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
                                         data-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/orders/'.rawurlencode($order->channel_order_id).'/tracking') }}"
                                         data-order="{{ $order->channel_order_id }}" data-awb="{{ $order->shipping_awb_no }}">
-                                        <i class="bi bi-truck" aria-hidden="true"></i> Lacak gagal kirim
+                                        <i class="bi bi-truck" aria-hidden="true"></i> Lacak pengiriman
                                     </x-gf.button>
                                 @else
-                                    <x-gf.button variant="ghost" disabled>Lacak gagal kirim</x-gf.button>
+                                    <x-gf.button variant="ghost" disabled>Lacak pengiriman</x-gf.button>
                                 @endif
                             @else
                                 @forelse ($row['returns']->filter(fn ($return) => filled($return->return_sn)) as $return)
@@ -304,7 +315,7 @@
             @empty
                 <div class="rr-empty">
                     <x-gf.state title="Tidak ada order" message="Coba ubah filter atau pilih status lain." />
-                    <x-gf.button variant="ghost" :href="route('marketplace.return-review', ['status' => $status])">Reset filter</x-gf.button>
+                    <x-gf.button variant="ghost" :href="route('marketplace.return-review', ['status' => $status, 'type' => $type])">Reset filter</x-gf.button>
                 </div>
             @endforelse
             </div>

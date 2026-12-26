@@ -225,10 +225,11 @@ class MarketplaceReturnProfitTest extends TestCase
         $url = route('marketplace.return-review', ['status' => 'pending', 'store_id' => $f['store']->id]);
         $this->get($url)->assertOk()->assertDontSee('RET-1');
         $f['order']->update(['delivery_failed' => true]);
-        $this->get($url)->assertOk()->assertSee('RET-1');
+        $this->get(route('marketplace.return-review', ['type' => 'failed', 'store_id' => $f['store']->id]))
+            ->assertOk()->assertSee('RET-1');
         foreach (['TO_RETURN', 'RETURNING', 'RETURNED', 'REFUND', 'REFUNDED', 'FAILED_DELIVERY'] as $status) {
             $f['order']->update(['order_status' => $status, 'delivery_failed' => false]);
-            $this->get($url)->assertOk()->assertSee('RET-1');
+            $this->get($status === 'FAILED_DELIVERY' ? $url.'&type=failed' : $url)->assertOk()->assertSee('RET-1');
         }
     }
 
@@ -241,8 +242,8 @@ class MarketplaceReturnProfitTest extends TestCase
             'order_status' => 'CANCELLED', 'logistics_status' => 'LOGISTICS_DELIVERY_FAILED',
         ]]);
         $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-SHOPEE']);
-        $url = route('marketplace.return-review', ['status' => 'pending', 'store_id' => $f['store']->id]);
-        $this->actingAs($owner)->get($url)->assertOk()->assertSee('RET-1')->assertSee('Lacak gagal kirim');
+        $url = route('marketplace.return-review', ['status' => 'pending', 'type' => 'failed', 'store_id' => $f['store']->id]);
+        $this->actingAs($owner)->get($url)->assertOk()->assertSee('RET-1')->assertSee('Lacak pengiriman');
 
         $f['order']->update(['raw_json' => ['package_list' => [['logistics_status' => 'LOGISTICS_DELIVERY_FAILED']]]]);
         $this->get($url)->assertOk()->assertSee('RET-1');
@@ -254,14 +255,31 @@ class MarketplaceReturnProfitTest extends TestCase
         $this->get($url)->assertOk()->assertDontSee('RET-1');
     }
 
+    public function test_review_separates_failed_deliveries_from_returns(): void
+    {
+        $f = $this->fixture();
+        $failed = $f['order']->replicate();
+        $failed->fill(['channel_order_id' => 'FAIL-2', 'external_order_id' => 'FAIL-2',
+            'order_status' => 'SHIPPED', 'delivery_failed' => true])->save();
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-TABS']);
+        $this->actingAs($owner);
+
+        $this->get(route('marketplace.return-review', ['type' => 'return', 'status' => 'all']))
+            ->assertOk()->assertSee('RET-1')->assertDontSee('FAIL-2')
+            ->assertViewHas('type', 'return');
+        $this->get(route('marketplace.return-review', ['type' => 'failed', 'status' => 'all']))
+            ->assertOk()->assertSee('FAIL-2')->assertDontSee('RET-1')->assertSee('Lacak pengiriman')
+            ->assertViewHas('type', 'failed');
+    }
+
     public function test_review_can_search_by_tracking_number_and_show_tracking_action(): void
     {
         $f = $this->fixture();
         $f['order']->update(['shipping_awb_no' => 'AWB-TEST-123', 'delivery_failed' => true]);
         $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-TRACK']);
         $this->actingAs($owner)->get(route('marketplace.return-review', [
-            'search' => 'AWB-TEST-123', 'date_from' => '2026-11-10', 'date_to' => '2026-11-10',
-        ]))->assertOk()->assertSee('RET-1')->assertSee('Lacak gagal kirim')
+            'search' => 'AWB-TEST-123', 'type' => 'failed', 'date_from' => '2026-11-10', 'date_to' => '2026-11-10',
+        ]))->assertOk()->assertSee('RET-1')->assertSee('Lacak pengiriman')
             ->assertSee('aria-controls="rr-detail-'.$f['order']->id.'"', false)
             ->assertDontSee('>Periksa<', false)
             ->assertSee('/api/marketplace/stores/'.$f['store']->id.'/orders/RET-1/tracking')
