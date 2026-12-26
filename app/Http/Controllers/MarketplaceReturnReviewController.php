@@ -26,6 +26,16 @@ class MarketplaceReturnReviewController extends Controller
         $rows = [];
         $totals = ['pending_count' => 0, 'reviewed_count' => 0, 'pending_cogs' => 0.0, 'loss' => 0.0];
 
+        $orderStatus = "UPPER(TRIM(COALESCE(NULLIF(order_status, ''), status, '')))";
+        $shopeeFailedCancellation = function ($q) use ($orderStatus): void {
+            $q->whereRaw("{$orderStatus} IN ('CANCELLED', 'CANCELED')")
+                ->whereHas('store.channel', fn ($channel) => $channel->whereRaw('LOWER(code) IN (?, ?)', ['shopee', 'shp']))
+                ->where(function ($q): void {
+                    $q->where('raw_json->logistics_status', 'LOGISTICS_DELIVERY_FAILED')
+                        ->orWhere('raw_json->package_list[0]->logistics_status', 'LOGISTICS_DELIVERY_FAILED')
+                        ->orWhere('tracking_status', 'LOGISTICS_DELIVERY_FAILED');
+                });
+        };
         $itemColumns = 'id,marketplace_order_id,order_id,internal_item_id,item_id,qty,hpp_snapshot,hpp_total_snapshot,item_name,model_sku,item_sku';
         $query = MarketplaceOrder::query()
             ->select(['id', 'store_id', 'channel_order_id', 'external_order_id', 'order_status', 'status',
@@ -36,20 +46,19 @@ class MarketplaceReturnReviewController extends Controller
                 'items:'.$itemColumns,
                 'legacyItems:'.$itemColumns,
             ])
-            ->where(function ($q): void {
-                $q->whereIn(\Illuminate\Support\Facades\DB::raw("UPPER(COALESCE(NULLIF(order_status, ''), status, ''))"), ['TO_RETURN', 'RETURNING', 'RETURNED', 'REFUND', 'REFUNDED',
-                    'DELIVERY_FAILED', 'FAILED_DELIVERY', 'CANCELLED_AFTER_SHIPPING', 'CANCELED_AFTER_SHIPPING', 'GAGAL_KIRIM'])
+            ->where(function ($q) use ($orderStatus, $shopeeFailedCancellation): void {
+                $q->whereRaw("{$orderStatus} NOT IN ('READY_TO_SHIP', 'COMPLETED', 'CANCELLED', 'CANCELED', 'BATAL', 'CANCELLED_BEFORE_SHIPPING', 'CANCELED_BEFORE_SHIPPING', 'CANCELLED_AFTER_SHIPPING', 'CANCELED_AFTER_SHIPPING', 'IN_CANCEL')")
+                    ->orWhere($shopeeFailedCancellation);
+            })
+            ->where(function ($q) use ($orderStatus, $shopeeFailedCancellation): void {
+                $q->whereIn(\Illuminate\Support\Facades\DB::raw($orderStatus), ['TO_RETURN', 'RETURNING', 'RETURNED', 'REFUND', 'REFUNDED',
+                    'DELIVERY_FAILED', 'FAILED_DELIVERY', 'LOGISTICS_DELIVERY_FAILED', 'GAGAL_KIRIM', 'RETURN_TO_SELLER', 'RETURNED_TO_SELLER', 'UNDELIVERED'])
+                    ->orWhere($shopeeFailedCancellation)
                     ->orWhere(function ($q): void {
                         $q->where('delivery_failed', true)->whereIn(\Illuminate\Support\Facades\DB::raw("UPPER(COALESCE(NULLIF(order_status, ''), status, ''))"), ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE']);
                     })
-                    ->orWhere(function ($q): void {
-                        $q->whereIn(\Illuminate\Support\Facades\DB::raw("UPPER(COALESCE(NULLIF(order_status, ''), status, ''))"), ['CANCELLED', 'CANCELED', 'BATAL'])->whereNotNull('shipped_at');
-                    })
-                    ->orWhereNotNull('return_remainder_outcome')
                     ->orWhereHas('settlement', function ($q): void {
-                        $q->whereRaw('ABS(COALESCE(drc_adjustable_refund, 0)) > 0')
-                            ->orWhereRaw('ABS(COALESCE(reversal_amount, 0)) > 0')
-                            ->orWhereIn('return_refund_status', ['return_requested', 'refunded', 'settlement_reversal']);
+                        $q->whereIn('return_refund_status', ['return_requested', 'refunded', 'settlement_reversal']);
                     })
                     ->orWhereExists(function ($q): void {
                         $q->selectRaw('1')->from('marketplace_returns as mr')
@@ -58,13 +67,6 @@ class MarketplaceReturnReviewController extends Controller
                                 $q->whereColumn('mr.order_sn', 'marketplace_orders.channel_order_id')
                                     ->orWhereColumn('mr.order_sn', 'marketplace_orders.external_order_id');
                             })->whereRaw("UPPER(COALESCE(mr.status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')");
-                    })
-                    ->orWhereExists(function ($q): void {
-                        $q->selectRaw('1')->from('shipment_return_order_scans as sc')
-                            ->join('shipment_returns as sr', 'sr.id', '=', 'sc.shipment_return_id')
-                            ->whereColumn('sr.store_id', 'marketplace_orders.store_id')
-                            ->whereColumn('sc.order_number', 'marketplace_orders.channel_order_id')
-                            ->where('sr.status', 'posted');
                     });
             })
             ->when($filters['store_id'] ?? null, fn ($q, $id) => $q->where('store_id', $id))

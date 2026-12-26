@@ -185,4 +185,72 @@ class MarketplaceReturnProfitTest extends TestCase
         $this->get(route('marketplace.return-review'))->assertRedirect();
     }
 
+    public function test_ready_to_ship_orders_are_excluded_from_pending_review(): void
+    {
+        $f = $this->fixture();
+        $f['order']->update(['order_status' => 'ready_to_ship']);
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-READY']);
+
+        $this->actingAs($owner)->get(route('marketplace.return-review', [
+            'status' => 'pending', 'store_id' => $f['store']->id,
+        ]))->assertOk()->assertDontSee('RET-1')
+            ->assertViewHas('totals', fn ($totals) => $totals['pending_count'] === 0 && $totals['pending_cogs'] == 0);
+
+        $f['order']->update(['order_status' => 'RETURNED']);
+        $this->get(route('marketplace.return-review', ['status' => 'pending', 'store_id' => $f['store']->id]))
+            ->assertOk()->assertSee('RET-1');
+    }
+
+    public function test_review_only_includes_failed_delivery_and_returns(): void
+    {
+        $f = $this->fixture();
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-STATUS']);
+        $this->actingAs($owner);
+
+        // Existing refund and warehouse records must not admit completed or cancelled orders.
+        foreach (['COMPLETED', 'cancelled', 'CANCELLED_AFTER_SHIPPING', 'BATAL', 'READY_TO_SHIP'] as $status) {
+            $f['order']->update(['order_status' => $status, 'delivery_failed' => true, 'shipped_at' => now()]);
+            foreach (['pending', 'reviewed', 'all'] as $tab) {
+                $this->get(route('marketplace.return-review', ['status' => $tab, 'store_id' => $f['store']->id]))
+                    ->assertOk()->assertDontSee('RET-1')
+                    ->assertViewHas('totals', fn ($totals) => $totals['pending_count'] === 0 && $totals['reviewed_count'] === 0);
+            }
+        }
+
+        MarketplaceOrderSettlement::where('order_id', $f['order']->id)->update([
+            'return_refund_status' => 'none', 'drc_adjustable_refund' => 0, 'reversal_amount' => 0,
+        ]);
+        $f['order']->update(['order_status' => 'SHIPPED', 'delivery_failed' => false]);
+        $url = route('marketplace.return-review', ['status' => 'pending', 'store_id' => $f['store']->id]);
+        $this->get($url)->assertOk()->assertDontSee('RET-1');
+        $f['order']->update(['delivery_failed' => true]);
+        $this->get($url)->assertOk()->assertSee('RET-1');
+        foreach (['TO_RETURN', 'RETURNING', 'RETURNED', 'REFUND', 'REFUNDED', 'FAILED_DELIVERY'] as $status) {
+            $f['order']->update(['order_status' => $status, 'delivery_failed' => false]);
+            $this->get($url)->assertOk()->assertSee('RET-1');
+        }
+    }
+
+    public function test_shopee_cancelled_with_failed_logistics_is_included(): void
+    {
+        $f = $this->fixture();
+        $shopee = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $f['store']->update(['channel_id' => $shopee->id]);
+        $f['order']->update(['order_status' => 'CANCELLED', 'raw_json' => [
+            'order_status' => 'CANCELLED', 'logistics_status' => 'LOGISTICS_DELIVERY_FAILED',
+        ]]);
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-SHOPEE']);
+        $url = route('marketplace.return-review', ['status' => 'pending', 'store_id' => $f['store']->id]);
+        $this->actingAs($owner)->get($url)->assertOk()->assertSee('RET-1');
+
+        $f['order']->update(['raw_json' => ['package_list' => [['logistics_status' => 'LOGISTICS_DELIVERY_FAILED']]]]);
+        $this->get($url)->assertOk()->assertSee('RET-1');
+        $f['order']->update(['raw_json' => ['logistics_status' => 'LOGISTICS_CANCELED']]);
+        $this->get($url)->assertOk()->assertDontSee('RET-1');
+
+        $f['store']->update(['channel_id' => Channel::where('code', 'tiktok')->firstOrFail()->id]);
+        $f['order']->update(['raw_json' => ['logistics_status' => 'LOGISTICS_DELIVERY_FAILED']]);
+        $this->get($url)->assertOk()->assertDontSee('RET-1');
+    }
+
 }
