@@ -1343,6 +1343,7 @@
                 <div id="kpiSummaryNote" class="income-panel-note">-</div>
             </div>
         </div>
+        <div id="incomeProfitWarning" class="alert alert-warning" role="status" hidden style="margin:0 1rem 1rem; font-size:.8rem;"></div>
         <div id="tabKpiGrid" class="income-grid" style="padding:0 1rem 1rem; display:none;"></div>
         <div id="legacyKpiGrid" class="income-grid" style="padding:0 1rem 1rem;">
             <div class="income-kpi kpi-order">
@@ -1840,6 +1841,19 @@
         const returnPending = toNum(meta.kpi_return_cogs_pending_review ?? meta.return_cogs_pending_review);
         const returnLoss = toNum(meta.kpi_return_cogs_loss ?? meta.return_cogs_loss);
         const returnCount = toNum(meta.kpi_return_review_count ?? meta.return_review_count);
+        const provisional = Boolean(meta.kpi_profit_is_provisional ?? meta.profit_is_provisional);
+        const unsettledReturns = toNum(meta.kpi_return_unsettled_count ?? meta.return_unsettled_count);
+        const mismatches = toNum(meta.kpi_settlement_mismatch_count ?? meta.settlement_mismatch_count);
+        const pendingRefund = toNum(meta.kpi_return_refund_unsettled ?? meta.return_refund_unsettled);
+        const warnings = [];
+        if (unsettledReturns) warnings.push(unsettledReturns.toLocaleString('id-ID') + ' retur belum memiliki settlement final. Refund tercatat ' + fmtRp(pendingRefund) + ' belum dimasukkan ke net.');
+        if (mismatches) warnings.push(mismatches.toLocaleString('id-ID') + ' settlement berbeda dengan hasil rekonsiliasi. Net terkait dikeluarkan sementara sampai diperiksa.');
+        const warning = $('incomeProfitWarning');
+        if (warning) {
+            warning.hidden = !warnings.length;
+            warning.textContent = warnings.join(' ');
+        }
+
         const hasReturnKpis = (meta.kpi_return_cogs_pending_review ?? meta.return_cogs_pending_review) != null;
         const returnKpis = hasReturnKpis ? [
             { label: 'HPP menunggu peninjauan', value: fmtRp(returnPending), pct: 'Sementara', sub: 'Masih dibebankan sampai kondisi barang ditinjau', color: '#b45309' },
@@ -1855,11 +1869,11 @@
                 return;
             }
             const adsCard = {
-                label: 'Biaya Iklan',
+                label: meta.kpi_ads_scope === 'store_info_only' ? 'Iklan Toko (Info)' : 'Biaya Iklan',
                 value: meta.kpi_ads_has_data ? fmtRp(meta.kpi_ads_spend) : '—',
                 pct: 'Tanpa PPN',
                 sub: meta.kpi_ads_has_data
-                    ? 'Semua status toko · termasuk PPN ' + fmtRp(meta.kpi_ads_total_with_tax) + ' · ' + ({ order: 'tgl order', settlement: 'tgl cair', all: 'semua tanggal' }[meta.kpi_ads_date_basis] || 'periode filter')
+                    ? (meta.kpi_ads_scope === 'store_info_only' ? 'Tidak dipotong dari profit filter ini · ' : 'Semua status toko · ') + 'termasuk PPN ' + fmtRp(meta.kpi_ads_total_with_tax) + ' · ' + ({ order: 'tgl order', settlement: 'tgl cair', all: 'semua tanggal' }[meta.kpi_ads_date_basis] || 'periode filter')
                     : 'Belum ada data iklan pada periode ini',
                 color: '#b45309',
             };
@@ -1893,8 +1907,8 @@
         const net = toNum(meta.kpi_net);
         const cogs = toNum(meta.kpi_cogs);
         const hasAdsProfit = meta.kpi_profit_after_ads !== null && meta.kpi_profit_after_ads !== undefined;
-        const profitLabel = hasAdsProfit ? 'Profit Setelah Iklan' : 'Profit Sebelum Iklan';
-        const grossProfit = toNum(meta.kpi_profit_after_ads ?? meta.kpi_gross_profit);
+        const profitLabel = (hasAdsProfit ? 'Profit Setelah Iklan' : 'Profit Sebelum Iklan') + (provisional ? ' (Sementara)' : '');
+        const grossProfit = toNum(meta.kpi_profit_after_ads ?? meta.kpi_profit_before_ads ?? meta.kpi_gross_profit);
         const margin = gross > 0 ? (grossProfit / gross) * 100 : 0;
         const hideLegacy = () => {
             if ($('legacyKpiGrid')) $('legacyKpiGrid').style.display = 'none';
@@ -2235,7 +2249,7 @@
                 const totalBuyerPaid = Number(meta.total_buyer_paid || 0);
                 const totalCogs = Number(meta.total_cogs || 0);
                 const totalCogsQty = Number(meta.total_cogs_qty || 0);
-                const totalProfit = Number(meta.kpi_profit_after_ads ?? meta.total_profit ?? 0);
+                const totalProfit = Number(meta.kpi_profit_after_ads ?? meta.kpi_profit_before_ads ?? meta.total_profit ?? 0);
                 const totalProfitCair = Number(meta.total_profit_cair || 0);
                 const totalProfitBelumCair = Number(meta.total_profit_belum_cair || 0);
                 const avgProfitPerOrder = totalOrders > 0 ? totalProfit / totalOrders : 0;

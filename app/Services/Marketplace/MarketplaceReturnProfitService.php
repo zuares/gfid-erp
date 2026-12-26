@@ -9,13 +9,63 @@ class MarketplaceReturnProfitService
 {
     public function isReturn(string $status, ?string $refundStatus = null): bool
     {
-        return in_array(strtoupper(trim($status)), ['TO_RETURN', 'RETURNING', 'RETURNED', 'REFUND', 'REFUNDED', 'DELIVERY_FAILED', 'FAILED_DELIVERY', 'CANCELLED_AFTER_SHIPPING', 'CANCELED_AFTER_SHIPPING', 'GAGAL_KIRIM'], true)
+        return in_array(strtoupper(trim($status)), ['TO_RETURN', 'RETURNING', 'RETURNED', 'REFUND', 'REFUNDED', 'DELIVERY_FAILED', 'FAILED_DELIVERY', 'LOGISTICS_DELIVERY_FAILED', 'RETURN_TO_SELLER', 'RETURNED_TO_SELLER', 'UNDELIVERED', 'CANCELLED_AFTER_SHIPPING', 'CANCELED_AFTER_SHIPPING', 'GAGAL_KIRIM'], true)
             || in_array($refundStatus, ['return_requested', 'refunded', 'settlement_reversal'], true);
     }
 
     public function isFailedDelivery(string $status, bool $failed): bool
     {
         return $failed && in_array(strtoupper(trim($status)), ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE', 'TO_RETURN', 'RETURNING'], true);
+    }
+
+    public function isCancellation(string $status): bool
+    {
+        return in_array(strtoupper(trim($status)), [
+            'CANCELLED', 'CANCELED', 'BATAL', 'CANCELLED_BEFORE_SHIPPING', 'CANCELED_BEFORE_SHIPPING',
+            'CANCELLED_AFTER_SHIPPING', 'CANCELED_AFTER_SHIPPING',
+        ], true);
+    }
+
+    /** Use the same logistics evidence as the return review page. */
+    public function isReturnOrder(?object $order, ?object $settlement, bool $requested = false, bool $hasDisposition = false): bool
+    {
+        $status = strtoupper(trim((string) (($order->order_status ?? null) ?: ($order->status ?? ''))));
+        $failed = (bool) ($order->delivery_failed ?? false);
+        $logistics = [
+            $order->tracking_status ?? null,
+            data_get($order->raw_json ?? [], 'logistics_status'),
+            data_get($order->raw_json ?? [], 'package_list.0.logistics_status'),
+        ];
+        foreach ($logistics as $value) {
+            $failed = $failed || strtoupper(trim((string) $value)) === 'LOGISTICS_DELIVERY_FAILED';
+        }
+        $cancelled = $this->isCancellation($status);
+
+        return $this->isReturn($status, $settlement->return_refund_status ?? null)
+            || ($failed && ! in_array($status, ['COMPLETED', 'SELESAI', 'DELIVERED', 'RECEIVED'], true))
+            || abs((float) ($settlement->drc_adjustable_refund ?? 0)) > 0
+            || $requested || $hasDisposition
+            || ($cancelled && (bool) ($order->shipped_at ?? false));
+    }
+
+    /** A recorded refund alone does not establish a reconciled final payout. */
+    public function settlementAssessment(?object $settlement, bool $isReturn): array
+    {
+        $reconciliation = data_get($settlement->data_quality_flags ?? [], 'income_import_reconciliation', []);
+        $importedNet = $reconciliation['imported_net_payout'] ?? null;
+        $mismatch = is_numeric($importedNet)
+            ? (! is_numeric($settlement->final_income ?? null) || abs((float) $importedNet - (float) $settlement->final_income) >= 0.01)
+            : (($reconciliation['status'] ?? null) === 'mismatch');
+        $unsettledReturn = $isReturn && (
+            empty($settlement->settlement_time)
+            || ! $this->hasConfirmedAdjustment(
+                (float) ($settlement->drc_adjustable_refund ?? 0),
+                (float) ($settlement->reversal_amount ?? 0),
+                (float) ($settlement->final_income ?? 0)
+            )
+        );
+
+        return ['mismatch' => $mismatch, 'unsettled_return' => $unsettledReturn];
     }
 
     public function hasConfirmedAdjustment(float $refund, float $reversal, float $payout): bool

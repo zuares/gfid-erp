@@ -3652,12 +3652,11 @@ class MarketplaceController extends Controller
         $data = $request->validate(['outcome' => ['required', 'in:pending,retained,lost,mixed']]);
         $service = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
         $settlement = $order->settlement;
-        $status = (string) ($order->order_status ?: $order->status);
-        $hasReturn = $service->isReturn($status, $settlement?->return_refund_status)
-            || $service->isFailedDelivery($status, (bool) $order->delivery_failed)
-            || abs((float) $settlement?->drc_adjustable_refund) > 0
-            || isset($service->returnOrders([$order])[$order->id])
-            || ! empty($service->dispositions([$order])[$order->id]);
+        $hasReturn = $service->isReturnOrder(
+            $order, $settlement,
+            isset($service->returnOrders([$order])[$order->id]),
+            ! empty($service->dispositions([$order])[$order->id])
+        );
         abort_unless($hasReturn, 422, 'Order belum memiliki bukti retur atau refund.');
         $pending = $data['outcome'] === 'pending';
         $order->update([
@@ -3676,7 +3675,7 @@ class MarketplaceController extends Controller
         $query = MarketplaceOrderSettlement::with([
             'store:id,name,channel_id',
             'store.channel:id,code,name',
-            'order:id,store_id,channel_order_id,external_order_id,return_remainder_outcome,booking_sn,order_status,ordered_at,order_date,shipped_at,delivery_failed,subtotal_items,total_paid_customer,shipping_fee_customer,shipping_discount_platform,raw_json',
+            'order:id,store_id,channel_order_id,external_order_id,return_remainder_outcome,booking_sn,order_status,status,ordered_at,order_date,shipped_at,delivery_failed,tracking_status,subtotal_items,total_paid_customer,shipping_fee_customer,shipping_discount_platform,raw_json',
             'order.incomeEstimate:id,marketplace_order_id,estimated_escrow_amount,estimated_payout_at,income_status,payment_method,status_description,synced_at',
             'order.items:id,marketplace_order_id,hpp_snapshot,hpp_total_snapshot,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id,item_id',
         ]);
@@ -3691,7 +3690,7 @@ class MarketplaceController extends Controller
         $includeMissingPending = $settlementStatus === 'belum_cair'
             || $request->input('tab') === 'belum_cair';
         $allOrders = $request->input('tab') === 'semua' && $settlementStatus === '';
-        $includeMissingOrders = $includeMissingPending || $allOrders;
+        $includeMissingOrders = $includeMissingPending || $allOrders || $request->input('tab') === 'batal_return';
         $allOrderSubTab = $allOrders ? (string) $request->input('sub_tab', '') : '';
         $orderStageStatuses = [
             'packed' => ['READY_TO_SHIP', 'PROCESSED', 'MATCHED', 'READY_TO_HANDOVER'],
@@ -3703,6 +3702,30 @@ class MarketplaceController extends Controller
         $operationalSubTab = in_array($request->input('tab'), ['belum_cair', 'semua'], true)
             && isset($orderStageStatuses[(string) $request->input('sub_tab', '')]);
         $cancelledStatuses = ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND'];
+        $returnOrderFilter = static function ($q): void {
+            $q->whereIn(\Illuminate\Support\Facades\DB::raw("UPPER(COALESCE(NULLIF(order_status, ''), status, ''))"), [
+                'CANCELLED', 'CANCELED', 'BATAL', 'CANCELLED_BEFORE_SHIPPING', 'CANCELED_BEFORE_SHIPPING',
+                'CANCELLED_AFTER_SHIPPING', 'CANCELED_AFTER_SHIPPING', 'TO_RETURN', 'RETURNING', 'RETURNED',
+                'REFUND', 'REFUNDED', 'DELIVERY_FAILED', 'FAILED_DELIVERY', 'LOGISTICS_DELIVERY_FAILED',
+                'RETURN_TO_SELLER', 'RETURNED_TO_SELLER', 'UNDELIVERED', 'GAGAL_KIRIM',
+            ])->orWhere('delivery_failed', true)
+                ->orWhere('tracking_status', 'LOGISTICS_DELIVERY_FAILED')
+                ->orWhere('raw_json->logistics_status', 'LOGISTICS_DELIVERY_FAILED')
+                ->orWhere('raw_json->package_list[0]->logistics_status', 'LOGISTICS_DELIVERY_FAILED')
+                ->orWhereExists(function ($returns): void {
+                    $returns->selectRaw('1')->from('marketplace_returns as mr')
+                        ->whereColumn('mr.store_id', 'marketplace_orders.store_id')
+                        ->where(function ($number): void {
+                            $number->whereColumn('mr.order_sn', 'marketplace_orders.channel_order_id')
+                                ->orWhereColumn('mr.order_sn', 'marketplace_orders.external_order_id');
+                        })->whereRaw("UPPER(COALESCE(mr.status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')");
+                });
+        };
+        $returnSettlementFilter = static function ($q) use ($returnOrderFilter): void {
+            $q->whereHas('order', $returnOrderFilter)
+                ->orWhereIn('return_refund_status', ['return_requested', 'refunded', 'settlement_reversal'])
+                ->orWhere('drc_adjustable_refund', '!=', 0);
+        };
         $applyOrderDateRange = static function ($orderQuery, ?string $from, ?string $to): void {
             if ($from !== null && $from !== '') {
                 $orderQuery->where(function ($dateQuery) use ($from) {
@@ -3887,14 +3910,7 @@ class MarketplaceController extends Controller
                     });
                 }
             } elseif ($request->tab === 'batal_return') {
-                $query->where(function ($q) {
-                    $q->whereHas('order', function ($q2) {
-                        $q2->whereIn('order_status', ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
-                    })
-                        ->orWhere(function ($q3) {
-                            $q3->whereNotNull('drc_adjustable_refund')->where('drc_adjustable_refund', '!=', 0);
-                        });
-                });
+                $query->where($returnSettlementFilter);
             }
         }
 
@@ -3909,10 +3925,7 @@ class MarketplaceController extends Controller
                 ->where(fn ($q) => $q->whereNull('drc_adjustable_refund')->orWhere('drc_adjustable_refund', 0))
                 ->whereDoesntHave('order', fn ($q) => $q->whereIn('order_status', $cancelledStatuses));
         } elseif ($allOrders && $allOrderSubTab === 'batal_return') {
-            $query->where(function ($q) use ($cancelledStatuses) {
-                $q->whereHas('order', fn ($orderQuery) => $orderQuery->whereIn('order_status', $cancelledStatuses))
-                    ->orWhere(fn ($refundQuery) => $refundQuery->whereNotNull('drc_adjustable_refund')->where('drc_adjustable_refund', '!=', 0));
-            });
+            $query->where($returnSettlementFilter);
         }
 
         // Filter dropdown pada halaman settlement menggunakan settlement_status.
@@ -3965,7 +3978,9 @@ class MarketplaceController extends Controller
                 'items:id,marketplace_order_id,hpp_snapshot,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id',
             ])->whereDoesntHave('settlement');
 
-            if (! $allOrders) {
+            if ($request->input('tab') === 'batal_return' || ($allOrders && $allOrderSubTab === 'batal_return')) {
+                $pendingOrdersQuery->where($returnOrderFilter);
+            } elseif (! $allOrders) {
                 $pendingOrdersQuery->whereNotIn('order_status', ['UNPAID', 'CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
             } elseif (isset($orderStageStatuses[$allOrderSubTab])) {
                 $pendingOrdersQuery->whereIn('order_status', $orderStageStatuses[$allOrderSubTab]);
@@ -4071,14 +4086,16 @@ class MarketplaceController extends Controller
         }
 
         $payoutLookup = [];
+        $returnContext = [];
         $metaQuery = clone $query;
-        $formatSettlement = function ($s) use (&$payoutLookup) {
-            return $this->formatSettlementIncome($s, $payoutLookup);
+        $formatSettlement = function ($s) use (&$payoutLookup, &$returnContext) {
+            return $this->formatSettlementIncome($s, $payoutLookup, $returnContext);
         };
 
         if ($includeMissingOrders || $sortBy === 'final_income') {
             $allRows = $query->get()->concat($pendingRows);
             if (! $summaryOnly) {
+                $returnContext = $this->incomeReturnContext($allRows);
                 $payoutLookup = $this->settlementPayoutLookup(
                     $allRows->filter(fn ($settlement) => ! $settlement->settlement_time)
                 );
@@ -4124,6 +4141,7 @@ class MarketplaceController extends Controller
             $payoutLookup = $this->settlementPayoutLookup(
                 $paginator->getCollection()->filter(fn ($settlement) => ! $settlement->settlement_time)
             );
+            $returnContext = $this->incomeReturnContext($paginator->getCollection());
             $paginator->setCollection($paginator->getCollection()->map($formatSettlement));
             $metaRowsForSettlement = null;
         }
@@ -4158,6 +4176,7 @@ class MarketplaceController extends Controller
                     'final_income',
                     'settlement_time',
                     'data_status',
+                    'data_quality_flags',
                     'synced_at',
                     'raw_json',
                 ]);
@@ -4190,6 +4209,9 @@ class MarketplaceController extends Controller
             $countToConfirm = 0;
             $countReturning = 0;
             $returnReviewCount = 0;
+            $unsettledReturnCount = 0;
+            $settlementMismatchCount = 0;
+            $unsettledReturnRefund = 0.0;
             $returnRefundRecorded = 0.0;
             $countUnsettled = 0;
             $sellerFeeTotal = 0.0;
@@ -4216,7 +4238,6 @@ class MarketplaceController extends Controller
                 $isCompleted = in_array($st, ['COMPLETED', 'SELESAI'], true);
                 $isShipped = in_array($st, ['SHIPPED', 'DIKIRIM']);
                 $isToConfirm = $st === 'TO_CONFIRM_RECEIVE';
-                $isReturning = in_array($st, ['TO_RETURN', 'RETURNING']);
                 if ($isCompleted) {
                     $countSelesai++;
                 }
@@ -4226,10 +4247,7 @@ class MarketplaceController extends Controller
                 if ($isToConfirm) {
                     $countToConfirm++;
                 }
-                if ($isReturning) {
-                    $countReturning++;
-                }
-                if (in_array($st, ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND'])) {
+                if ($returnProfit->isCancellation($st) || in_array($st, ['RETURNED', 'REFUND', 'REFUNDED'], true)) {
                     $countBatal++;
                 }
                 $breakdown = $s->marketplaceFeeBreakdown();
@@ -4243,17 +4261,21 @@ class MarketplaceController extends Controller
                 }
 
                 $cogs = $s->order ? $s->order->items->sum(fn ($item) => $returnProfit->itemCost($item)) : 0;
-                $isCancelledOrReturned = in_array($st, ['CANCELLED', 'CANCELED', 'CANCELLED_BEFORE_SHIPPING', 'BATAL', 'RETURNED', 'REFUND', 'REFUNDED']);
-                $isReturning = $returnProfit->isReturn($st, $s->return_refund_status ?? null)
-                    || $returnProfit->isFailedDelivery($st, (bool) $s->order?->delivery_failed)
-                    || abs((float) $s->drc_adjustable_refund) > 0
-                    || isset($returnRequests[$s->order_id]) || ! empty($dispositions[$s->order_id])
-                    || ($isCancelledOrReturned && (bool) $s->order?->shipped_at);
-                $isFinalSettlement = (bool) $s->settlement_time;
-                if ($isReturning && ! $returnProfit->hasConfirmedAdjustment(
-                    (float) $s->drc_adjustable_refund, (float) $s->reversal_amount, (float) $s->final_income
-                )) {
-                    $isFinalSettlement = false;
+                $isCancelledOrReturned = $returnProfit->isCancellation($st) || in_array($st, ['RETURNED', 'REFUND', 'REFUNDED'], true);
+                $isReturning = $returnProfit->isReturnOrder(
+                    $s->order, $s, isset($returnRequests[$s->order_id]), ! empty($dispositions[$s->order_id])
+                );
+                if ($isReturning) {
+                    $countReturning++;
+                }
+                $assessment = $returnProfit->settlementAssessment($s, $isReturning);
+                $isFinalSettlement = (bool) $s->settlement_time && ! $assessment['unsettled_return'] && ! $assessment['mismatch'];
+                if ($assessment['unsettled_return']) {
+                    $unsettledReturnCount++;
+                    $unsettledReturnRefund += abs((float) $s->drc_adjustable_refund);
+                }
+                if ($assessment['mismatch']) {
+                    $settlementMismatchCount++;
                 }
 
                 if (! $isFinalSettlement && ! $isCancelledOrReturned) {
@@ -4279,7 +4301,15 @@ class MarketplaceController extends Controller
                 $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($s);
                 $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
 
-                if (($isCancelledOrReturned || $isReturning) && ! $isFinalSettlement) {
+                if ($assessment['mismatch']) {
+                    // A known reconciliation mismatch is excluded until verified.
+                } elseif ($isCancelledOrReturned && ! $isReturning && ! $s->order?->shipped_at) {
+                    // A stale positive payout is not income for an unshipped cancellation.
+                    // Keep an actual negative final charge when one was settled.
+                    if ($isFinalSettlement) {
+                        $kpiNet += min(0, (float) $s->final_income);
+                    }
+                } elseif (($isCancelledOrReturned || $isReturning) && ! $isFinalSettlement) {
                     // Do not use a stale payout while a return is still open.
                 } elseif (! $isFinalSettlement && $payoutAmount !== null) {
                     $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
@@ -4380,6 +4410,10 @@ class MarketplaceController extends Controller
                 'kpi_gross_after_voucher_toko' => $grossAfterVoucherToko,
                 'kpi_net' => $kpiNet,
                 'kpi_cogs' => $kpiCogs,
+                'kpi_return_unsettled_count' => $unsettledReturnCount,
+                'kpi_return_refund_unsettled' => $unsettledReturnRefund,
+                'kpi_settlement_mismatch_count' => $settlementMismatchCount,
+                'kpi_profit_is_provisional' => $returnReviewCount > 0 || $unsettledReturnCount > 0 || $settlementMismatchCount > 0 || $countUnsettled > 0,
                 'kpi_return_review_count' => $returnReviewCount,
                 'kpi_return_refund_recorded' => $returnRefundRecorded,
                 'kpi_return_cogs_recovered' => $recoveredReturnCogs,
@@ -4445,10 +4479,19 @@ class MarketplaceController extends Controller
         $rows = $settlements->concat($pending);
         $payoutLookup = $this->settlementPayoutLookup($rows->filter(fn ($row) => ! $row->settlement_time));
 
-        return $rows->mapWithKeys(fn ($row) => [(int) $row->order_id => $this->formatSettlementIncome($row, $payoutLookup)])->all();
+        $returnContext = $this->incomeReturnContext($rows);
+        return $rows->mapWithKeys(fn ($row) => [(int) $row->order_id => $this->formatSettlementIncome($row, $payoutLookup, $returnContext)])->all();
     }
 
-    private function formatSettlementIncome(MarketplaceOrderSettlement $s, array &$payoutLookup): array
+    private function incomeReturnContext(iterable $rows): array
+    {
+        $orders = collect($rows)->pluck('order')->filter();
+        $service = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
+
+        return ['requests' => $service->returnOrders($orders), 'dispositions' => $service->dispositions($orders)];
+    }
+
+    private function formatSettlementIncome(MarketplaceOrderSettlement $s, array &$payoutLookup, array $returnContext = []): array
     {
         $orderChannelId = $s->order?->channel_order_id ?: $s->channel_order_id;
         $bookingSn = $s->order?->booking_sn ?: data_get($s->raw_json, 'booking_sn');
@@ -4456,7 +4499,12 @@ class MarketplaceController extends Controller
             && filled($orderChannelId)
             && (string) $orderChannelId === (string) $bookingSn;
         $isTikTokFinance = in_array(strtolower((string) ($s->store?->channel?->code ?? '')), ['tiktok', 'ttk', 'tkt', 'tt'], true);
-        $isFinalSettlement = (bool) $s->settlement_time;
+        $returnProfit = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
+        $isReturning = $returnProfit->isReturnOrder(
+            $s->order, $s, isset($returnContext['requests'][$s->order_id]), ! empty($returnContext['dispositions'][$s->order_id])
+        );
+        $assessment = $returnProfit->settlementAssessment($s, $isReturning);
+        $isFinalSettlement = (bool) $s->settlement_time && ! $assessment['unsettled_return'] && ! $assessment['mismatch'];
         $isTikTokFinanceFinal = $isTikTokFinance && $isFinalSettlement;
         $settlementTimeSource = data_get($s->data_quality_flags, 'settlement_time_source');
         $settlementTimePrecision = data_get($s->data_quality_flags, 'settlement_time_precision');
@@ -4476,7 +4524,7 @@ class MarketplaceController extends Controller
         $adjustmentTotal = (float) ($feeTotals['adjustment'] ?? 0);
         $allBurdenTotal = (float) ($feeTotals['total'] ?? 0);
         $status = strtoupper($s->order?->order_status ?? '');
-        $isCancelledOrReturned = in_array($status, ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
+        $isCancelledOrReturned = $returnProfit->isCancellation($status) || in_array($status, ['RETURNED', 'REFUND', 'REFUNDED'], true);
         $sellerDiscount = (float) data_get($s->raw_json, 'seller_discount', 0);
         $grossAmount = $this->settlementGrossSalesAmount($s);
         $netSalesAmount = $this->settlementTikTokNetSalesAmount($s);
@@ -4502,28 +4550,27 @@ class MarketplaceController extends Controller
         $marketplaceFeeAfterAffiliate = max($sellerBurdenTotal - $affiliateDisplay, 0);
         $marketplaceFeePercent = $grossAfterVoucherToko > 0 ? round(($marketplaceFeeAfterAffiliate / $grossAfterVoucherToko) * 100, 1) : 0.0;
         $feePercentToko = $grossAfterVoucherToko > 0 ? round(($sellerBurdenTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
-        $cogs = $s->order ? $s->order->items->sum(function ($item) {
-            return (float) $item->hpp_snapshot * (float) $item->qty;
-        }) : 0;
+        $items = $s->order?->items ?? collect();
+        $recovery = $returnProfit->recovery($items, $returnContext['dispositions'][$s->order_id] ?? [], $isReturning, $s->order?->return_remainder_outcome);
+        $cogs = max(0, $items->sum(fn ($item) => $returnProfit->itemCost($item)) - $recovery['recovered']);
 
         $netIncome = (float) $s->final_income;
         $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
         $estimatedEscrowAmount = $isBookingOnly ? null : $this->settlementEstimatedEscrowAmount($s);
         $isEstimatedIncome = false;
         $incomeEstimationSource = null;
-        $isReturning = in_array($status, ['TO_RETURN', 'RETURNING']);
 
         if ($isBookingOnly) {
-            // Booking-only belum memiliki order_sn/settlement yang valid.
-            // Jangan tampilkan fallback 24% atau ikutkan sebagai income.
             $netIncome = 0;
             $cogs = 0;
-        } elseif ($isCancelledOrReturned) {
+        } elseif ($assessment['mismatch'] || (($isCancelledOrReturned || $isReturning) && ! $isFinalSettlement)) {
             $netIncome = 0;
+            if ($isCancelledOrReturned && ! $isReturning && ! $s->order?->shipped_at) {
+                $cogs = 0;
+            }
+        } elseif ($isCancelledOrReturned && ! $isReturning && ! $s->order?->shipped_at) {
+            $netIncome = $isFinalSettlement ? min(0, $netIncome) : 0;
             $cogs = 0;
-        } elseif ($isReturning) {
-            $netIncome = 0;
-            // cogs tetap terisi
         } elseif (! $isFinalSettlement && $payoutAmount !== null) {
             // Payout aktual menjadi sumber utama. Escrow/income estimate
             // hanya dipakai bila payout belum tersedia.
@@ -4634,11 +4681,8 @@ class MarketplaceController extends Controller
             'shipping_insurance_fee' => (float) $s->shipping_insurance_fee,
             'activity_fee' => (float) $s->activity_fee,
             'drc_adjustable_refund' => (float) $s->drc_adjustable_refund,
-            'return_profit_review_available' => app(\App\Services\Marketplace\MarketplaceReturnProfitService::class)
-                ->isReturn((string) $s->order?->order_status, $s->return_refund_status ?? null)
-                || app(\App\Services\Marketplace\MarketplaceReturnProfitService::class)->isFailedDelivery(
-                    (string) $s->order?->order_status, (bool) $s->order?->delivery_failed
-                ) || abs((float) $s->drc_adjustable_refund) > 0 || filled($s->order?->return_remainder_outcome),
+            'return_profit_review_available' => $isReturning || filled($s->order?->return_remainder_outcome),
+            'settlement_reconciliation_mismatch' => $assessment['mismatch'],
             'escrow_tax' => (float) $s->escrow_tax,
             'ad_cost' => (float) $s->ad_cost,
             'cogs' => (float) $cogs,

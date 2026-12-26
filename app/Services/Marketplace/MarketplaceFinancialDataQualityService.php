@@ -273,6 +273,18 @@ class MarketplaceFinancialDataQualityService
     public function refreshSettlement(MarketplaceOrderSettlement $settlement): array
     {
         $assessment = $this->assessSettlement($settlement->raw_json);
+        $reconciliation = data_get($settlement->data_quality_flags, 'income_import_reconciliation');
+        if (is_array($reconciliation)) {
+            // Quality refreshes must retain the independent import comparison.
+            if (is_numeric($reconciliation['imported_net_payout'] ?? null)) {
+                $net = $settlement->final_income;
+                $difference = is_numeric($net) ? round((float) $reconciliation['imported_net_payout'] - (float) $net, 2) : null;
+                $reconciliation['existing_net_payout'] = $net === null ? null : (float) $net;
+                $reconciliation['difference'] = $difference;
+                $reconciliation['status'] = $difference !== null && abs($difference) < 0.01 ? 'matched' : 'mismatch';
+            }
+            $assessment['flags']['income_import_reconciliation'] = $reconciliation;
+        }
 
         if (! $settlement->order_id || ! $settlement->store_id) {
             $assessment['status'] = self::SETTLEMENT_INCOMPLETE;

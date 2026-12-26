@@ -122,7 +122,7 @@ class MarketplaceFinanceController extends Controller
         $settlementQuery = MarketplaceOrderSettlement::with([
             'store:id,name,channel_id',
             'store.channel:id,code,name',
-            'order:id,store_id,channel_order_id,external_order_id,return_remainder_outcome,booking_sn,order_status,ordered_at,shipped_at,delivery_failed,subtotal_items,total_paid_customer',
+            'order:id,store_id,channel_order_id,external_order_id,return_remainder_outcome,booking_sn,order_status,status,ordered_at,shipped_at,delivery_failed,tracking_status,raw_json,subtotal_items,total_paid_customer',
             'order.incomeEstimate:id,marketplace_order_id,estimated_escrow_amount,estimated_payout_at,income_status,status_description,synced_at',
             'order.items:id,marketplace_order_id,hpp_snapshot,hpp_total_snapshot,internal_item_id,item_id,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,price',
         ]);
@@ -169,6 +169,9 @@ class MarketplaceFinanceController extends Controller
         $pendingReturnCogs = 0.0;
         $returnCogsLoss = 0.0;
         $returnReviewCount = 0;
+        $unsettledReturnCount = 0;
+        $settlementMismatchCount = 0;
+        $unsettledReturnRefund = 0.0;
         $returnRefundRecorded = 0.0;
         $returnProfit = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
         $tiktokStoreIds = array_fill_keys(app(MarketplaceIncomeAdSpendService::class)->tiktokStoreIds(), true);
@@ -248,16 +251,18 @@ class MarketplaceFinanceController extends Controller
             $finalIncome = (float) ($settlement->final_income ?? 0);
             $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($settlement);
             $status = strtoupper($order->order_status ?? '');
-            $isCancelledOrReturned = in_array($status, ['CANCELLED', 'CANCELED', 'CANCELLED_BEFORE_SHIPPING', 'BATAL', 'RETURNED', 'REFUND', 'REFUNDED']);
-            $isReturning = $returnProfit->isReturn($status, $settlement->return_refund_status ?? null)
-                || $returnProfit->isFailedDelivery($status, (bool) $order->delivery_failed)
-                || abs((float) $settlement->drc_adjustable_refund) > 0
-                || isset($returnRequests[$order->id]) || ! empty($dispositions[$order->id])
-                || ($isCancelledOrReturned && (bool) $order->shipped_at);
-            if ($isReturning && ! $returnProfit->hasConfirmedAdjustment(
-                (float) $settlement->drc_adjustable_refund, (float) $settlement->reversal_amount, $finalIncome
-            )) {
-                $isSettled = false;
+            $isCancelledOrReturned = $returnProfit->isCancellation($status) || in_array($status, ['RETURNED', 'REFUND', 'REFUNDED'], true);
+            $isReturning = $returnProfit->isReturnOrder(
+                $order, $settlement, isset($returnRequests[$order->id]), ! empty($dispositions[$order->id])
+            );
+            $assessment = $returnProfit->settlementAssessment($settlement, $isReturning);
+            $isSettled = $isSettled && ! $assessment['unsettled_return'] && ! $assessment['mismatch'];
+            if ($assessment['unsettled_return']) {
+                $unsettledReturnCount++;
+                $unsettledReturnRefund += abs((float) $settlement->drc_adjustable_refund);
+            }
+            if ($assessment['mismatch']) {
+                $settlementMismatchCount++;
             }
             if ($isSettled) {
                 $totalSettledOrderCount++;
@@ -293,8 +298,10 @@ class MarketplaceFinanceController extends Controller
                     $lineCogs = 0;
                 }
                 $estimatedNetIncomeOrder = $finalIncome;
-                if (($isCancelledOrReturned || $isReturning) && ! $isSettled) {
+                if ($assessment['mismatch'] || (($isCancelledOrReturned || $isReturning) && ! $isSettled)) {
                     $estimatedNetIncomeOrder = 0;
+                } elseif ($isCancelledOrReturned && ! $isReturning && ! $order->shipped_at) {
+                    $estimatedNetIncomeOrder = min(0, $finalIncome);
                 } elseif (! $isSettled && $estimatedEscrowAmount !== null) {
                     // Untuk pending, estimasi resmi Shopee mengalahkan fallback
                     // 24%, termasuk ketika nilainya memang 0.
@@ -440,6 +447,10 @@ class MarketplaceFinanceController extends Controller
                 'total_sales_after_voucher_toko' => $totalSalesAfterVoucherToko,
                 'total_buyer_paid' => $totalBuyerPaid,
                 'total_cogs' => $totalCogs,
+                'return_unsettled_count' => $unsettledReturnCount,
+                'return_refund_unsettled' => $unsettledReturnRefund,
+                'settlement_mismatch_count' => $settlementMismatchCount,
+                'profit_is_provisional' => $returnReviewCount > 0 || $unsettledReturnCount > 0 || $settlementMismatchCount > 0 || $totalUnsettledOrderCount > 0,
                 'return_review_count' => $returnReviewCount,
                 'return_refund_recorded' => $returnRefundRecorded,
                 'return_cogs_recovered' => $recoveredReturnCogs,

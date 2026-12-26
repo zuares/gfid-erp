@@ -108,10 +108,20 @@ class MarketplaceIncomeAdSpendService
         $rate = (float) config('marketplace.ads_vat_percent', 11) / 100;
         $adsTotal = $ads['kpi_ads_has_data'] ? round($ads['kpi_ads_spend'] * (1 + $rate), 2) : null;
 
+        // Daily store spend cannot be attributed to a status, search or mapping subset.
+        $tab = (string) $request->input('tab', '');
+        $partialScope = ! in_array($tab, ['', 'semua', 'produk'], true)
+            || ($request->filled('sub_tab') && in_array($tab, ['semua', 'belum_cair'], true))
+            || $request->filled('search')
+            || $request->boolean('cogs_zero')
+            || $request->filled('ad_cost_filter')
+            || $request->filled('settlement_status');
+
         return $ads + [
             'kpi_ads_total_with_tax' => $adsTotal,
+            'kpi_ads_scope' => $partialScope ? 'store_info_only' : 'applied',
             'kpi_profit_before_ads' => $profitBeforeAds,
-            'kpi_profit_after_ads' => $adsTotal === null ? null : round($profitBeforeAds - $adsTotal, 2),
+            'kpi_profit_after_ads' => $adsTotal === null || $partialScope ? null : round($profitBeforeAds - $adsTotal, 2),
         ];
     }
 }
