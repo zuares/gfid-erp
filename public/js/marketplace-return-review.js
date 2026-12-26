@@ -51,6 +51,7 @@
                 }
                 document.querySelector('.rr-list')?.replaceWith(list);
                 document.querySelector('.rr-summary')?.replaceWith(summary);
+                loadTrackingSummaries();
                 history.replaceState(null, '', url);
             } catch (error) {
                 if (error.name !== 'AbortError' && feedback) {
@@ -147,6 +148,82 @@
         }, 2000));
     });
 
+    const trackingQueue = [];
+    const trackingCache = new Map();
+    let trackingWorkers = 0;
+
+    function trackingSummary(payload) {
+        const postStatus = payload.post_return_logistics_status;
+        const reverseStatus = payload.reverse_logistics_status;
+        const events = Array.isArray(payload.tracking_info) ? payload.tracking_info.filter(e => e && typeof e === 'object') : [];
+        const latest = [...events].sort((a, b) => Number(b.update_time || 0) - Number(a.update_time || 0))[0];
+        const status = postStatus || reverseStatus || latest?.logistics_status || latest?.status;
+        if (!status && !latest) return null;
+        const compactLabels = {
+            LOGISTICS_NOT_STARTED: 'Belum dikirim',
+            LOGISTICS_REQUEST_CREATED: 'Menunggu penjemputan',
+            LOGISTICS_PICKUP_DONE: 'Sudah dijemput',
+            LOGISTICS_IN_TRANSIT: 'Dalam perjalanan',
+            LOGISTICS_DELIVERY_DONE: 'Sudah diterima',
+            LOGISTICS_DELIVERY_FAILED: 'Pengiriman gagal',
+            REVERSE_LOGISTICS_NOT_START: 'Belum dikirim',
+            REVERSE_LOGISTICS_IN_PROGRESS: 'Dalam perjalanan',
+            REVERSE_LOGISTICS_COMPLETED: 'Retur selesai',
+            REVERSE_LOGISTICS_CANCELLED: 'Retur dibatalkan',
+            RETURN_TO_SELLER: 'Menuju penjual',
+            RETURNED_TO_SELLER: 'Sudah kembali',
+            IN_TRANSIT: 'Dalam perjalanan',
+            RETURN_INITIATED: 'Retur dimulai',
+            COMPLETED: 'Retur selesai'
+        };
+        const code = String(status || '').toUpperCase();
+        const fallback = latest?.tracking_description || latest?.description || statusLabel(code);
+        return compactLabels[code] || (fallback ? String(fallback).slice(0, 36) : 'Status tersedia');
+    }
+
+    function pumpTrackingQueue() {
+        while (trackingWorkers < 3 && trackingQueue.length) {
+            const node = trackingQueue.shift();
+            if (!node.isConnected) continue;
+            trackingWorkers++;
+            (async () => {
+                try {
+                    const url = node.dataset.rrTrackingUrl;
+                    let cached = trackingCache.get(url);
+                    if (!cached || cached.expires < Date.now()) {
+                        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+                        const data = await response.json();
+                        if (!response.ok || data.error) throw new Error('Pelacakan gagal');
+                        cached = { summary: trackingSummary(data.response || data), expires: Date.now() + 300000 };
+                        trackingCache.set(url, cached);
+                    }
+                    node.textContent = cached.summary || 'Status belum tersedia';
+                } catch (_) {
+                    node.textContent = 'Tracking gagal dimuat ';
+                    const retry = document.createElement('button');
+                    retry.type = 'button';
+                    retry.className = 'rr-tracking-retry';
+                    retry.textContent = 'Coba lagi';
+                    retry.addEventListener('click', () => {
+                        node.textContent = 'Memuat status pengiriman…';
+                        trackingQueue.push(node);
+                        pumpTrackingQueue();
+                    }, { once: true });
+                    node.append(retry);
+                } finally {
+                    trackingWorkers--;
+                    pumpTrackingQueue();
+                }
+            })();
+        }
+    }
+
+    function loadTrackingSummaries() {
+        document.querySelectorAll('[data-rr-tracking-url]').forEach(node => trackingQueue.push(node));
+        pumpTrackingQueue();
+    }
+    loadTrackingSummaries();
+
     const modal = document.getElementById('rr-tracking-modal');
     const body = document.getElementById('rr-tracking-body');
     if (!modal || !body) return;
@@ -174,7 +251,19 @@
             LOGISTICS_PICKUP_DONE: 'Paket sudah dijemput',
             LOGISTICS_DELIVERY_DONE: 'Paket sudah diterima',
             LOGISTICS_DELIVERY_FAILED: 'Pengiriman gagal',
-            LOGISTICS_IN_TRANSIT: 'Paket dalam perjalanan'
+            LOGISTICS_IN_TRANSIT: 'Paket dalam perjalanan',
+            REQUESTED: 'Retur diajukan',
+            ACCEPTED: 'Retur disetujui',
+            IN_TRANSIT: 'Paket dalam perjalanan',
+            RETURN_INITIATED: 'Pengembalian dimulai',
+            RETURN_TO_SELLER: 'Kembali ke penjual',
+            RETURNED_TO_SELLER: 'Sudah kembali ke penjual',
+            REVERSE_LOGISTICS_NOT_START: 'Pengiriman retur belum dimulai',
+            REVERSE_LOGISTICS_IN_PROGRESS: 'Paket retur dalam perjalanan',
+            REVERSE_LOGISTICS_COMPLETED: 'Pengiriman retur selesai',
+            REVERSE_LOGISTICS_CANCELLED: 'Pengiriman retur dibatalkan',
+            RETURNED: 'Paket dikembalikan',
+            COMPLETED: 'Retur selesai'
         };
         return labels[status] || String(status || '').replace(/^LOGISTICS_/, '').replace(/_/g, ' ');
     }

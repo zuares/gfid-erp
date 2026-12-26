@@ -183,6 +183,9 @@
                                         @else
                                             <strong>—</strong>
                                         @endif
+                                        @if (filled($return->return_sn))
+                                            <small class="rr-live-tracking" data-rr-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/returns/'.rawurlencode($return->return_sn).'/tracking') }}" aria-live="polite">Memuat status pengiriman…</small>
+                                        @endif
                                     </div>
                                 @endforeach
                             @endif
