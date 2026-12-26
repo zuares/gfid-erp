@@ -41,7 +41,7 @@ class MarketplaceReturnReviewController extends Controller
         $itemColumns = 'id,marketplace_order_id,order_id,internal_item_id,item_id,qty,hpp_snapshot,hpp_total_snapshot,item_name,item_name_snapshot,model_sku,item_sku,external_sku,marketplace_sku,image_url';
         $query = MarketplaceOrder::query()
             ->select(['id', 'store_id', 'channel_order_id', 'external_order_id', 'order_status', 'status',
-                'ordered_at', 'order_date', 'shipped_at', 'shipping_awb_no', 'delivery_failed', 'return_remainder_outcome'])
+                'ordered_at', 'order_date', 'shipped_at', 'shipping_awb_no', 'delivery_failed', 'tracking_status', 'raw_json', 'return_remainder_outcome'])
             ->with([
                 'store:id,name',
                 'settlement:id,order_id,drc_adjustable_refund,reversal_amount,final_income,settlement_time,return_refund_status',

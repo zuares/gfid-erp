@@ -242,7 +242,7 @@ class MarketplaceReturnProfitTest extends TestCase
         ]]);
         $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-SHOPEE']);
         $url = route('marketplace.return-review', ['status' => 'pending', 'store_id' => $f['store']->id]);
-        $this->actingAs($owner)->get($url)->assertOk()->assertSee('RET-1');
+        $this->actingAs($owner)->get($url)->assertOk()->assertSee('RET-1')->assertSee('Lacak gagal kirim');
 
         $f['order']->update(['raw_json' => ['package_list' => [['logistics_status' => 'LOGISTICS_DELIVERY_FAILED']]]]);
         $this->get($url)->assertOk()->assertSee('RET-1');
@@ -257,11 +257,13 @@ class MarketplaceReturnProfitTest extends TestCase
     public function test_review_can_search_by_tracking_number_and_show_tracking_action(): void
     {
         $f = $this->fixture();
-        $f['order']->update(['shipping_awb_no' => 'AWB-TEST-123']);
+        $f['order']->update(['shipping_awb_no' => 'AWB-TEST-123', 'delivery_failed' => true]);
         $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-TRACK']);
         $this->actingAs($owner)->get(route('marketplace.return-review', [
             'search' => 'AWB-TEST-123', 'date_from' => '2026-11-10', 'date_to' => '2026-11-10',
-        ]))->assertOk()->assertSee('RET-1')->assertSee('Lacak paket')
+        ]))->assertOk()->assertSee('RET-1')->assertSee('Lacak gagal kirim')
+            ->assertSee('aria-controls="rr-detail-'.$f['order']->id.'"', false)
+            ->assertDontSee('>Periksa<', false)
             ->assertSee('/api/marketplace/stores/'.$f['store']->id.'/orders/RET-1/tracking')
             ->assertSee('id="rr-period"', false)
             ->assertSee('name="date_from"', false)->assertSee('name="date_to"', false);
@@ -326,6 +328,9 @@ class MarketplaceReturnProfitTest extends TestCase
         $this->actingAs($owner)->get(route('marketplace.return-review', ['search' => 'RETURN-AWB-123']))
             ->assertOk()->assertSee('RETURN-123')->assertSee('RET-1')->assertSee('RETURN-AWB-123')
             ->assertSee('Lacak retur')->assertSee('/api/marketplace/stores/'.$f['store']->id.'/returns/RETURN-123/tracking')
+            ->assertSee('data-rr-copy="RETURN-123"', false)
+            ->assertSee('data-rr-copy="RET-1"', false)
+            ->assertSee('data-rr-copy="RETURN-AWB-123"', false)
             ->assertSee('id="rr-tracking-modal"', false)
             ->assertSee('js/marketplace-return-review.js', false)
             ->assertDontSee('RETURN-OTHER')->assertDontSee('OTHER-AWB');

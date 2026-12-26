@@ -1,6 +1,56 @@
 (function () {
     'use strict';
 
+    const copyTimers = new WeakMap();
+    async function copyValue(value) {
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(value);
+                return;
+            }
+        } catch (_) {
+            // Fallback for browsers that deny clipboard access.
+        }
+        const previous = document.activeElement;
+        const field = document.createElement('textarea');
+        field.value = value;
+        field.setAttribute('readonly', '');
+        field.style.cssText = 'position:fixed;left:-9999px;top:0';
+        document.body.append(field);
+        try {
+            field.select();
+            if (!document.execCommand('copy')) throw new Error('Gagal menyalin');
+        } finally {
+            field.remove();
+            previous?.focus();
+        }
+    }
+
+    document.addEventListener('click', async event => {
+        const button = event.target.closest('[data-rr-copy]');
+        if (!button || !button.dataset.rrCopy) return;
+        const group = button.closest('.rr-copy');
+        const icon = group?.querySelector('.rr-copy-button i');
+        const status = document.getElementById('rr-copy-status');
+        if (!group || !icon) return;
+        clearTimeout(copyTimers.get(group));
+        group.classList.remove('is-copied', 'is-copy-error');
+        try {
+            await copyValue(button.dataset.rrCopy);
+            group.classList.add('is-copied');
+            icon.className = 'bi bi-check-lg';
+            if (status) status.textContent = (button.dataset.copyLabel || 'Nomor') + ' tersalin.';
+        } catch (_) {
+            group.classList.add('is-copy-error');
+            icon.className = 'bi bi-exclamation-circle';
+            if (status) status.textContent = 'Gagal menyalin. Silakan coba lagi.';
+        }
+        copyTimers.set(group, setTimeout(() => {
+            group.classList.remove('is-copied', 'is-copy-error');
+            icon.className = 'bi bi-clipboard';
+        }, 2000));
+    });
+
     const modal = document.getElementById('rr-tracking-modal');
     const body = document.getElementById('rr-tracking-body');
     if (!modal || !body) return;

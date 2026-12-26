@@ -4,7 +4,7 @@
 
 @push('head')
 <link rel="stylesheet" href="{{ asset('css/gf-blade-ui.css') }}">
-<link rel="stylesheet" href="{{ asset('css/marketplace-return-review.css') }}">
+<link rel="stylesheet" href="{{ asset('css/marketplace-return-review.css') }}?v={{ filemtime(public_path('css/marketplace-return-review.css')) }}">
 <style>@include('marketplace.partials._analytics_select_styles')</style>
 @endpush
 
@@ -112,23 +112,40 @@
                 @php
                     $order = $row['order'];
                     $orderStatus = strtoupper((string) ($order->order_status ?: $order->status));
+                    $failedDelivery = $order->delivery_failed
+                        || in_array($orderStatus, ['DELIVERY_FAILED', 'FAILED_DELIVERY', 'LOGISTICS_DELIVERY_FAILED', 'GAGAL_KIRIM', 'UNDELIVERED'], true)
+                        || in_array('LOGISTICS_DELIVERY_FAILED', [strtoupper((string) $order->tracking_status),
+                            strtoupper((string) data_get($order->raw_json, 'logistics_status')),
+                            strtoupper((string) data_get($order->raw_json, 'package_list.0.logistics_status'))], true);
                 @endphp
                 <article class="rr-order">
                     <header class="rr-order-row">
                         <div class="rr-cell">
                             <span class="rr-mobile-label">Toko</span>
-                            <strong>{{ $order->store?->name ?? '-' }}</strong>
-                            <small>{{ $order->ordered_at?->format('d M Y') ?? $order->order_date?->format('d M Y') ?? '-' }}</small>
+                            <div class="rr-store-detail">
+                                <button type="button" class="rr-expand collapsed" data-bs-toggle="collapse" data-bs-target="#rr-detail-{{ $order->id }}"
+                                    aria-expanded="false" aria-controls="rr-detail-{{ $order->id }}" aria-label="Buka atau tutup detail pesanan {{ $order->channel_order_id ?: $order->external_order_id }}">
+                                    <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                                </button>
+                                <div>
+                                    <strong>{{ $order->store?->name ?? '-' }}</strong>
+                                    <small>{{ $order->ordered_at?->format('d M Y') ?? $order->order_date?->format('d M Y') ?? '-' }}</small>
+                                </div>
+                            </div>
                         </div>
                         <div class="rr-cell">
                             <span class="rr-mobile-label">No. Retur / Pesanan</span>
+                            @php($hasReturnNumber = $row['returns']->contains(fn ($return) => filled($return->return_sn)))
                             @foreach ($row['returns'] as $return)
-                                @if ($return->return_sn)<h3>{{ $return->return_sn }}</h3>@endif
+                                @if (filled($return->return_sn))
+                                    <h3>@include('marketplace.partials.return-review-copy', ['value' => $return->return_sn, 'label' => 'nomor retur'])</h3>
+                                @endif
                             @endforeach
-                            @if ($row['returns']->isEmpty())
-                                <h3>{{ $order->channel_order_id ?: $order->external_order_id }}</h3>
-                            @else
-                                <small>{{ $order->channel_order_id ?: $order->external_order_id }}</small>
+                            @php($orderNumber = $order->channel_order_id ?: $order->external_order_id)
+                            @if (filled($orderNumber))
+                                @if ($hasReturnNumber)<small>@else<h3>@endif
+                                    @include('marketplace.partials.return-review-copy', ['value' => $orderNumber, 'label' => 'nomor pesanan'])
+                                @if ($hasReturnNumber)</small>@else</h3>@endif
                             @endif
                             <small>{{ $order->delivery_failed && in_array($orderStatus, ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE'], true) ? 'Pengiriman gagal' : ($statusLabels[$orderStatus] ?? $orderStatus) }}</small>
                         </div>
@@ -139,15 +156,10 @@
                             @else
                                 @foreach ($row['returns'] as $return)
                                     <div class="rr-return-tracking">
-                                        <strong>{{ $return->tracking_number ?: '—' }}</strong>
-                                        @if (filled($return->tracking_number) && filled($return->return_sn))
-                                            @php($returnTrackingUrl = url('/api/marketplace/stores/'.$order->store_id.'/returns/'.rawurlencode($return->return_sn).'/tracking'))
-                                            <x-gf.button variant="ghost" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
-                                                aria-label="Lacak resi retur {{ $return->tracking_number }}"
-                                                data-tracking-url="{{ $returnTrackingUrl }}" data-return-tracking-url="{{ $returnTrackingUrl }}"
-                                                data-order="{{ $order->channel_order_id ?: $order->external_order_id }}" data-awb="{{ $return->tracking_number }}">
-                                                <i class="bi bi-truck" aria-hidden="true"></i> Lacak retur
-                                            </x-gf.button>
+                                        @if (filled($return->tracking_number))
+                                            <strong>@include('marketplace.partials.return-review-copy', ['value' => $return->tracking_number, 'label' => 'resi pengembalian'])</strong>
+                                        @else
+                                            <strong>—</strong>
                                         @endif
                                     </div>
                                 @endforeach
@@ -176,16 +188,28 @@
                             </x-gf.badge>
                         </div>
                         <div class="rr-order-actions">
-                            <x-gf.button data-bs-toggle="collapse" data-bs-target="#rr-detail-{{ $order->id }}" aria-expanded="false" aria-controls="rr-detail-{{ $order->id }}">
-                                {{ $row['state'] === 'pending' ? 'Periksa' : 'Detail' }}
-                            </x-gf.button>
-                            @if ($order->channel_order_id)
-                                <x-gf.button variant="ghost" aria-label="Lacak paket" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
-                                    data-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/orders/'.rawurlencode($order->channel_order_id).'/tracking') }}"
-                                    data-return-base="{{ url('/api/marketplace/stores/'.$order->store_id.'/returns') }}"
-                                    data-order="{{ $order->channel_order_id }}" data-awb="{{ $order->shipping_awb_no }}">
-                                    <i class="bi bi-truck" aria-hidden="true"></i> Lacak
-                                </x-gf.button>
+                            @if ($failedDelivery)
+                                @if (filled($order->channel_order_id))
+                                    <x-gf.button variant="ghost" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
+                                        data-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/orders/'.rawurlencode($order->channel_order_id).'/tracking') }}"
+                                        data-order="{{ $order->channel_order_id }}" data-awb="{{ $order->shipping_awb_no }}">
+                                        <i class="bi bi-truck" aria-hidden="true"></i> Lacak gagal kirim
+                                    </x-gf.button>
+                                @else
+                                    <x-gf.button variant="ghost" disabled>Lacak gagal kirim</x-gf.button>
+                                @endif
+                            @else
+                                @forelse ($row['returns']->filter(fn ($return) => filled($return->return_sn)) as $return)
+                                    @php($returnTrackingUrl = url('/api/marketplace/stores/'.$order->store_id.'/returns/'.rawurlencode($return->return_sn).'/tracking'))
+                                    <x-gf.button variant="ghost" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
+                                        aria-label="Lacak retur {{ $return->return_sn }}"
+                                        data-tracking-url="{{ $returnTrackingUrl }}" data-return-tracking-url="{{ $returnTrackingUrl }}"
+                                        data-order="{{ $order->channel_order_id ?: $order->external_order_id }}" data-awb="{{ $return->tracking_number }}">
+                                        <i class="bi bi-truck" aria-hidden="true"></i> Lacak retur
+                                    </x-gf.button>
+                                @empty
+                                    <x-gf.button variant="ghost" disabled title="Nomor retur belum tersedia">Lacak retur</x-gf.button>
+                                @endforelse
                             @endif
                         </div>
                     </header>
@@ -290,6 +314,7 @@
         @endif
     </section>
 </x-gf.page>
+<div id="rr-copy-status" class="visually-hidden" role="status" aria-live="polite"></div>
 @endsection
 
 @push('modals')
