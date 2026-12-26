@@ -94,4 +94,36 @@ class MarketplaceAdsSourceTest extends TestCase
         $this->assertEquals(310800, $summary['stores'][0]['ad_cost']);
         $this->assertTrue($summary['stores'][0]['ad_cost_is_estimate']);
     }
+    public function test_analytics_uses_newer_shopee_hourly_spend_per_store_without_double_counting(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-26 15:00:00'));
+        $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);
+        $stores = collect(['LIVE-A', 'LIVE-B'])->map(fn ($code) => Store::create([
+            'channel_id' => $channel->id, 'code' => $code, 'name' => $code,
+            'status' => 'active', 'is_active' => true,
+        ]));
+        foreach ($stores as $store) {
+            DB::table('marketplace_ads_dailies')->insert([
+                'store_id' => $store->id, 'date' => '2026-12-26', 'spend' => 1000,
+                'updated_at' => '2026-12-26 14:00:00',
+            ]);
+        }
+        foreach ([[$stores[0], 200, '13:00:00'], [$stores[1], 1500, '14:30:00']] as [$store, $spend, $time]) {
+            DB::table('marketplace_ads_hourly_performances')->insert([
+                'store_id' => $store->id, 'channel_campaign_id' => '-', 'performance_date' => '2026-12-26',
+                'performance_hour' => 12, 'expense' => $spend, 'synced_at' => '2026-12-26 '.$time,
+            ]);
+        }
+        DB::table('marketplace_ad_campaign_dailies')->insert([
+            'store_id' => $stores[1]->id, 'date' => '2026-12-26',
+            'channel_campaign_id' => 'GMS-'.$stores[1]->id, 'expense' => 500,
+        ]);
+        $summary = app(MarketplaceAnalyticsSummaryService::class)->summary([
+            'platform' => 'shopee', 'date_from' => '2026-12-26', 'date_to' => '2026-12-26',
+        ]);
+        $this->assertEquals(3330, $summary['current']['ad_cost']);
+        $this->assertEquals(3330, collect($summary['daily'])->firstWhere('date', '2026-12-26')['ad_cost']);
+        $this->travelBack();
+    }
+
 }

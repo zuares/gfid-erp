@@ -1908,6 +1908,7 @@
             </div>
             <div class="an-hero-meta" aria-label="Status workspace">
                 <span class="an-hero-chip"><i class="bi bi-calendar3" aria-hidden="true"></i>Bulanan</span>
+                <span class="an-hero-chip" id="anRefreshStatus" role="status" aria-live="polite">Menunggu data</span>
             </div>
         </div>
         <div class="an-hero-controls" role="group" aria-label="Filter analytics">
@@ -2002,12 +2003,16 @@
     let selectedPulseMetric = null;
     let analyticsLoadToken = 0;
     let analyticsAbortController = null;
+    let liveRefreshController = null;
+    let lastAnalyticsRefresh = 0;
+    const LIVE_REFRESH_MS = 60000;
     const APP_TIMEZONE = @json(config('app.timezone', 'Asia/Jakarta'));
     const from = () => $('anDateFrom').value;
     const to = () => $('anDateTo').value;
     const dateRangeReady = () => Boolean(from() && to());
     const isAbortError = error => error?.name === 'AbortError';
     const cancelPendingAnalytics = () => {
+        liveRefreshController?.abort();
         analyticsLoadToken++;
         analyticsAbortController?.abort();
         analyticsAbortController = null;
@@ -2062,6 +2067,20 @@
         const parts = new Intl.DateTimeFormat('en-CA', { timeZone: APP_TIMEZONE, year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(date);
         const values = Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
         return `${values.year}-${values.month}-${values.day}`;
+    };
+    const includesToday = () => {
+        const today = dateInAppTimezone(new Date().toISOString());
+        return Boolean(today && from() && to() && from() <= today && today <= to());
+    };
+    const updateRefreshStatus = (failed = false) => {
+        const status = $('anRefreshStatus');
+        if (!status) return;
+        const time = lastAnalyticsRefresh
+            ? new Intl.DateTimeFormat('id-ID', { timeZone: APP_TIMEZONE, hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(lastAnalyticsRefresh))
+            : '';
+        status.textContent = failed
+            ? `Refresh gagal${time ? ' · terakhir ' + time : ''}`
+            : `${includesToday() ? 'Otomatis 60 dtk' : 'Manual'}${time ? ' · dimuat ' + time : ''}`;
     };
     const dateKey = o => dateInAppTimezone(o.ordered_at || o.created_at);
     const selectedPlatform = () => $('anPlatform').value;
@@ -2551,6 +2570,7 @@
         }
     }
     async function load() {
+        liveRefreshController?.abort();
         if (!dateRangeReady()) {
             cancelPendingAnalytics();
             setLoading('Pilih rentang tanggal lengkap terlebih dahulu…');
@@ -2640,12 +2660,15 @@
             summary = summaryPayload;
             fillStores();
             render();
+            lastAnalyticsRefresh = Date.now();
+            updateRefreshStatus();
             if (document.querySelector('[data-an-tab="stores"]')?.classList.contains('active')) loadProducts();
             $('bestProductBody').innerHTML = `<tr><td colspan="9">${stateMarkup('empty', 'Menunggu data produk', 'Buka tab Produk untuk memuat detail.')}</td></tr>`;
             if (document.querySelector('[data-an-tab="cohort"]')?.classList.contains('active')) await loadCohort();
         } catch (e) {
             if (loadToken !== analyticsLoadToken || isAbortError(e)) return;
             console.error('Analytics summary load failed', e);
+            updateRefreshStatus(true);
             summary = null;
             renderProfitability(null, 'error');
             renderRevenueWorkspace(true);
@@ -2659,6 +2682,43 @@
             document.querySelector('.an-shell')?.removeAttribute('aria-busy');
         }
     }
+    // Refresh the summary in place so the selected period, tab and open details
+    // are not reset. The server shares short-lived cached aggregates.
+    async function refreshLiveSummary() {
+        if (document.hidden || !includesToday() || !summary || $('anRefresh').disabled
+            || liveRefreshController || Date.now() - lastAnalyticsRefresh < 30000
+            || document.querySelector('.modal.show, #cashOrdersModal.is-open, #returnOrdersModal.is-open, #cohortDetailModal.is-open')) return;
+
+        const loadToken = analyticsLoadToken;
+        const controller = new AbortController();
+        liveRefreshController = controller;
+        const params = new URLSearchParams({ date_from: from(), date_to: to(), compare_mode: $('anCompare').value, _ts: Date.now().toString() });
+        if (selectedPlatform()) params.set('platform', selectedPlatform());
+        if (selectedStore()) params.set('store_id', selectedStore());
+        try {
+            const payload = await api('/api/marketplace/analytics-summary?' + params.toString(), { cache: 'no-store', signal: controller.signal });
+            if (loadToken !== analyticsLoadToken || controller.signal.aborted) return;
+            summary = payload;
+            render();
+            lastAnalyticsRefresh = Date.now();
+            updateRefreshStatus();
+        } catch (error) {
+            if (!isAbortError(error) && loadToken === analyticsLoadToken) {
+                console.warn('Analytics automatic refresh failed', error);
+                updateRefreshStatus(true);
+            }
+        } finally {
+            if (liveRefreshController === controller) liveRefreshController = null;
+        }
+    }
+    const liveRefreshTimer = window.setInterval(refreshLiveSummary, LIVE_REFRESH_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshLiveSummary(); });
+    window.addEventListener('pagehide', event => {
+        if (!event.persisted) window.clearInterval(liveRefreshTimer);
+        liveRefreshController?.abort();
+    });
+    window.addEventListener('pageshow', event => { if (event.persisted) refreshLiveSummary(); });
+
     const analyticsSubtabDefinitions = {
         overview: { label: 'Detail Ikhtisar', items: [{ key: 'summary', label: 'Ringkasan', icon: 'bi-grid-1x2', target: 'anPulseGrid' }] },
         sales: { label: 'Detail Penjualan', items: [{ key: 'trend', label: 'Tren penjualan', icon: 'bi-graph-up-arrow', target: 'anSalesTrendChart' }, { key: 'daily', label: 'Rincian harian', icon: 'bi-table', target: 'anSalesDailyBody' }] },

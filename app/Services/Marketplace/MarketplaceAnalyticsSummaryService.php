@@ -3397,9 +3397,26 @@ class MarketplaceAnalyticsSummaryService
         $apiRows = DB::table('marketplace_ads_dailies')
             ->whereBetween('date', [$filters['date_from'], $filters['date_to']])
             ->whereIn('store_id', $filters['store_ids'])
-            ->selectRaw('store_id, date, COALESCE(SUM(spend), 0) AS spend')
+            ->selectRaw('store_id, date, COALESCE(SUM(spend), 0) AS spend, MAX(updated_at) AS updated_at')
             ->groupBy('store_id', 'date')
             ->get();
+
+        // Match the Ads Dashboard: recent shop hourly snapshots can be newer
+        // than the daily total. Choose per store/day before aggregating.
+        $hourlyRows = collect();
+        $recentFrom = max($filters['date_from'], now()->subDay()->toDateString());
+        $recentTo = min($filters['date_to'], now()->toDateString());
+        if ($recentFrom <= $recentTo && Schema::hasTable('marketplace_ads_hourly_performances')) {
+            $hourlyRows = DB::table('marketplace_ads_hourly_performances')
+                ->whereIn('store_id', $filters['store_ids'])
+                ->where('performance_date', '>=', $recentFrom)
+                ->where('performance_date', '<', Carbon::parse($recentTo)->addDay()->toDateString())
+                ->whereNull('campaign_id')
+                ->where(fn ($q) => $q->where('channel_campaign_id', '-')->orWhereNull('channel_campaign_id'))
+                ->selectRaw('store_id, performance_date AS date, SUM(expense) AS spend, MAX(COALESCE(synced_at, updated_at)) AS updated_at')
+                ->groupBy('store_id', 'performance_date')
+                ->get();
+        }
 
         // Campaign rows are a fallback for stores whose shop daily has not
         // been populated. GMS parent rows are distinct from regular campaigns;
@@ -3455,19 +3472,26 @@ class MarketplaceAnalyticsSummaryService
         );
 
         $apiByKey = $apiRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
+        $hourlyByKey = $hourlyRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
         $campaignByKey = $campaignRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
         $importedByKey = $importedRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
         $settlementByKey = $settlementRows->keyBy(fn ($row): string => ((int) $row->store_id).'|'.substr((string) $row->date, 0, 10));
         $platformByKey = $platformRows->keyBy(fn (array $row): string => ((int) $row['store_id']).'|'.substr((string) $row['date'], 0, 10));
         $facts = [];
 
-        foreach ($apiByKey->keys()->merge($campaignByKey->keys())->merge($importedByKey->keys())->merge($settlementByKey->keys())->merge($platformByKey->keys())->unique() as $key) {
+        foreach ($apiByKey->keys()->merge($hourlyByKey->keys())->merge($campaignByKey->keys())->merge($importedByKey->keys())->merge($settlementByKey->keys())->merge($platformByKey->keys())->unique() as $key) {
             $api = $apiByKey->get($key);
             $campaign = $campaignByKey->get($key);
             $imported = $importedByKey->get($key);
             $settlement = $settlementByKey->get($key);
             $platform = $platformByKey->get($key);
             $apiSpend = (float) ($api->spend ?? 0);
+            $hourly = $hourlyByKey->get($key);
+            if (isset($shopeeStoreLookup[(int) explode('|', $key, 2)[0]])
+                && (float) ($hourly->spend ?? 0) > 0
+                && ($apiSpend <= 0 || ($hourly->updated_at && $api->updated_at && $hourly->updated_at > $api->updated_at))) {
+                $apiSpend = (float) $hourly->spend;
+            }
             $campaignSpend = (float) ($campaign->spend ?? 0);
             $gmsSpend = (float) ($campaign->gms_spend ?? 0);
             $importedSpend = (float) ($imported->spend ?? 0);
