@@ -1839,6 +1839,7 @@
         const setText = (id, value) => { if ($(id)) $(id).textContent = value; };
         const setHtml = (id, value) => { if ($(id)) $(id).innerHTML = value; };
         const returnPending = toNum(meta.kpi_return_cogs_pending_review ?? meta.return_cogs_pending_review);
+        const returnRecovered = toNum(meta.kpi_return_cogs_recovered ?? meta.return_cogs_recovered);
         const returnLoss = toNum(meta.kpi_return_cogs_loss ?? meta.return_cogs_loss);
         const returnCount = toNum(meta.kpi_return_review_count ?? meta.return_review_count);
         const provisional = Boolean(meta.kpi_profit_is_provisional ?? meta.profit_is_provisional);
@@ -1856,7 +1857,7 @@
 
         const hasReturnKpis = (meta.kpi_return_cogs_pending_review ?? meta.return_cogs_pending_review) != null;
         const returnKpis = hasReturnKpis ? [
-            { label: 'HPP menunggu peninjauan', value: fmtRp(returnPending), pct: 'Sementara', sub: 'Masih dibebankan sampai kondisi barang ditinjau', color: '#b45309' },
+            { label: 'HPP menunggu peninjauan', value: fmtRp(returnPending), pct: 'Sementara', sub: 'Masih dibebankan sampai kondisi barang ditinjau', color: '#b45309', detailLabel: 'HPP dipulihkan', detailValue: fmtRp(returnRecovered) },
             { label: 'Kerugian HPP retur', value: fmtRp(returnLoss), pct: 'Termasuk HPP', sub: 'Barang hilang atau penurunan nilai barang rusak', color: '#b91c1c' },
         ] : [];
 
@@ -1885,6 +1886,9 @@
                     </div>
                     <div style="font-size:1.15rem; font-weight:950; line-height:1.05; color:${item.color || 'var(--shp-text)'};">${item.value ?? '-'}</div>
                     <div style="margin-top:.35rem; font-size:.64rem; color:#64748b; font-weight:700;">${item.sub ?? '&nbsp;'}</div>
+                    ${item.detailLabel ? `<div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:.25rem .5rem; margin-top:.65rem; padding-top:.5rem; border-top:1px solid var(--bs-border-color, #cbd5e1); font-size:.75rem;">
+                        <span>${esc(item.detailLabel)}</span><strong style="color:#15803d;">${esc(item.detailValue ?? '-')}</strong>
+                    </div>` : ''}
                 </div>
             `).join('');
         };
