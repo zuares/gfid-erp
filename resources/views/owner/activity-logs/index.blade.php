@@ -70,7 +70,7 @@
     <form method="GET" action="{{ route('owner.activity-logs.index') }}" class="row g-2 align-items-end">
         <div class="col-md-2">
             <label class="form-label small text-muted mb-1">Role / Jabatan</label>
-            <select name="role" class="form-select form-select-sm rounded-pill px-3" onchange="this.form.submit()">
+            <select name="role" class="form-select form-select-sm rounded-pill px-3" onchange="this.form.elements.user_id.value=''; this.form.submit()">
                 <option value="">Semua Role</option>
                 @foreach($roles as $role)
                     <option value="{{ $role }}" {{ request('role') == $role ? 'selected' : '' }}>
@@ -81,10 +81,11 @@
         </div>
         <div class="col-md-3">
             <label class="form-label small text-muted mb-1">Filter Pengguna</label>
-            <select name="user_id" class="form-select form-select-sm rounded-pill px-3" onchange="this.form.submit()">
+            <select name="user_id" class="form-select form-select-sm rounded-pill px-3"
+                    onchange="if (this.value && this.form.elements.role.value && this.selectedOptions[0].dataset.role !== this.form.elements.role.value) this.form.elements.role.value=''; this.form.submit()">
                 <option value="">Semua Karyawan</option>
                 @foreach($users as $user)
-                    <option value="{{ $user->id }}" {{ request('user_id') == $user->id ? 'selected' : '' }}>
+                    <option value="{{ $user->id }}" data-role="{{ $user->role }}" {{ request('user_id') == $user->id ? 'selected' : '' }}>
                         {{ $user->name }} ({{ $user->role }})
                     </option>
                 @endforeach
@@ -121,7 +122,23 @@
         <div class="small activity-muted">Klik menunjukkan interaksi dengan elemen. Catatan ini tidak memastikan transaksi berhasil.</div>
     </div>
     @if ($logs->count() === 0)
-        <div class="text-center py-5 text-muted">Belum ada rekaman aktivitas yang sesuai.</div>
+        <div class="text-center py-4 px-3 text-muted">
+            @if($logs->total() > 0)
+                <p class="mb-2">Halaman ini tidak berisi catatan.</p>
+                <a class="btn btn-sm btn-outline-primary" href="{{ request()->fullUrlWithQuery(['page' => 1]) }}">Ke halaman pertama</a>
+            @else
+                <p class="fw-semibold mb-1">Tidak ada aktivitas yang cocok dengan filter ini.</p>
+                @if(request()->filled('user_id') || request()->filled('role') || request()->filled('action') || request()->filled('search'))
+                    <p class="small mb-3">Coba hapus filter role, jenis interaksi, atau pencarian untuk memperluas hasil.</p>
+                    @if(request()->filled('user_id') && is_scalar(request('user_id')))
+                        <a class="btn btn-sm btn-outline-primary me-1" href="{{ route('owner.activity-logs.index', ['user_id' => request('user_id')]) }}">Lihat semua aktivitas pengguna ini</a>
+                    @endif
+                    <a class="btn btn-sm btn-primary" href="{{ route('owner.activity-logs.index') }}">Hapus semua filter</a>
+                @else
+                    <p class="small mb-0">Belum ada catatan yang tersimpan. Pelacak merekam klik dan kunjungan saat pengguna meninggalkan halaman. Aktivitas Owner dan Developer tidak direkam.</p>
+                @endif
+            @endif
+        </div>
     @else
         <div class="table-responsive">
             <table class="table table-hover activity-table mb-0">

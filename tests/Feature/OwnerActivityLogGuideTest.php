@@ -72,6 +72,24 @@ class OwnerActivityLogGuideTest extends TestCase
         $this->assertSame('Stok Barang', $data['topPages']->first()['label']);
         $this->assertSame(2, $data['logs']->total());
         $this->assertSame('admin', $data['shortcutRole']);
+
+        view()->getFinder()->prependLocation(base_path('tests/Fixtures/views'));
+        view()->getFinder()->flush();
+        app()->instance('request', $request);
+        $html = $view->render();
+        $this->assertStringContainsString('Stok Barang', $html);
+        $this->assertStringContainsString('Admin Test', $html);
+        $this->assertStringContainsString('Mengklik', $html);
+
+        $emptyRequest = \Illuminate\Http\Request::create('/owner/activity-logs', 'GET', [
+            'role' => 'admin', 'user_id' => '2',
+        ]);
+        app()->instance('request', $emptyRequest);
+        $emptyView = (new \App\Http\Controllers\Owner\ActivityLogController)->index($emptyRequest, new ActivityPageGuide);
+        $emptyHtml = $emptyView->render();
+        $this->assertStringContainsString('Tidak ada aktivitas yang cocok dengan filter ini.', $emptyHtml);
+        $this->assertStringContainsString('Lihat semua aktivitas pengguna ini', $emptyHtml);
+
     }
 
     public function test_activity_log_blade_compiles_to_valid_php(): void
