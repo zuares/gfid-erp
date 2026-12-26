@@ -3,51 +3,68 @@
 
 @section('content')
 <style>
-    /* Styling khusus diselaraskan dengan Shipments */
-    .card-main { border: none; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
-    .table-list th { text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.5px; color: #6c757d; font-weight: 600; padding: 1rem; border-bottom: 2px solid #f1f3f5; }
-    .table-list td { padding: 1rem; border-bottom: 1px solid #f8f9fa; vertical-align: middle; }
-    .table-list tr:last-child td { border-bottom: none; }
-    
-    .badge-action { font-size: 0.75rem; padding: 0.35em 0.65em; border-radius: 50rem; font-weight: 600; }
-    .action-visit { background-color: #e0f2fe; color: #0284c7; }
-    .action-click { background-color: #fef08a; color: #854d0e; }
-    
+    .activity-panel { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; }
+    .activity-stat { font-size: 1.7rem; font-weight: 700; line-height: 1.2; }
+    .activity-muted { color: #64748b; }
+    .activity-table th { font-size: .8rem; color: #64748b; white-space: nowrap; }
+    .activity-table td, .activity-table th { padding: .85rem 1rem; vertical-align: middle; }
+    .activity-path { font-size: .75rem; color: #64748b; overflow-wrap: anywhere; }
+    .activity-shortcut { text-decoration: none; }
     .filter-card { background: #f8f9fa; border-radius: 12px; padding: 1rem; border: 1px solid #e9ecef; }
-    .btn-pill { border-radius: 50rem; font-weight: 500; padding: 0.4rem 1.2rem; }
-    
-    .insight-card { border-radius: 12px; transition: transform 0.2s; border-left: 4px solid transparent; }
-    .insight-card:hover { transform: translateY(-2px); }
-    .insight-warning { background-color: #fffbeb; border-color: #f59e0b; }
-    .insight-info { background-color: #eff6ff; border-color: #3b82f6; }
-    .insight-danger { background-color: #fef2f2; border-color: #ef4444; }
-    .insight-secondary { background-color: #f8f9fa; border-color: #6c757d; }
-    
-    .url-path { font-family: monospace; font-size: 0.85rem; color: #495057; background: #e9ecef; padding: 0.2rem 0.4rem; border-radius: 4px; }
-    .element-name { font-weight: 600; color: #212529; }
-    .element-meta { font-size: 0.8rem; color: #6c757d; font-family: monospace; }
 </style>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h4 class="mb-0 fw-bold">Log Aktivitas User</h4>
+<div class="mb-4">
+    <h4 class="mb-1 fw-bold">Log Aktivitas User</h4>
+    <p class="activity-muted mb-0">Lihat halaman yang dibuka dan tombol yang diklik pengguna.</p>
 </div>
 
-@if(isset($insights) && count($insights) > 0)
-<div class="row g-3 mb-4">
-    @foreach($insights as $insight)
-    <div class="col-md-4">
-        <div class="card shadow-sm border-0 h-100 insight-card insight-{{ $insight['type'] }}">
-            <div class="card-body">
-                <h6 class="text-{{ $insight['type'] }} fw-bold mb-2">
-                    <i class="bi bi-lightbulb-fill me-1"></i> {{ $insight['title'] }}
-                </h6>
-                <p class="mb-0 small text-dark">{!! $insight['message'] !!}</p>
+<div class="activity-panel p-3 mb-4">
+    <h5 class="fw-bold mb-3">Ringkasan sesuai filter</h5>
+    <div class="row g-3">
+        @foreach(['users' => 'Pengguna aktif', 'visits' => 'Kunjungan tercatat', 'clicks' => 'Klik tercatat', 'total' => 'Total catatan'] as $key => $label)
+            <div class="col-6 col-md-3">
+                <div class="bg-light rounded-3 p-3 h-100">
+                    <div class="activity-stat">{{ number_format($summary[$key], 0, ',', '.') }}</div>
+                    <div class="small activity-muted">{{ $label }}</div>
+                </div>
+            </div>
+        @endforeach
+    </div>
+    @if($topPages->isNotEmpty())
+        <div class="mt-3">
+            <div class="fw-semibold mb-2">Halaman paling sering dikunjungi</div>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach($topPages as $page)
+                    <span class="badge bg-light text-dark border">{{ $page['label'] }} · {{ $page['total'] }} kunjungan</span>
+                @endforeach
             </div>
         </div>
-    </div>
-    @endforeach
+    @endif
 </div>
-@endif
+
+<div class="activity-panel p-3 mb-4">
+    <h5 class="fw-bold mb-1">Rekomendasi pintasan halaman</h5>
+    <p class="small activity-muted">Pilihan halaman kerja berdasarkan peran. Tautan dibuka dengan akses akun Anda.</p>
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        @foreach($shortcutRoles as $key => $label)
+            <a class="btn btn-sm {{ $shortcutRole === $key ? 'btn-primary' : 'btn-outline-secondary' }}"
+               href="{{ request()->fullUrlWithQuery(['shortcut_role' => $key, 'page' => null]) }}">{{ $label }}</a>
+        @endforeach
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        @foreach($shortcuts as $shortcut)
+            <a class="btn btn-sm btn-light border activity-shortcut" href="{{ route($shortcut['name']) }}">
+                <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>{{ $shortcut['label'] }}
+            </a>
+        @endforeach
+    </div>
+    @if($shortcutRole === 'owner')
+        <p class="small activity-muted mt-3 mb-0">Aktivitas Owner tidak direkam oleh pelacak saat ini. Pintasan Owner merupakan rekomendasi berdasarkan fungsi halaman.</p>
+    @endif
+    @if($shortcutRole !== 'owner')
+        <p class="small activity-muted mt-3 mb-0">Akses tiap pengguna dapat berbeda sesuai pengaturan hak akses.</p>
+    @endif
+</div>
 
 <div class="filter-card mb-4">
     <form method="GET" action="{{ route('owner.activity-logs.index') }}" class="row g-2 align-items-end">
@@ -77,14 +94,14 @@
             <label class="form-label small text-muted mb-1">Jenis Interaksi</label>
             <select name="action" class="form-select form-select-sm rounded-pill px-3" onchange="this.form.submit()">
                 <option value="">Semua Interaksi</option>
-                <option value="visit" {{ request('action') == 'visit' ? 'selected' : '' }}>Dwell Time (Visit)</option>
-                <option value="click" {{ request('action') == 'click' ? 'selected' : '' }}>UI Clicks (Click)</option>
+                <option value="visit" {{ request('action') == 'visit' ? 'selected' : '' }}>Kunjungan halaman</option>
+                <option value="click" {{ request('action') == 'click' ? 'selected' : '' }}>Klik elemen</option>
             </select>
         </div>
         <div class="col-md-3">
             <label class="form-label small text-muted mb-1">Cari Halaman / Elemen</label>
             <div class="input-group input-group-sm">
-                <input type="text" name="search" class="form-control rounded-pill-start px-3" placeholder="Contoh: /sales atau Simpan" value="{{ request('search') }}">
+                <input type="text" name="search" class="form-control rounded-pill-start px-3" placeholder="Contoh: /production atau Simpan" value="{{ request('search') }}">
                 <button type="submit" class="btn btn-primary rounded-pill-end px-3">Cari</button>
             </div>
             <style>
@@ -98,88 +115,47 @@
     </form>
 </div>
 
-<div class="card card-main">
-    <div class="card-body p-0">
-        @if ($logs->count() === 0)
-            <div class="text-center py-5 text-muted">
-                <i class="bi bi-activity fs-1 mb-2 d-block opacity-50"></i>
-                Belum ada rekaman aktivitas yang sesuai.
-            </div>
-        @else
-            <div class="table-responsive">
-                <table class="table table-hover align-middle table-list mb-0">
-                    <thead>
-                        <tr>
-                            <th style="width: 150px;">Waktu</th>
-                            <th style="width: 200px;">Pengguna</th>
-                            <th style="width: 100px;">Interaksi</th>
-                            <th style="width: 250px;">URL Path</th>
-                            <th>Detail Elemen / Durasi</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($logs as $log)
-                        <tr>
-                            <td class="text-muted small">
-                                {{ $log->created_at->format('d M Y') }} <br>
-                                <strong>{{ $log->created_at->format('H:i:s') }}</strong>
-                            </td>
-                            <td>
-                                <div class="fw-bold text-dark">{{ $log->user->name ?? 'Unknown' }}</div>
-                                <div class="small text-muted text-uppercase tracking-wider" style="font-size: 0.7rem;">{{ $log->role }}</div>
-                            </td>
-                            <td>
-                                @if($log->action == 'visit')
-                                    <span class="badge-action action-visit">Visit</span>
-                                @else
-                                    <span class="badge-action action-click">Click</span>
-                                @endif
-                            </td>
-                            <td>
-                                @php
-                                    $path = str_replace(url('/'), '', $log->url) ?: '/';
-                                @endphp
-                                <span class="url-path text-truncate d-inline-block" style="max-width: 230px;" title="{{ $log->url }}">
-                                    {{ $path }}
-                                </span>
-                            </td>
-                            <td>
-                                @if($log->action == 'visit')
-                                    <div class="d-flex align-items-center">
-                                        <i class="bi bi-clock-history me-2 text-muted"></i>
-                                        <span class="fw-semibold text-dark">
-                                            {{ $log->duration_ms ? round($log->duration_ms / 1000, 1) . ' detik' : '-' }}
-                                        </span>
-                                    </div>
-                                @else
-                                    @php
-                                        // Parse target element formatting if possible
-                                        $elementParts = explode(' (', $log->target_element);
-                                        $elementName = $elementParts[0] ?? '-';
-                                        $elementIdentity = isset($elementParts[1]) ? str_replace(')', '', $elementParts[1]) : '';
-                                    @endphp
-                                    <div>
-                                        <span class="element-name">{{ $elementName }}</span>
-                                    </div>
-                                    @if($elementIdentity)
-                                    <div>
-                                        <span class="element-meta">{{ $elementIdentity }}</span>
-                                    </div>
-                                    @endif
-                                @endif
-                            </td>
-                        </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-
-            <div class="divider border-top"></div>
-
-            <div class="p-3">
-                {{ $logs->links() }}
-            </div>
-        @endif
+<div class="activity-panel">
+    <div class="p-3 border-bottom">
+        <h5 class="fw-bold mb-1">Rincian aktivitas</h5>
+        <div class="small activity-muted">Klik menunjukkan interaksi dengan elemen. Catatan ini tidak memastikan transaksi berhasil.</div>
     </div>
+    @if ($logs->count() === 0)
+        <div class="text-center py-5 text-muted">Belum ada rekaman aktivitas yang sesuai.</div>
+    @else
+        <div class="table-responsive">
+            <table class="table table-hover activity-table mb-0">
+                <thead>
+                    <tr><th>Waktu</th><th>Pengguna</th><th>Ringkasan aktivitas</th></tr>
+                </thead>
+                <tbody>
+                @foreach($logs as $log)
+                    @php
+                        $pageLabel = $guide->label($log->url);
+                        $seconds = $log->duration_ms !== null ? number_format($log->duration_ms / 1000, 1, ',', '.') : null;
+                    @endphp
+                    <tr>
+                        <td class="small text-muted text-nowrap">{{ $log->created_at->format('d M Y') }}<br><strong>{{ $log->created_at->format('H:i:s') }}</strong></td>
+                        <td>
+                            <div class="fw-semibold">{{ $log->user->name ?? 'Pengguna tidak ditemukan' }}</div>
+                            <div class="small activity-muted">{{ ucfirst($log->role ?? '') }}</div>
+                        </td>
+                        <td>
+                            @if($log->action === 'visit')
+                                <div>Membuka <strong>{{ $pageLabel }}</strong>@if($seconds !== null) selama {{ $seconds }} detik@endif</div>
+                            @elseif($log->action === 'click')
+                                <div>Mengklik <strong>{{ $guide->clickLabel($log->target_element) }}</strong> di <strong>{{ $pageLabel }}</strong></div>
+                            @else
+                                <div>Aktivitas {{ $log->action }} di <strong>{{ $pageLabel }}</strong></div>
+                            @endif
+                            <div class="activity-path">{{ $guide->path($log->url) }}</div>
+                        </td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+        <div class="p-3 border-top">{{ $logs->links() }}</div>
+    @endif
 </div>
 @endsection
