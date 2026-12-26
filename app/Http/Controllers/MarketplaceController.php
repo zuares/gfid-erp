@@ -4189,6 +4189,8 @@ class MarketplaceController extends Controller
             $countShipped = 0;
             $countToConfirm = 0;
             $countReturning = 0;
+            $returnReviewCount = 0;
+            $returnRefundRecorded = 0.0;
             $countUnsettled = 0;
             $sellerFeeTotal = 0.0;
             $buyerFeeTotal = 0.0;
@@ -4262,6 +4264,12 @@ class MarketplaceController extends Controller
                 $recoveredReturnCogs += $recovery['recovered'];
                 $pendingReturnCogs += $recovery['pending'];
                 $returnCogsLoss += $recovery['loss'];
+                if ($recovery['pending'] > 0) {
+                    $returnReviewCount++;
+                }
+                if ($isReturning) {
+                    $returnRefundRecorded += abs((float) $s->drc_adjustable_refund);
+                }
                 $cogs = max(0, $cogs - $recovery['recovered']);
                 if ($isCancelledOrReturned && ! $isReturning && ! $s->order?->shipped_at) {
                     $cogs = 0;
@@ -4372,6 +4380,8 @@ class MarketplaceController extends Controller
                 'kpi_gross_after_voucher_toko' => $grossAfterVoucherToko,
                 'kpi_net' => $kpiNet,
                 'kpi_cogs' => $kpiCogs,
+                'kpi_return_review_count' => $returnReviewCount,
+                'kpi_return_refund_recorded' => $returnRefundRecorded,
                 'kpi_return_cogs_recovered' => $recoveredReturnCogs,
                 'kpi_return_cogs_loss' => $returnCogsLoss,
                 'kpi_return_cogs_pending_review' => $pendingReturnCogs,

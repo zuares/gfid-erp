@@ -168,6 +168,8 @@ class MarketplaceFinanceController extends Controller
         $recoveredReturnCogs = 0.0;
         $pendingReturnCogs = 0.0;
         $returnCogsLoss = 0.0;
+        $returnReviewCount = 0;
+        $returnRefundRecorded = 0.0;
         $returnProfit = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
         $tiktokStoreIds = array_fill_keys(app(MarketplaceIncomeAdSpendService::class)->tiktokStoreIds(), true);
 
@@ -266,6 +268,12 @@ class MarketplaceFinanceController extends Controller
             $recoveredReturnCogs += $recovery['recovered'];
             $pendingReturnCogs += $recovery['pending'];
             $returnCogsLoss += $recovery['loss'];
+            if ($recovery['pending'] > 0) {
+                $returnReviewCount++;
+            }
+            if ($isReturning) {
+                $returnRefundRecorded += abs((float) $settlement->drc_adjustable_refund);
+            }
             $items = $order->items ?? collect();
             if ($items->isEmpty()) continue;
 
@@ -432,6 +440,8 @@ class MarketplaceFinanceController extends Controller
                 'total_sales_after_voucher_toko' => $totalSalesAfterVoucherToko,
                 'total_buyer_paid' => $totalBuyerPaid,
                 'total_cogs' => $totalCogs,
+                'return_review_count' => $returnReviewCount,
+                'return_refund_recorded' => $returnRefundRecorded,
                 'return_cogs_recovered' => $recoveredReturnCogs,
                 'return_cogs_loss' => $returnCogsLoss,
                 'return_cogs_pending_review' => $pendingReturnCogs,

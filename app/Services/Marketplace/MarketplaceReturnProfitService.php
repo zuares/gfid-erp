@@ -156,7 +156,8 @@ class MarketplaceReturnProfitService
             if ($isReturn && $remainderOutcome === 'lost') {
                 $loss += $remaining * $unit;
             }
-            if ($isReturn && ! in_array($remainderOutcome, ['retained', 'lost', 'mixed'], true)) {
+            // A mixed outcome needs item-level allocation. Unallocated units remain pending.
+            if ($isReturn && ! in_array($remainderOutcome, ['retained', 'lost'], true)) {
                 $pending += $remaining * $unit;
             }
             $recovered += $itemRecovered;
