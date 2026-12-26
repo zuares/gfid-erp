@@ -99,7 +99,7 @@
     outline-offset: 2px;
 }
 .return-review .rr-order-table {
-    --rr-columns: minmax(80px, .9fr) minmax(105px, 1.2fr) minmax(95px, 1fr) minmax(120px, 1.3fr) minmax(80px, .9fr) minmax(100px, 1fr) 145px;
+    --rr-columns: minmax(80px, .9fr) minmax(135px, 1.5fr) minmax(120px, 1.3fr) minmax(80px, .9fr) minmax(100px, 1fr) 145px;
     container-type: inline-size;
     border: 1px solid var(--rr-line);
     border-radius: var(--gf-radius-card, 16px);
@@ -126,6 +126,7 @@
 .return-review .rr-cell strong, .return-review .rr-cell h3 { display: block; font-size: .9rem; font-weight: 700; margin: 0; }
 .return-review .rr-cell h3 { color: var(--rr-brand); }
 .return-review .rr-cell small { display: block; color: var(--rr-muted); font-size: .78rem; margin-top: .15rem; }
+.return-review .rr-cell .rr-identifier-label { margin-top: .35rem; font-size: .68rem; font-weight: 600; }
 .return-review .rr-store-detail { display: flex; align-items: center; gap: .45rem; min-width: 0; }
 .return-review .rr-store-detail > div { min-width: 0; }
 .return-review .rr-expand { display: inline-grid; place-items: center; flex: 0 0 auto; width: 32px; height: 32px; border: 1px solid var(--rr-line); border-radius: 8px; background: var(--rr-soft); color: var(--rr-muted); }
@@ -133,7 +134,7 @@
 .return-review .rr-expand[aria-expanded="true"] i { transform: rotate(180deg); }
 .return-review .rr-copy { display: inline-flex; align-items: center; gap: .2rem; max-width: 100%; vertical-align: middle; }
 .return-review .rr-copy-value, .return-review .rr-copy-button { border: 0; background: transparent; color: inherit; }
-.return-review .rr-copy-value { min-width: 0; padding: .15rem 0; text-align: left; overflow-wrap: anywhere; font: inherit; }
+.return-review .rr-copy-value { min-width: 0; padding: .15rem 0; text-align: left; overflow-wrap: anywhere; font: inherit; font-size: .75rem; font-weight: 500; line-height: 1.35; }
 .return-review .rr-copy-value:hover { color: var(--rr-brand); text-decoration: underline; }
 .return-review .rr-copy-button { display: inline-grid; place-items: center; flex: 0 0 auto; width: 28px; height: 28px; border: 1px solid var(--rr-line); border-radius: 7px; color: var(--rr-muted); font-size: .8rem; }
 .return-review .rr-copy-button:hover { color: var(--rr-brand); background: var(--rr-soft); }

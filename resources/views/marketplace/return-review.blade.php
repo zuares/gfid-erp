@@ -114,7 +114,7 @@
 
         <div class="rr-order-table">
             <div class="rr-table-head" aria-hidden="true">
-                <span>Toko / tanggal</span><span>No. Retur / Pesanan</span><span>{{ $type === 'failed' ? 'Resi Pengiriman' : 'Resi Pengembalian' }}</span><span>Produk</span><span>HPP ditinjau</span><span>Status</span><span>Aksi</span>
+                <span>Toko / tanggal</span><span>Nomor / Resi</span><span>Produk</span><span>HPP ditinjau</span><span>Status</span><span>Aksi</span>
             </div>
             <div class="rr-orders">
             @forelse ($paginator as $row)
@@ -139,7 +139,7 @@
                             </div>
                         </div>
                         <div class="rr-cell">
-                            <span class="rr-mobile-label">No. Retur / Pesanan</span>
+                            <span class="rr-mobile-label">Nomor / Resi</span>
                             @php($hasReturnNumber = $row['returns']->contains(fn ($return) => filled($return->return_sn)))
                             @foreach ($row['returns'] as $return)
                                 @if (filled($return->return_sn))
@@ -152,10 +152,7 @@
                                     @include('marketplace.partials.return-review-copy', ['value' => $orderNumber, 'label' => 'nomor pesanan'])
                                 @if ($hasReturnNumber)</small>@else</h3>@endif
                             @endif
-                            <small>{{ $order->delivery_failed && in_array($orderStatus, ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE'], true) ? 'Pengiriman gagal' : ($statusLabels[$orderStatus] ?? $orderStatus) }}</small>
-                        </div>
-                        <div class="rr-cell">
-                            <span class="rr-mobile-label">{{ $type === 'failed' ? 'Resi Pengiriman' : 'Resi Pengembalian' }}</span>
+                            <small class="rr-identifier-label">{{ $type === 'failed' ? 'Resi pengiriman' : 'Resi pengembalian' }}</small>
                             @if ($type === 'failed')
                                 @if (filled($order->shipping_awb_no))
                                     <strong>@include('marketplace.partials.return-review-copy', ['value' => $order->shipping_awb_no, 'label' => 'resi pengiriman'])</strong>
@@ -175,6 +172,7 @@
                                     </div>
                                 @endforeach
                             @endif
+                            <small>{{ $order->delivery_failed && in_array($orderStatus, ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE'], true) ? 'Pengiriman gagal' : ($statusLabels[$orderStatus] ?? $orderStatus) }}</small>
                         </div>
                         <div class="rr-cell">
                             <span class="rr-mobile-label">Produk</span>
