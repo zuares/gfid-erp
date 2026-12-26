@@ -237,6 +237,64 @@ class ShopeeAdsSyncService
         if ($start->gt($end)) {
             throw new \InvalidArgumentException('Tanggal awal iklan melewati tanggal akhir.');
         }
+        // Shopee rejects equal start_date/end_date on the daily endpoint.
+        // Its single-date hourly endpoint supplies the same CPC metrics.
+        if ($start->eq($end)) {
+            $run->total_requests++;
+            $res = $this->api->getAdsShopHourlyPerformance($store, $start->format('d-m-Y'));
+            if (! empty($res['error'])) {
+                throw new \RuntimeException("Gagal mengambil shop hourly: " . ($res['message'] ?? $res['error']));
+            }
+
+            $list = $this->hourlyRows($res);
+            $hours = [];
+            foreach ($list as $row) {
+                if (! is_array($row) || ! isset($row['hour']) || ! is_numeric($row['hour'])
+                    || (int) $row['hour'] < 0 || (int) $row['hour'] > 23
+                    || ! is_numeric($row['expense'] ?? null)
+                    || (isset($row['date']) && $this->normalizeAdsMetricDate($row['date']) !== $start->toDateString())
+                    || isset($hours[(int) $row['hour']])) {
+                    return ['partial' => true, 'covered_dates' => []];
+                }
+                $hours[(int) $row['hour']] = $row;
+            }
+
+            if ($hours === []) {
+                return ['partial' => true, 'covered_dates' => []];
+            }
+
+            $run->total_received += count($hours);
+            $sum = fn (string $key) => array_sum(array_map(fn ($row) => (float) ($row[$key] ?? 0), $hours));
+            $spend = $sum('expense');
+            $gmv = $sum('broad_gmv');
+            $record = MarketplaceAdsDaily::where('store_id', $store->id)
+                ->whereDate('date', $start->toDateString())->first()
+                ?? new MarketplaceAdsDaily(['store_id' => $store->id, 'date' => $start->toDateString()]);
+            // A temporarily empty set of metrics must not erase a known total.
+            if ($record->exists && $sum('impression') == 0 && $sum('clicks') == 0
+                && $spend == 0 && $sum('broad_order') == 0 && $gmv == 0
+                && ((float) $record->spend > 0 || (int) $record->impressions > 0
+                    || (int) $record->clicks > 0 || (int) $record->orders > 0 || (float) $record->gmv > 0)) {
+                return ['partial' => true, 'covered_dates' => []];
+            }
+
+            $record->fill([
+                'impressions' => (int) $sum('impression'),
+                'clicks' => (int) $sum('clicks'),
+                'orders' => (int) $sum('broad_order'),
+                'spend' => max(0, $spend),
+                'gmv' => $gmv,
+                'ctr' => $sum('impression') > 0 ? $sum('clicks') / $sum('impression') : null,
+                'roas' => $spend > 0 ? $gmv / $spend : null,
+                'raw_json' => ['source' => 'hourly', 'hours' => array_values($hours)],
+            ]);
+            $record->updated_at = now();
+            $record->save();
+            $run->total_updated++;
+
+            return ['partial' => false, 'covered_dates' => [$start->toDateString()]];
+        }
+
         if ($start->diffInDays($end) >= 30) {
             $covered = [];
             $partial = false;
@@ -282,8 +340,8 @@ class ShopeeAdsSyncService
                 'clicks'      => $d['clicks'] ?? $d['click'] ?? 0,
                 'ctr'         => $d['ctr'] ?? null,
                 'orders'      => $d['broad_order'] ?? $d['direct_order'] ?? $d['orders'] ?? 0,
-                'gmv'         => $d['broad_gmv'] ?? $d['gmv'] ?? (isset($d['expense'], $d['direct_roi']) ? $d['expense'] * $d['direct_roi'] : ($d['direct_order_amount'] ?? 0)),
-                'roas'        => $d['broad_roi'] ?? $d['direct_roi'] ?? $d['roas'] ?? null,
+                'gmv'         => $d['broad_gmv'] ?? $d['gmv'] ?? 0,
+                'roas'        => $d['broad_roas'] ?? $d['broad_roi'] ?? $d['roas'] ?? null,
                 'cpc'         => $d['cpc'] ?? null,
                 'cvr'         => $d['conversion_rate'] ?? null,
                 'raw_json'    => $d,
@@ -300,7 +358,9 @@ class ShopeeAdsSyncService
             }
             
             if ($record) {
-                $record->update($payload);
+                $record->fill($payload);
+                $record->updated_at = now();
+                $record->save();
             } else {
                 MarketplaceAdsDaily::create(array_merge([
                     'store_id' => $store->id,
@@ -365,12 +425,15 @@ class ShopeeAdsSyncService
         $run->total_requests++;
 
         try {
-            $res = $this->api->getCampaignDailyPerformance(
-                $store,
-                $campaignIds,
-                Carbon::parse($dateFrom)->format('d-m-Y'),
-                Carbon::parse($dateTo)->format('d-m-Y')
-            );
+            $singleDate = $dateFrom === $dateTo;
+            $res = $singleDate
+                ? $this->api->getCampaignHourlyPerformance($store, $campaignIds, Carbon::parse($dateFrom)->format('d-m-Y'))
+                : $this->api->getCampaignDailyPerformance(
+                    $store,
+                    $campaignIds,
+                    Carbon::parse($dateFrom)->format('d-m-Y'),
+                    Carbon::parse($dateTo)->format('d-m-Y')
+                );
         } catch (\App\Exceptions\ShopeeAdsRateLimitException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -394,10 +457,20 @@ class ShopeeAdsSyncService
             ]);
         }
 
+        $response = $res['response'] ?? null;
         $list = data_get($res, 'response.campaign_list');
+        if (! is_array($list) && is_array($response) && array_is_list($response)) {
+            $list = [];
+            foreach ($response as $entry) {
+                if (isset($entry['campaign_list']) && is_array($entry['campaign_list'])) {
+                    array_push($list, ...$entry['campaign_list']);
+                } elseif (isset($entry['campaign_id'])) {
+                    $list[] = $entry;
+                }
+            }
+        }
         if (! is_array($list)) {
-            $response = data_get($res, 'response', []);
-            $list = is_array($response) && array_is_list($response) ? $response : [];
+            return $this->recordCpcFailure($run, $store, $dateFrom, $dateTo, $campaignIds, 'Respons campaign tidak valid.');
         }
 
         $run->total_received += count($list);
@@ -413,6 +486,30 @@ class ShopeeAdsSyncService
             $dailyList = $camp['metrics_list'] ?? $camp['daily_performance'] ?? [];
             if (! is_array($dailyList)) {
                 continue;
+            }
+
+            if ($singleDate && $dailyList !== []) {
+                // Hourly metrics are separate buckets, not daily totals.
+                $aggregate = ['date' => $dateFrom];
+                foreach (['impression', 'clicks', 'expense', 'broad_order', 'broad_order_amount', 'broad_gmv', 'direct_order', 'direct_order_amount', 'direct_gmv'] as $metric) {
+                    $aggregate[$metric] = 0;
+                }
+                $seenHours = [];
+                foreach ($dailyList as $hour) {
+                    $h = $hour['hour'] ?? null;
+                    if (! is_numeric($h) || (int) $h < 0 || (int) $h > 23 || isset($seenHours[(int) $h])
+                        || ! is_numeric($hour['expense'] ?? null)
+                        || (isset($hour['date']) && $this->normalizeAdsMetricDate($hour['date']) !== $dateFrom)) {
+                        return $this->recordCpcFailure($run, $store, $dateFrom, $dateTo, $campaignIds, 'Metrik hourly campaign tidak valid.');
+                    }
+                    $seenHours[(int) $h] = true;
+                    foreach (array_keys($aggregate) as $metric) {
+                        if ($metric !== 'date') {
+                            $aggregate[$metric] += (float) ($hour[$metric] ?? 0);
+                        }
+                    }
+                }
+                $dailyList = [$aggregate];
             }
 
             foreach ($dailyList as $d) {
@@ -505,7 +602,7 @@ class ShopeeAdsSyncService
         array $extra = []
     ): bool {
         $message = \Illuminate\Support\Str::limit($message, 500);
-        $this->recordComponentError($run, 'CPC', 'get_product_campaign_daily_performance', $message, array_merge([
+        $this->recordComponentError($run, 'CPC', $dateFrom === $dateTo ? 'get_product_campaign_hourly_performance' : 'get_product_campaign_daily_performance', $message, array_merge([
             'date_from' => $dateFrom,
             'date_to' => $dateTo,
             'campaign_count' => count($campaignIds),
@@ -581,6 +678,21 @@ class ShopeeAdsSyncService
         $run->metadata = $metadata;
     }
 
+    private function hourlyRows(array $response): array
+    {
+        $body = $response['response'] ?? null;
+        $rows = data_get($response, 'response.hourly_performance')
+            ?? data_get($response, 'response.performance_list')
+            ?? data_get($response, 'response.data')
+            ?? (is_array($body) && array_is_list($body) ? $body : null);
+
+        if (! is_array($rows) || ! array_is_list($rows)) {
+            throw new \RuntimeException('Respons Shopee Ads Hourly tidak memiliki daftar per jam yang valid.');
+        }
+
+        return $rows;
+    }
+
     public function syncShopHourlyPerformance(Store $store, string $date, MarketplaceAdsSyncRun $run): void
     {
         $run->total_requests++;
@@ -590,16 +702,15 @@ class ShopeeAdsSyncService
             throw new \Exception("Gagal mengambil shop hourly: " . ($res['message'] ?? $res['error']));
         }
         
-        $response = data_get($res, 'response', []);
-        $list = data_get($res, 'response.hourly_performance')
-            ?? data_get($res, 'response.performance_list')
-            ?? data_get($res, 'response.data')
-            ?? (is_array($response) && array_is_list($response) ? $response : []);
+        $list = $this->hourlyRows($res);
         $run->total_received += count($list);
         
         foreach ($list as $d) {
-            $hour = $d['hour'] ?? null;
-            if ($hour === null) continue;
+            $hour = is_array($d) ? ($d['hour'] ?? null) : null;
+            if (! is_numeric($hour) || (int) $hour < 0 || (int) $hour > 23
+                || (isset($d['date']) && $this->normalizeAdsMetricDate($d['date']) !== $date)) {
+                continue;
+            }
             
             MarketplaceAdsHourlyPerformance::updateOrCreate(
                 [
@@ -622,6 +733,7 @@ class ShopeeAdsSyncService
                     'direct_gmv' => $d['direct_gmv'] ?? 0,
                     'direct_roi' => $d['direct_roi'] ?? null,
                     'raw_response'=> $d,
+                    'synced_at'   => now(),
                 ]
             );
             $run->total_updated++;

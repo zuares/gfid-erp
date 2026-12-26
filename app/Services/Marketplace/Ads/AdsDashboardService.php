@@ -153,165 +153,82 @@ class AdsDashboardService
             return collect();
         }
 
+        // Select the source at store/date grain before combining stores.
+        $endExclusive = Carbon::parse($dateTo)->addDay()->toDateString();
+        $key = fn ($row) => $row->store_id . '|' . substr((string) $row->date, 0, 10);
         $shop = DB::table('marketplace_ads_dailies')
-            ->whereIn('store_id', $storeIds)
-            ->whereBetween('date', [$dateFrom, $dateTo])
-            ->selectRaw('date, SUM(spend) as spend, SUM(impressions) as impressions, SUM(clicks) as clicks, SUM(orders) as orders, SUM(gmv) as gmv')
-            ->groupBy('date')
-            ->get()
-            ->keyBy(fn ($row) => substr((string) $row->date, 0, 10));
+            ->whereIn('store_id', $storeIds)->where('date', '>=', $dateFrom)->where('date', '<', $endExclusive)
+            ->select('store_id', 'date', 'spend', 'impressions', 'clicks', 'orders', 'gmv', 'updated_at')
+            ->get()->keyBy($key);
 
-        // Income CSV/XLSX reports can contain actual advertising deductions
-        // even when the ads API has not been connected. Use those imported
-        // daily facts only as a fallback; API metrics remain authoritative.
+        $campaignRows = function (bool $gms) use ($storeIds, $dateFrom, $endExclusive, $key) {
+            $query = DB::table('marketplace_ad_campaign_dailies')
+                ->whereIn('store_id', $storeIds)->where('date', '>=', $dateFrom)->where('date', '<', $endExclusive);
+            $gms ? $query->whereLike('channel_campaign_id', 'GMS-%') : $query->whereNotLike('channel_campaign_id', 'GMS-%');
+
+            return $query->groupBy('store_id', 'date')
+                ->selectRaw('store_id, date, SUM(expense) as spend, SUM(impressions) as impressions, SUM(clicks) as clicks, SUM(broad_order) as orders, SUM(broad_gmv) as gmv')
+                ->get()->keyBy($key);
+        };
+        $campaign = $campaignRows(false);
+        $gms = $campaignRows(true);
+        $hourly = collect();
+        $imported = collect();
+
+        if (Schema::hasTable('marketplace_ads_hourly_performances')) {
+            $recentFrom = max($dateFrom, Carbon::today()->subDay()->toDateString());
+            $recentTo = min($dateTo, Carbon::today()->toDateString());
+            if ($recentFrom <= $recentTo) {
+                $hourly = DB::table('marketplace_ads_hourly_performances')
+                    ->whereIn('store_id', $storeIds)->where('performance_date', '>=', $recentFrom)->where('performance_date', '<', Carbon::parse($recentTo)->addDay()->toDateString())
+                    ->whereNull('campaign_id')
+                    ->where(fn ($q) => $q->where('channel_campaign_id', '-')->orWhereNull('channel_campaign_id'))
+                    ->groupBy('store_id', 'performance_date')
+                    ->selectRaw('store_id, performance_date as date, SUM(expense) as spend, SUM(impression) as impressions, SUM(clicks) as clicks, SUM(broad_order) as orders, SUM(broad_gmv) as gmv, MAX(COALESCE(synced_at, updated_at)) as updated_at')
+                    ->get()->keyBy($key);
+            }
+        }
+
         if (Schema::hasTable('marketplace_imported_ad_spends')) {
-            $importedAds = DB::table('marketplace_imported_ad_spends')
-                ->whereIn('store_id', $storeIds)
-                ->whereBetween('date', [$dateFrom, $dateTo])
-                ->selectRaw('date, SUM(spend) as spend')
-                ->groupBy('date')
-                ->get();
-
-            foreach ($importedAds as $row) {
-                $date = substr((string) $row->date, 0, 10);
-                $importedSpend = (float) ($row->spend ?? 0);
-                $apiRow = $shop->get($date);
-                if (! $apiRow || (float) ($apiRow->spend ?? 0) <= 0) {
-                    $shop->put($date, (object) [
-                        'date' => $date,
-                        'spend' => $importedSpend,
-                        'impressions' => (int) ($apiRow->impressions ?? 0),
-                        'clicks' => (int) ($apiRow->clicks ?? 0),
-                        'orders' => (int) ($apiRow->orders ?? 0),
-                        'gmv' => (float) ($apiRow->gmv ?? 0),
-                    ]);
-                }
-            }
+            $imported = DB::table('marketplace_imported_ad_spends')
+                ->whereIn('store_id', $storeIds)->where('date', '>=', $dateFrom)->where('date', '<', $endExclusive)
+                ->groupBy('store_id', 'date')->selectRaw('store_id, date, SUM(spend) as spend')
+                ->get()->keyBy($key);
         }
 
-        // Data daily dari Shopee dapat tertinggal untuk hari aktif. Sync hourly
-        // sudah menyimpan snapshot toko yang lebih baru, jadi gunakan hourly
-        // sebagai sumber terbaru untuk hari ini dan kemarin.
-        try {
-            if (Schema::hasTable('marketplace_ads_hourly_performances')) {
-                $today = Carbon::today()->toDateString();
-                $recentFrom = Carbon::today()->subDay()->toDateString();
-                $hourlyFrom = $dateFrom > $recentFrom ? $dateFrom : $recentFrom;
-                $hourlyTo = $dateTo < $today ? $dateTo : $today;
-
-                if ($hourlyFrom <= $hourlyTo) {
-                    $hourlyShop = DB::table('marketplace_ads_hourly_performances')
-                        ->whereIn('store_id', $storeIds)
-                        ->whereBetween('performance_date', [$hourlyFrom, $hourlyTo])
-                        ->whereNull('campaign_id')
-                        ->where(function ($query) {
-                            $query->where('channel_campaign_id', '-')
-                                ->orWhereNull('channel_campaign_id');
-                        })
-                        ->selectRaw('performance_date as date, SUM(expense) as spend, SUM(impression) as impressions, SUM(clicks) as clicks, SUM(broad_order) as orders, SUM(broad_gmv) as gmv')
-                        ->groupBy('performance_date')
-                        ->get();
-
-                    foreach ($hourlyShop as $row) {
-                        $date = substr((string) $row->date, 0, 10);
-                        $dailyRow = $shop->get($date);
-                        $hourlyHasData = (float) ($row->spend ?? 0) > 0
-                            || (int) ($row->impressions ?? 0) > 0
-                            || (int) ($row->clicks ?? 0) > 0
-                            || (int) ($row->orders ?? 0) > 0
-                            || (float) ($row->gmv ?? 0) > 0;
-
-                        // Jangan biarkan snapshot hourly sementara yang semuanya
-                        // nol menghapus fakta daily yang masih valid.
-                        // An hourly API response can temporarily contain a zero
-                        // snapshot while the daily fact already has the latest
-                        // non-zero value.
-                        if ($dailyRow && ! $hourlyHasData) {
-                            continue;
-                        }
-
-                        $shop->put($date, (object) [
-                            'date' => $date,
-                            'spend' => $row->spend,
-                            'impressions' => $row->impressions,
-                            'clicks' => $row->clicks,
-                            'orders' => $row->orders,
-                            'gmv' => $row->gmv,
-                        ]);
-                    }
-                }
+        $hasData = fn ($row) => $row && (
+            (float) ($row->spend ?? 0) > 0 || (int) ($row->impressions ?? 0) > 0
+            || (int) ($row->clicks ?? 0) > 0 || (int) ($row->orders ?? 0) > 0
+            || (float) ($row->gmv ?? 0) > 0
+        );
+        $keys = $shop->keys()->merge($hourly->keys())->merge($campaign->keys())
+            ->merge($gms->keys())->merge($imported->keys())->unique();
+        $totals = collect();
+        foreach ($keys as $storeDate) {
+            [, $date] = explode('|', $storeDate, 2);
+            $daily = $shop->get($storeDate);
+            $hours = $hourly->get($storeDate);
+            $base = $daily;
+            if ($hasData($hours) && (! $hasData($daily)
+                || ($hours->updated_at && $daily->updated_at && $hours->updated_at > $daily->updated_at))) {
+                $base = $hours;
             }
-        } catch (\Throwable $exception) {
-            report($exception);
+            if (! $hasData($base) && $hasData($campaign->get($storeDate))) {
+                $base = $campaign->get($storeDate);
+            }
+            $gmsRow = $gms->get($storeDate);
+            $importedSpend = (float) ($imported->get($storeDate)->spend ?? 0);
+            $row = $totals->get($date, ['spend' => 0.0, 'impressions' => 0, 'clicks' => 0, 'orders' => 0, 'gmv' => 0.0]);
+            $baseSpend = (float) ($base->spend ?? 0);
+            $row['spend'] += ($baseSpend > 0 ? $baseSpend : $importedSpend) + (float) ($gmsRow->spend ?? 0);
+            foreach (['impressions', 'clicks', 'orders'] as $metric) {
+                $row[$metric] += (int) ($base->{$metric} ?? 0) + (int) ($gmsRow->{$metric} ?? 0);
+            }
+            $row['gmv'] += (float) ($base->gmv ?? 0) + (float) ($gmsRow->gmv ?? 0);
+            $totals->put($date, $row);
         }
 
-        $campaign = DB::table('marketplace_ad_campaign_dailies')
-            ->whereIn('store_id', $storeIds)
-            ->whereNotLike('channel_campaign_id', 'GMS-%')
-            ->whereBetween('date', [$dateFrom, $dateTo])
-            ->selectRaw('date, SUM(expense) as spend, SUM(impressions) as impressions, SUM(clicks) as clicks, SUM(broad_order) as orders, SUM(broad_gmv) as gmv')
-            ->groupBy('date')
-            ->get()
-            ->keyBy(fn ($row) => substr((string) $row->date, 0, 10));
-
-        $gms = DB::table('marketplace_ad_campaign_dailies')
-            ->whereIn('store_id', $storeIds)
-            ->whereLike('channel_campaign_id', 'GMS-%')
-            ->whereBetween('date', [$dateFrom, $dateTo])
-            ->selectRaw('date, SUM(expense) as spend, SUM(impressions) as impressions, SUM(clicks) as clicks, SUM(broad_order) as orders, SUM(broad_gmv) as gmv')
-            ->groupBy('date')
-            ->get()
-            ->keyBy(fn ($row) => substr((string) $row->date, 0, 10));
-
-        return $shop->keys()
-            ->merge($campaign->keys())
-            ->merge($gms->keys())
-            ->unique()
-            ->sort()
-            ->mapWithKeys(function (string $date) use ($shop, $campaign, $gms) {
-                $shopRow = $shop->get($date);
-                $campaignRow = $campaign->get($date);
-                $gmsRow = $gms->get($date);
-                $shopHasData = $shopRow && (
-                    (float) ($shopRow->spend ?? 0) > 0
-                    || (int) ($shopRow->impressions ?? 0) > 0
-                    || (int) ($shopRow->clicks ?? 0) > 0
-                    || (int) ($shopRow->orders ?? 0) > 0
-                    || (float) ($shopRow->gmv ?? 0) > 0
-                );
-                $campaignHasData = $campaignRow && (
-                    (float) ($campaignRow->spend ?? 0) > 0
-                    || (int) ($campaignRow->impressions ?? 0) > 0
-                    || (int) ($campaignRow->clicks ?? 0) > 0
-                    || (int) ($campaignRow->orders ?? 0) > 0
-                    || (float) ($campaignRow->gmv ?? 0) > 0
-                );
-                $gmsHasData = $gmsRow && (
-                    (float) ($gmsRow->spend ?? 0) > 0
-                    || (int) ($gmsRow->impressions ?? 0) > 0
-                    || (int) ($gmsRow->clicks ?? 0) > 0
-                    || (int) ($gmsRow->orders ?? 0) > 0
-                    || (float) ($gmsRow->gmv ?? 0) > 0
-                );
-
-                if ($shopRow && ($shopHasData || (! $campaignHasData && ! $gmsHasData))) {
-                    return [$date => [
-                        'spend' => (float) ($shopRow->spend ?? 0) + (float) ($gmsRow->spend ?? 0),
-                        'impressions' => (int) ($shopRow->impressions ?? 0) + (int) ($gmsRow->impressions ?? 0),
-                        'clicks' => (int) ($shopRow->clicks ?? 0) + (int) ($gmsRow->clicks ?? 0),
-                        'orders' => (int) ($shopRow->orders ?? 0) + (int) ($gmsRow->orders ?? 0),
-                        'gmv' => (float) ($shopRow->gmv ?? 0) + (float) ($gmsRow->gmv ?? 0),
-                    ]];
-                }
-
-                return [$date => [
-                    'spend' => (float) ($campaignRow->spend ?? 0) + (float) ($gmsRow->spend ?? 0),
-                    'impressions' => (int) ($campaignRow->impressions ?? 0) + (int) ($gmsRow->impressions ?? 0),
-                    'clicks' => (int) ($campaignRow->clicks ?? 0) + (int) ($gmsRow->clicks ?? 0),
-                    'orders' => (int) ($campaignRow->orders ?? 0) + (int) ($gmsRow->orders ?? 0),
-                    'gmv' => (float) ($campaignRow->gmv ?? 0) + (float) ($gmsRow->gmv ?? 0),
-                ]];
-            });
+        return $totals->sortKeys();
     }
 
     /**
@@ -675,64 +592,9 @@ class AdsDashboardService
         // daily tetap dipakai untuk drill-down, tetapi menjumlahkan semua
         // campaign dapat membesar jika laporan agregat GMS ikut tersimpan.
         $summaryByDate = function (string $from, string $to) use ($storeIds): array {
-            $shop = DB::table('marketplace_ads_dailies')
-                ->whereIn('store_id', $storeIds)
-                ->whereBetween('date', [$from, $to])
-                ->selectRaw('date, SUM(impressions) impressions, SUM(clicks) clicks, SUM(spend) spend, SUM(orders) orders, SUM(gmv) gmv')
-                ->groupBy('date')
-                ->get()
-                ->keyBy(fn ($row) => substr((string) $row->date, 0, 10));
-
-            $campaign = DB::table('marketplace_ad_campaign_dailies')
-                ->whereIn('store_id', $storeIds)
-                ->whereNotLike('channel_campaign_id', 'GMS-%')
-                ->whereBetween('date', [$from, $to])
-                ->selectRaw('date, SUM(impressions) impressions, SUM(clicks) clicks, SUM(expense) spend, SUM(broad_order) orders, SUM(broad_gmv) gmv')
-                ->groupBy('date')
-                ->get()
-                ->keyBy(fn ($row) => substr((string) $row->date, 0, 10));
-
-            $gms = DB::table('marketplace_ad_campaign_dailies')
-                ->whereIn('store_id', $storeIds)
-                ->whereLike('channel_campaign_id', 'GMS-%')
-                ->whereBetween('date', [$from, $to])
-                ->selectRaw('date, SUM(impressions) impressions, SUM(clicks) clicks, SUM(expense) spend, SUM(broad_order) orders, SUM(broad_gmv) gmv')
-                ->groupBy('date')
-                ->get()
-                ->keyBy(fn ($row) => substr((string) $row->date, 0, 10));
-
-            $dates = $shop->keys()->merge($campaign->keys())->merge($gms->keys())->unique()->sort()->values();
-
-            return $dates->mapWithKeys(function (string $date) use ($shop, $campaign, $gms) {
-                // Shop daily covers CPC. GMS is a separate parent total;
-                // item-level GMS must not be added to the same total.
-                $shopRow = $shop->get($date);
-                if ($shopRow) {
-                    return [$date => (object) [
-                        'date' => $date,
-                        'impressions' => (int) ($shopRow->impressions ?? 0) + (int) ($gms->get($date)->impressions ?? 0),
-                        'clicks' => (int) ($shopRow->clicks ?? 0) + (int) ($gms->get($date)->clicks ?? 0),
-                        'spend' => (float) ($shopRow->spend ?? 0) + (float) ($gms->get($date)->spend ?? 0),
-                        'orders' => (int) ($shopRow->orders ?? 0) + (int) ($gms->get($date)->orders ?? 0),
-                        'gmv' => (float) ($shopRow->gmv ?? 0) + (float) ($gms->get($date)->gmv ?? 0),
-                    ]];
-                }
-
-                // Fallback untuk tanggal tanpa shop daily: gabungkan rincian
-                // regular dan GMS agar metrik tetap tersedia.
-                $base = $campaign->get($date);
-                $extra = $gms->get($date);
-                $row = (object) [
-                    'date' => $date,
-                    'impressions' => (int) ($base->impressions ?? 0) + (int) ($extra->impressions ?? 0),
-                    'clicks' => (int) ($base->clicks ?? 0) + (int) ($extra->clicks ?? 0),
-                    'spend' => (float) ($base->spend ?? 0) + (float) ($extra->spend ?? 0),
-                    'orders' => (int) ($base->orders ?? 0) + (int) ($extra->orders ?? 0),
-                    'gmv' => (float) ($base->gmv ?? 0) + (float) ($extra->gmv ?? 0),
-                ];
-
-                return [$date => $row];
-            })->all();
+            return $this->getDailyMetrics($storeIds, null, $from, $to)
+                ->map(fn (array $metrics, string $date) => (object) array_merge(['date' => $date], $metrics))
+                ->all();
         };
 
         $dailyChartData = collect($summaryByDate($dateFrom, $dateTo))

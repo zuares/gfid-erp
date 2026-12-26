@@ -686,7 +686,7 @@ class AdsModuleTest extends TestCase
         $service = new \App\Services\Marketplace\Ads\ShopeeAdsSyncService($api);
         $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
 
-        $this->assertFalse($service->syncCampaignDailyPerformance($store, '2026-07-30', '2026-07-30', $run));
+        $this->assertFalse($service->syncCampaignDailyPerformance($store, '2026-07-29', '2026-07-30', $run));
 
         $this->assertSame(1, $run->total_requests);
         $this->assertSame('CPC unavailable', data_get($run->metadata, 'component_errors.CPC.0.message'));
@@ -709,7 +709,7 @@ class AdsModuleTest extends TestCase
         $service = new \App\Services\Marketplace\Ads\ShopeeAdsSyncService($api);
         $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
 
-        $this->assertFalse($service->syncCampaignDailyPerformance($store, '2026-07-30', '2026-07-30', $run));
+        $this->assertFalse($service->syncCampaignDailyPerformance($store, '2026-07-29', '2026-07-30', $run));
 
         $this->assertSame(1, $run->total_requests);
         $this->assertSame('upstream connection failed', data_get($run->metadata, 'component_errors.CPC.0.message'));
@@ -755,7 +755,7 @@ class AdsModuleTest extends TestCase
         $service = new \App\Services\Marketplace\Ads\ShopeeAdsSyncService($api);
         $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
 
-        $this->assertTrue($service->syncCampaignDailyPerformance($store, '2026-07-30', '2026-07-30', $run));
+        $this->assertTrue($service->syncCampaignDailyPerformance($store, '2026-07-29', '2026-07-30', $run));
         $this->assertSame([50, 1], array_map('count', $seenChunks));
         $this->assertSame(250.0, (float) \App\Models\MarketplaceAdCampaignDaily::where('store_id', $store->id)->firstOrFail()->cpc);
     }
@@ -797,7 +797,7 @@ class AdsModuleTest extends TestCase
         $service = new \App\Services\Marketplace\Ads\ShopeeAdsSyncService($api);
         $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
 
-        $this->assertTrue($service->syncCampaignDailyPerformance($store, '2026-07-30', '2026-07-30', $run));
+        $this->assertTrue($service->syncCampaignDailyPerformance($store, '2026-07-29', '2026-07-30', $run));
         $this->assertSame(3, $calls);
         $this->assertDatabaseCount('marketplace_ad_campaign_dailies', 2);
         $this->assertDatabaseHas('marketplace_ad_campaign_dailies', [
@@ -968,7 +968,7 @@ class AdsModuleTest extends TestCase
             '*api/v2/ads/get_total_balance*' => Http::response(['response' => ['total_balance' => 100]]),
             '*api/v2/ads/get_product_level_campaign_setting_info*' => Http::response(['response' => ['campaign_list' => []]]),
             '*api/v2/ads/get_product_level_campaign_id_list*' => Http::response(['response' => ['campaign_id_list' => [], 'page_info' => ['has_more' => false]]]),
-            '*api/v2/ads/get_all_cpc_ads_daily_performance*' => Http::response(['response' => [['date' => now()->format('d-m-Y'), 'expense' => 0]]]),
+            '*api/v2/ads/get_all_cpc_ads_hourly_performance*' => Http::response(['response' => [['date' => now()->format('d-m-Y'), 'hour' => 0, 'expense' => 0]]]),
             '*api/v2/ads/get_gms_campaign_performance*' => Http::response(['response' => ['report' => []]]),
             '*api/v2/ads/get_gms_item_performance*' => Http::response(['response' => ['result_list' => []]]),
             '*api/v2/ads/get_product_campaign_daily_performance*' => Http::response(['response' => []]),
@@ -2217,16 +2217,13 @@ class AdsModuleTest extends TestCase
 
         // Simulasi ShopeeAdsSyncService menerima payload dengan tanggal "22-07-2026"
         $api = \Mockery::mock(\App\Services\Marketplace\Ads\ShopeeAdsApiService::class)->makePartial();
-        $api->shouldReceive('getAdsShopDailyPerformance')->andReturn([
-            'response' => [
-                'day_list' => [
-                    [
-                        'date' => '22-07-2026',
-                        'impression' => 50,
-                    ]
-                ]
-            ]
-        ]);
+        $api->shouldReceive('getAdsShopHourlyPerformance')
+            ->once()->with($store, '22-07-2026')->andReturn([
+                'response' => [
+                    ['date' => '22-07-2026', 'hour' => 10, 'impression' => 20, 'clicks' => 2, 'expense' => 100, 'broad_gmv' => 500],
+                    ['date' => '22-07-2026', 'hour' => 11, 'impression' => 30, 'clicks' => 3, 'expense' => 200, 'broad_gmv' => 700],
+                ],
+            ]);
 
         $service = new \App\Services\Marketplace\Ads\ShopeeAdsSyncService($api);
         $run = \App\Models\MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
@@ -2270,4 +2267,75 @@ class AdsModuleTest extends TestCase
         // karena flagnya diimplementasikan di routes/console.php
         $this->assertTrue(true);
     }
+    public function test_single_day_campaign_sync_aggregates_documented_hourly_response(): void
+    {
+        $store = $this->createStore('CPC-HOURLY');
+        MarketplaceAdCampaign::create(['store_id' => $store->id, 'channel_campaign_id' => '123']);
+        $api = \Mockery::mock(ShopeeAdsApiService::class);
+        $api->shouldReceive('getCampaignHourlyPerformance')->once()
+            ->with($store, [123], '30-07-2026')->andReturn([
+                'response' => [['shop_id' => 1234, 'campaign_list' => [[
+                    'campaign_id' => 123, 'ad_type' => 'auto', 'metrics_list' => [
+                        ['date' => '30-07-2026', 'hour' => 10, 'expense' => 100, 'clicks' => 2, 'broad_gmv' => 400],
+                        ['date' => '30-07-2026', 'hour' => 11, 'expense' => 200, 'clicks' => 3, 'broad_gmv' => 600],
+                    ],
+                ]]]],
+            ]);
+        $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
+        $service = new \App\Services\Marketplace\Ads\ShopeeAdsSyncService($api);
+        $this->assertTrue($service->syncCampaignDailyPerformance($store, '2026-07-30', '2026-07-30', $run));
+        $this->assertDatabaseHas('marketplace_ad_campaign_dailies', [
+            'store_id' => $store->id, 'channel_campaign_id' => '123', 'expense' => 300, 'clicks' => 5, 'broad_gmv' => 1000,
+        ]);
+    }
+
+    public function test_empty_hourly_response_does_not_erase_daily_fact(): void
+    {
+        $store = $this->createStore('EMPTY-HOURLY');
+        \App\Models\MarketplaceAdsDaily::create(['store_id' => $store->id, 'date' => '2026-07-30', 'spend' => 500]);
+        $api = \Mockery::mock(ShopeeAdsApiService::class);
+        $api->shouldReceive('getAdsShopHourlyPerformance')->once()->andReturn(['response' => []]);
+        $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
+        $result = (new \App\Services\Marketplace\Ads\ShopeeAdsSyncService($api))
+            ->syncShopDailyPerformance($store, '2026-07-30', '2026-07-30', $run);
+        $this->assertTrue($result['partial']);
+        $this->assertDatabaseHas('marketplace_ads_dailies', ['store_id' => $store->id, 'spend' => 500]);
+    }
+
+    public function test_daily_metrics_choose_freshest_source_per_store(): void
+    {
+        $a = $this->createStore('FRESH-A');
+        $b = $this->createStore('FRESH-B');
+        $date = now()->toDateString();
+        foreach ([$a, $b] as $store) {
+            \App\Models\MarketplaceAdsDaily::create([
+                'store_id' => $store->id, 'date' => $date, 'spend' => 1000,
+            ]);
+        }
+        foreach ([[$a, 200, now()->subHour()], [$b, 1500, now()->addMinute()]] as [$store, $spend, $time]) {
+            MarketplaceAdsHourlyPerformance::create([
+                'store_id' => $store->id, 'channel_campaign_id' => '-', 'performance_date' => $date,
+                'performance_hour' => 10, 'expense' => $spend, 'synced_at' => $time,
+            ]);
+        }
+        $metrics = app(\App\Services\Marketplace\Ads\AdsDashboardService::class)
+            ->getDailyMetrics([$a->id, $b->id], 'all', $date, $date);
+        $this->assertSame(2500.0, $metrics->get($date)['spend']);
+    }
+
+    public function test_zero_hourly_metrics_do_not_erase_known_daily_spend(): void
+    {
+        $store = $this->createStore('ZERO-HOURLY');
+        \App\Models\MarketplaceAdsDaily::create(['store_id' => $store->id, 'date' => '2026-07-30', 'spend' => 500]);
+        $api = \Mockery::mock(ShopeeAdsApiService::class);
+        $api->shouldReceive('getAdsShopHourlyPerformance')->once()->andReturn([
+            'response' => [['date' => '30-07-2026', 'hour' => 0, 'expense' => 0]],
+        ]);
+        $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
+        $result = (new \App\Services\Marketplace\Ads\ShopeeAdsSyncService($api))
+            ->syncShopDailyPerformance($store, '2026-07-30', '2026-07-30', $run);
+        $this->assertTrue($result['partial']);
+        $this->assertDatabaseHas('marketplace_ads_dailies', ['store_id' => $store->id, 'spend' => 500]);
+    }
+
 }
