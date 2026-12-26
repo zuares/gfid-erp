@@ -1499,9 +1499,11 @@
     let currentTab = 'cair';
     let currentSubTab = '';
     let lastMeta = null;
+    let incomeRequestController = null;
     let orderRangePicker = null;
     let settlementRangePicker = null;
     let orderDateCustomized = false;
+    let settlementDateCustomized = false;
 
     function storePlatform(store) {
         return window.mpHelpers.platformKey(store.channel?.code || store.channel?.name);
@@ -1575,24 +1577,13 @@
     }
 
     function monthRange() {
-        const now = new Date();
-        return [
-            new Date(now.getFullYear(), now.getMonth(), 1),
-            now
-        ];
-    }
-
-    function isDefaultMonthRange(picker) {
-        const dates = picker?.selectedDates || [];
-        const defaults = monthRange();
-        return dates.length > 0
-            && dates[0].toDateString() === defaults[0].toDateString()
-            && (dates[1] || dates[0]).toDateString() === defaults[1].toDateString();
-    }
-
-    function todayRange() {
-        const now = new Date();
-        return [now, now];
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: @json(config('app.timezone')),
+            year: 'numeric', month: 'numeric'
+        }).formatToParts(new Date());
+        const year = Number(parts.find(part => part.type === 'year').value);
+        const month = Number(parts.find(part => part.type === 'month').value) - 1;
+        return [new Date(year, month, 1), new Date(year, month + 1, 0)];
     }
 
     function defaultOrderRange(restoredValue) {
@@ -1629,6 +1620,7 @@
             order_date: $('filterOrder')?.value || '',
             order_date_customized: orderDateCustomized,
             settlement_date: $('filterSettlement')?.value || '',
+            settlement_date_customized: settlementDateCustomized,
             tab: currentTab,
             sub_tab: currentSubTab,
             page: currentPage,
@@ -1651,7 +1643,10 @@
 
     function restoreState() {
         const state = readState();
-        orderDateCustomized = state.order_date_customized === true;
+        orderDateCustomized = state.order_date_customized === true && !!state.order_date;
+        settlementDateCustomized = state.settlement_date_customized === true && !!state.settlement_date;
+        if (!orderDateCustomized) state.order_date = '';
+        if (!settlementDateCustomized) state.settlement_date = '';
         if (state.platform && $('filterPlatform')) $('filterPlatform').value = window.mpHelpers.platformKey(state.platform);
         renderStoreOptions(state.store || '');
         if (state.search && $('filterSearch')) $('filterSearch').value = state.search;
@@ -1748,18 +1743,6 @@
             $('productTopSummary').innerHTML = '';
         }
         if (previousTab !== currentTab) currentSubTab = '';
-        if (currentTab === 'belum_cair') {
-            // Jangan sembunyikan order fallback yang belum memiliki tanggal
-            // estimasi. User tetap dapat memilih rentang payout setelah masuk tab.
-            if (previousTab !== 'belum_cair' && settlementRangePicker) {
-                settlementRangePicker.clear(false);
-            }
-            // Order yang masih menunggu dapat berasal dari bulan sebelumnya.
-            // Pertahankan rentang order yang dipilih sendiri oleh pengguna.
-            if (previousTab !== 'belum_cair' && !orderDateCustomized && isDefaultMonthRange(orderRangePicker)) {
-                orderRangePicker.clear(false);
-            }
-        }
         updateSubTabs();
         updateIncomeModeLabels();
         goFirstPage();
@@ -1777,6 +1760,7 @@
         currentTab = 'cair';
         currentSubTab = '';
         orderDateCustomized = false;
+        settlementDateCustomized = false;
         updateSubTabs();
 
         document.querySelectorAll('.income-tab').forEach(t => t.classList.remove('active'));
@@ -3032,6 +3016,9 @@
     };
 
     window.loadIncomeDetail = async function () {
+        incomeRequestController?.abort();
+        const controller = new AbortController();
+        incomeRequestController = controller;
         saveState();
         updateIncomeModeLabels();
         if ($('incomeTableMeta')) $('incomeTableMeta').textContent = 'Memuat data…';
@@ -3054,7 +3041,8 @@
             const endpoint = currentTab === 'produk'
                 ? productApiUrl
                 : '/api/marketplace/settlements';
-            const res = await api(endpoint + '?' + params.toString());
+            const res = await api(endpoint + '?' + params.toString(), { signal: controller.signal });
+            if (controller !== incomeRequestController) return;
 
             if (currentTab === 'produk') {
                 if (!res || !Array.isArray(res.rows)) {
@@ -3088,6 +3076,7 @@
                 }
             }, 50);
         } catch (e) {
+            if (e.name === 'AbortError' || controller !== incomeRequestController) return;
             if ($('incomeTableMeta')) $('incomeTableMeta').textContent = 'Gagal memuat data';
             $('incomeBody').innerHTML = '<div style="padding:2rem;text-align:center;color:#b91c1c;">Gagal memuat data: ' + esc(e.message) + '</div>';
         }
@@ -3133,17 +3122,12 @@
                 settlementRangePicker = window.GFID.initDateRange('#filterSettlement', {
                     defaultDate: settlementDefaultDate,
                     altInputClass: 'income-date-input gf-date-input',
-                    onChange: function(sel, str) { saveState(); if (sel.length === 2 || sel.length === 0) goFirstPage(); }
+                    onChange: function(sel, str) { settlementDateCustomized = true; saveState(); if (sel.length === 2 || sel.length === 0) goFirstPage(); }
                 });
                 const restoredOrder = parseStoredRange(restoredState?.order_date);
                 const restoredSettlement = parseStoredRange(restoredState?.settlement_date);
                 if (orderRangePicker && restoredOrder) orderRangePicker.setDate(restoredOrder, false);
-                else if (orderRangePicker && restoredState?.order_date === '') orderRangePicker.clear(false);
-                if (currentTab === 'belum_cair' && !orderDateCustomized && isDefaultMonthRange(orderRangePicker)) {
-                    orderRangePicker.clear(false);
-                }
                 if (settlementRangePicker && restoredSettlement) settlementRangePicker.setDate(restoredSettlement, false);
-                else if (settlementRangePicker && restoredState?.settlement_date === '') settlementRangePicker.clear(false);
             }
             bindFilterPersistence();
             await loadIncomeDetail();

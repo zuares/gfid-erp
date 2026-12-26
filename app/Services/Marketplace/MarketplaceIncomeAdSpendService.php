@@ -43,14 +43,35 @@ class MarketplaceIncomeAdSpendService
             if (! $from && ! $to) {
                 $dateExpr = 'COALESCE(mo.ordered_at, mo.order_date)';
             }
-            $settlements = DB::table('marketplace_order_settlements as ms')
+            $settlementQuery = DB::table('marketplace_order_settlements as ms')
                 ->join('marketplace_orders as mo', 'mo.id', '=', 'ms.order_id')
-                ->whereIn('ms.store_id', $tiktokIds)->where('ms.ad_cost', '>', 0)
-                ->when($from, fn ($q) => $q->whereDate(DB::raw($dateExpr), '>=', $from))
-                ->when($to, fn ($q) => $q->whereDate(DB::raw($dateExpr), '<=', $to))
+                ->whereIn('mo.store_id', $tiktokIds)->where('ms.ad_cost', '>', 0);
+            $dateRange = static function ($q, string $column) use ($from, $to): void {
+                if ($from) {
+                    $q->where($column, '>=', $from);
+                }
+                if ($to) {
+                    $q->where($column, '<=', $to.' 23:59:59.999999');
+                }
+            };
+            if ($dateExpr === 'COALESCE(mo.ordered_at, mo.order_date)') {
+                if ($from || $to) {
+                    $settlementQuery->where(function ($q) use ($dateRange) {
+                        $q->where(fn ($ordered) => $dateRange($ordered, 'mo.ordered_at'))
+                            ->orWhere(function ($fallback) use ($dateRange) {
+                                $fallback->whereNull('mo.ordered_at');
+                                $dateRange($fallback, 'mo.order_date');
+                            });
+                    });
+                }
+            } else {
+                $dateRange($settlementQuery, 'ms.settlement_time');
+            }
+            $settlements = $settlementQuery
                 ->whereRaw($dateExpr.' IS NOT NULL')
-                ->selectRaw('ms.store_id, DATE('.$dateExpr.') as day, SUM(ms.ad_cost) as spend')
-                ->groupBy('ms.store_id', DB::raw('DATE('.$dateExpr.')'))->get()
+                ->selectRaw('ms.store_id, mo.store_id as order_store_id, DATE('.$dateExpr.') as day, SUM(ms.ad_cost) as spend')
+                ->groupBy('ms.store_id', 'mo.store_id', DB::raw('DATE('.$dateExpr.')'))->get()
+                ->filter(fn ($row) => (int) $row->store_id === (int) $row->order_store_id)
                 ->keyBy(fn ($r) => $r->store_id.'|'.$r->day);
         }
 

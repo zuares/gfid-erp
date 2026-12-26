@@ -3726,59 +3726,42 @@ class MarketplaceController extends Controller
                 ->orWhereIn('return_refund_status', ['return_requested', 'refunded', 'settlement_reversal'])
                 ->orWhere('drc_adjustable_refund', '!=', 0);
         };
-        $applyOrderDateRange = static function ($orderQuery, ?string $from, ?string $to): void {
+        // Compare the stored timestamp directly so date indexes remain usable.
+        $applyTimestampRange = static function ($q, string $column, ?string $from, ?string $to): void {
             if ($from !== null && $from !== '') {
-                $orderQuery->where(function ($dateQuery) use ($from) {
-                    $dateQuery->whereDate('ordered_at', '>=', $from)
-                        ->orWhere(function ($fallbackQuery) use ($from) {
-                            $fallbackQuery->whereNull('ordered_at')
-                                ->whereDate('order_date', '>=', $from);
-                        });
-                });
-            }
-
-            if ($to !== null && $to !== '') {
-                $orderQuery->where(function ($dateQuery) use ($to) {
-                    $dateQuery->whereDate('ordered_at', '<=', $to)
-                        ->orWhere(function ($fallbackQuery) use ($to) {
-                            $fallbackQuery->whereNull('ordered_at')
-                                ->whereDate('order_date', '<=', $to);
-                        });
-                });
-            }
-        };
-        $applyFinalSettlementDateRange = static function ($settlementQuery, ?string $from, ?string $to): void {
-            // Tanggal order dan status kelengkapan finance bukan bukti dana
-            // sudah dicairkan. Baris final wajib memiliki settlement_time dari
-            // statement/payment TikTok atau settlement resmi marketplace.
-            $settlementQuery->whereNotNull('settlement_time');
-            if ($from !== null && $from !== '') {
-                $settlementQuery->whereDate('settlement_time', '>=', $from);
+                $q->where($column, '>=', $from);
             }
             if ($to !== null && $to !== '') {
-                $settlementQuery->whereDate('settlement_time', '<=', $to);
+                $q->where($column, '<=', $to.' 23:59:59.999999');
             }
         };
-        $applyEstimatedSettlementDateRange = static function ($settlementQuery, ?string $from, ?string $to): void {
-            $settlementQuery->whereHas('order.incomeEstimate', function ($estimateQuery) use ($from, $to) {
-                if ($from !== null && $from !== '') {
-                    $estimateQuery->whereDate('estimated_payout_at', '>=', $from);
-                }
-                if ($to !== null && $to !== '') {
-                    $estimateQuery->whereDate('estimated_payout_at', '<=', $to);
-                }
+        $applyOrderDateRange = static function ($orderQuery, ?string $from, ?string $to) use ($applyTimestampRange): void {
+            if (($from === null || $from === '') && ($to === null || $to === '')) {
+                return;
+            }
+            $orderQuery->where(function ($dateQuery) use ($from, $to, $applyTimestampRange) {
+                $dateQuery->where(function ($ordered) use ($from, $to, $applyTimestampRange) {
+                    $applyTimestampRange($ordered, 'ordered_at', $from, $to);
+                })->orWhere(function ($fallback) use ($from, $to, $applyTimestampRange) {
+                    $fallback->whereNull('ordered_at');
+                    $applyTimestampRange($fallback, 'order_date', $from, $to);
+                });
             });
         };
-        $applyPendingOperationalDateRange = static function ($orderQuery, ?string $from, ?string $to) use ($applyOrderDateRange): void {
-            $orderQuery->where(function ($dateQuery) use ($from, $to, $applyOrderDateRange) {
-                $dateQuery->whereHas('incomeEstimate', function ($estimateQuery) use ($from, $to) {
+        $applyFinalSettlementDateRange = static function ($settlementQuery, ?string $from, ?string $to) use ($applyTimestampRange): void {
+            $settlementQuery->whereNotNull('settlement_time');
+            $applyTimestampRange($settlementQuery, 'settlement_time', $from, $to);
+        };
+        $applyEstimatedSettlementDateRange = static function ($settlementQuery, ?string $from, ?string $to) use ($applyTimestampRange): void {
+            $settlementQuery->whereHas('order.incomeEstimate', function ($estimateQuery) use ($from, $to, $applyTimestampRange) {
+                $applyTimestampRange($estimateQuery, 'estimated_payout_at', $from, $to);
+            });
+        };
+        $applyPendingOperationalDateRange = static function ($orderQuery, ?string $from, ?string $to) use ($applyOrderDateRange, $applyTimestampRange): void {
+            $orderQuery->where(function ($dateQuery) use ($from, $to, $applyOrderDateRange, $applyTimestampRange) {
+                $dateQuery->whereHas('incomeEstimate', function ($estimateQuery) use ($from, $to, $applyTimestampRange) {
                     $estimateQuery->whereNotNull('estimated_payout_at');
-                    if ($from !== null && $from !== '') {
-                        $estimateQuery->whereDate('estimated_payout_at', '>=', $from);
-                    }
-                    if ($to !== null && $to !== '') {
-                        $estimateQuery->whereDate('estimated_payout_at', '<=', $to);
-                    }
+                    $applyTimestampRange($estimateQuery, 'estimated_payout_at', $from, $to);
                 })->orWhere(function ($fallbackQuery) use ($from, $to, $applyOrderDateRange) {
                     $fallbackQuery->whereDoesntHave('incomeEstimate', fn ($estimateQuery) => $estimateQuery->whereNotNull('estimated_payout_at'));
                     $applyOrderDateRange($fallbackQuery, $from, $to);
@@ -3836,13 +3819,9 @@ class MarketplaceController extends Controller
         }
 
         if ($request->filled('order_date_from') || $request->filled('order_date_to')) {
-            $query->whereHas('order', function ($q) use ($request, $applyOrderDateRange) {
-                $applyOrderDateRange(
-                    $q,
-                    $request->input('order_date_from'),
-                    $request->input('order_date_to'),
-                );
-            });
+            $orderIds = MarketplaceOrder::query()->select('id');
+            $applyOrderDateRange($orderIds, $request->input('order_date_from'), $request->input('order_date_to'));
+            $query->whereIn('order_id', $orderIds);
         }
 
         $isUnsettledFilter = $request->input('tab') === 'belum_cair' || $includeMissingPending;
@@ -4029,14 +4008,11 @@ class MarketplaceController extends Controller
                     $request->input('settlement_date_to'),
                 );
             }
-            if (! $operationalSubTab && ($isUnsettledFilter || $allOrders) && $request->filled('settlement_date_from')) {
-                $pendingOrdersQuery->whereHas('incomeEstimate', function ($estimateQuery) use ($request) {
-                    $estimateQuery->whereDate('estimated_payout_at', '>=', $request->settlement_date_from);
-                });
-            }
-            if (! $operationalSubTab && ($isUnsettledFilter || $allOrders) && $request->filled('settlement_date_to')) {
-                $pendingOrdersQuery->whereHas('incomeEstimate', function ($estimateQuery) use ($request) {
-                    $estimateQuery->whereDate('estimated_payout_at', '<=', $request->settlement_date_to);
+            if (! $operationalSubTab && ($isUnsettledFilter || $allOrders)
+                && ($request->filled('settlement_date_from') || $request->filled('settlement_date_to'))) {
+                $pendingOrdersQuery->whereHas('incomeEstimate', function ($estimateQuery) use ($request, $applyTimestampRange) {
+                    $applyTimestampRange($estimateQuery, 'estimated_payout_at',
+                        $request->input('settlement_date_from'), $request->input('settlement_date_to'));
                 });
             }
             if ($request->input('tab') === 'belum_cair' && $request->filled('sub_tab')) {
@@ -4095,10 +4071,6 @@ class MarketplaceController extends Controller
         if ($includeMissingOrders || $sortBy === 'final_income') {
             $allRows = $query->get()->concat($pendingRows);
             if (! $summaryOnly) {
-                $returnContext = $this->incomeReturnContext($allRows);
-                $payoutLookup = $this->settlementPayoutLookup(
-                    $allRows->filter(fn ($settlement) => ! $settlement->settlement_time)
-                );
                 $sortValue = function ($s) use ($sortBy) {
                     if ($sortBy === 'ordered_at') {
                         return $s->order?->ordered_at?->timestamp ?? 0;
@@ -4119,8 +4091,11 @@ class MarketplaceController extends Controller
 
                 $perPage = (int) $request->input('per_page', 50);
                 $page = max((int) $request->input('page', 1), 1);
+                $pageRows = $allRows->forPage($page, $perPage)->values();
+                $returnContext = $this->incomeReturnContext($pageRows);
+                $payoutLookup = $this->settlementPayoutLookup($pageRows->filter(fn ($settlement) => ! $settlement->settlement_time));
                 $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
-                    $allRows->forPage($page, $perPage)->values()->map($formatSettlement),
+                    $pageRows->map($formatSettlement),
                     $allRows->count(),
                     $perPage,
                     $page,
