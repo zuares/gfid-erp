@@ -4,7 +4,7 @@ Laporan kampanye menggunakan [TikTok Business API](https://business-api.tiktok.c
 
 ## Koneksi melalui OAuth
 
-Atur `TIKTOK_BUSINESS_APP_ID`, `TIKTOK_BUSINESS_APP_SECRET`, dan `TIKTOK_BUSINESS_REDIRECT_URI` di server. Daftarkan URL redirect yang sama di TikTok Business. Setelah migrasi dan konfigurasi cache diperbarui, login ke GFID pada domain yang sama lalu buka `/tiktok/ads-connection`. Klik **Hubungkan TikTok Ads**. Queue worker memproses pertukaran kode. Halaman menampilkan ID koneksi dan advertiser ID setelah berhasil. Token disimpan terenkripsi menggunakan `APP_KEY`.
+Atur `TIKTOK_BUSINESS_APP_ID`, `TIKTOK_BUSINESS_APP_SECRET`, dan `TIKTOK_BUSINESS_REDIRECT_URI` di server. Daftarkan URL redirect yang sama di TikTok Business. Setelah migrasi dan konfigurasi cache diperbarui, login ke GFID pada domain yang sama lalu buka `/tiktok/ads-connection`. Klik **Hubungkan TikTok Ads**. Di Linux pertukaran kode dilakukan saat callback. Pada macOS Herd, queue worker memproses pertukaran kode. Halaman menampilkan ID koneksi dan advertiser ID setelah berhasil. Token disimpan terenkripsi menggunakan `APP_KEY`.
 
 Untuk memakai token tersimpan, isi `TIKTOK_BUSINESS_ADS_CONNECTIONS` dengan `authorization_id` dari halaman koneksi, advertiser ID yang ditampilkan, ID TikTok Shop, dan basis pajak. Contoh berikut memakai ID contoh.
 

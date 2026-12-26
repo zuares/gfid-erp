@@ -62,7 +62,13 @@ class TikTokBusinessAuthController extends Controller
         ]);
 
         try {
-            ExchangeTikTokBusinessAuthorization::dispatch($authorization->id, $code);
+            // Herd on macOS can fail during outbound DNS from PHP-FPM.
+            // Production Linux hosts can exchange the code in the callback.
+            if (PHP_OS_FAMILY === 'Darwin' && ! app()->environment('testing')) {
+                ExchangeTikTokBusinessAuthorization::dispatch($authorization->id, $code);
+            } else {
+                ExchangeTikTokBusinessAuthorization::dispatchSync($authorization->id, $code);
+            }
         } catch (Throwable) {
             $authorization->update(['status' => 'failed']);
 
