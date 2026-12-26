@@ -159,11 +159,17 @@ class MarketplaceIncomeAdSpendService
             || (($request->filled('order_date_from') || $request->filled('order_date_to'))
                 && ($request->filled('settlement_date_from') || $request->filled('settlement_date_to')));
 
+        $afterAdsReason = $partialScope ? 'filtered_scope'
+            : ($adsTotal === null ? 'no_ads_data'
+                : ($ads['kpi_ads_missing_store_count'] > 0 ? 'missing_store_data' : null));
+
         return $ads + [
             'kpi_ads_total_with_tax' => $adsTotal,
             'kpi_ads_scope' => $partialScope ? 'store_info_only' : 'applied',
+            'kpi_ads_embedded_addback' => round($embeddedAds, 2),
             'kpi_profit_before_ads' => $profitBeforeAds,
-            'kpi_profit_after_ads' => $adsTotal === null || $partialScope || $ads['kpi_ads_missing_store_count'] > 0 ? null : round($profitBeforeAds - $adsTotal, 2),
+            'kpi_profit_after_ads_reason' => $afterAdsReason,
+            'kpi_profit_after_ads' => $afterAdsReason !== null ? null : round($profitBeforeAds - $adsTotal, 2),
         ];
     }
 }

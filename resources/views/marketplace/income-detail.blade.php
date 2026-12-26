@@ -1849,7 +1849,7 @@
             { label: 'Kerugian HPP retur', value: fmtRp(returnLoss), pct: 'Termasuk HPP', sub: 'Barang hilang atau penurunan nilai barang rusak', color: '#b91c1c' },
         ] : [];
 
-        const renderInsightGrid = (items) => {
+        const renderInsightGrid = (items, options = {}) => {
             const grid = $('tabKpiGrid');
             if (!grid) return;
             grid.style.display = items && items.length ? 'grid' : 'none';
@@ -1866,7 +1866,20 @@
                     : 'Belum ada data iklan pada periode ini',
                 color: '#b45309',
             };
-            grid.innerHTML = [...items.slice(0, 4), adsCard, ...items.slice(4), ...returnKpis].map(item => `
+            if (options.profitFlow) {
+                adsCard.label = 'Biaya iklan termasuk PPN';
+                adsCard.value = meta.kpi_ads_total_with_tax == null ? '—' : fmtRp(meta.kpi_ads_total_with_tax);
+                adsCard.pct = 'Estimasi PPN';
+                adsCard.sub = meta.kpi_ads_has_data
+                    ? 'Tanpa PPN ' + fmtRp(meta.kpi_ads_spend) + (meta.kpi_ads_missing_store_count > 0 ? ' · Data toko belum lengkap' : (meta.kpi_ads_scope === 'store_info_only' ? ' · Tidak dipotong untuk filter ini' : ''))
+                    : 'Data iklan belum tersedia';
+            }
+            const cards = options.profitFlow
+                ? [...items.map(item => item.ads ? adsCard : item), ...(returnKpis.length ? [{ section: '4. Retur dan peninjauan' }, ...returnKpis] : [])]
+                : [...items.slice(0, 4), adsCard, ...items.slice(4), ...returnKpis];
+            grid.innerHTML = cards.map(item => item.section
+                ? `<h3 class="income-eyebrow" style="grid-column:1 / -1; margin:.5rem 0 0;">${esc(item.section)}</h3>`
+                : `
                 <div class="income-kpi" style="min-height:unset; padding:.9rem .95rem .85rem;">
                     <div class="kpi-head" style="margin-bottom:.45rem;">
                         <div class="income-kpi-label">${esc(item.label || '-')}</div>
@@ -2181,19 +2194,41 @@
                 const pendingRate = totalOrder > 0 ? (pending / totalOrder) * 100 : 0;
                 const cancelRate = totalOrder > 0 ? (cancelled / totalOrder) * 100 : 0;
                 const netRate = gross > 0 ? (net / gross) * 100 : 0;
+                const adsAddback = toNum(meta.kpi_ads_embedded_addback);
+                const netBeforeAds = net + adsAddback;
+                const beforeAds = toNum(meta.kpi_profit_before_ads ?? meta.kpi_gross_profit);
+                const afterAds = hasAdsProfit ? toNum(meta.kpi_profit_after_ads) : null;
+                const profitPct = (value) => gross > 0 ? `${(value / gross * 100).toFixed(1)}%` : '—';
+                const unavailableReason = {
+                    filtered_scope: 'Iklan toko tidak dapat dialokasikan ke filter ini',
+                    no_ads_data: 'Data iklan belum tersedia',
+                    missing_store_data: 'Data iklan beberapa toko belum tersedia',
+                }[meta.kpi_profit_after_ads_reason] || 'Data iklan belum tersedia';
+                const profitSuffix = provisional ? ' (Sementara)' : '';
                 renderInsightGrid([
-                    { label: 'Total Order', value: totalOrder.toLocaleString('id-ID'), pct: `${completionRate.toFixed(1)}% selesai`, sub: 'Semua order pada filter ini' },
-                    { label: 'Selesai', value: completed.toLocaleString('id-ID'), pct: labelPct(completed, totalOrder || 1), sub: 'COMPLETED saja' },
-                    { label: 'Belum Cair', value: pending.toLocaleString('id-ID'), pct: labelPct(pending, totalOrder || 1), sub: 'Masih pipeline' },
-                    { label: 'Batal / Return', value: cancelled.toLocaleString('id-ID'), pct: labelPct(cancelled, totalOrder || 1), sub: 'Order bermasalah' },
+                    { section: '1. Pendapatan marketplace' },
                     { label: 'Gross', value: fmtRp(gross), pct: labelPct(gross, gross || 1), sub: 'Nilai penjualan' },
-                    { label: 'Net', value: fmtRp(net), pct: `${netRate.toFixed(1)}%`, sub: 'Dana bersih' },
-                    { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
-                    { label: profitLabel, value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: (returnCount ? 'Sementara · ' : '') + (hasAdsProfit ? 'Net − COGS − iklan dan PPN' : 'Net − COGS'), color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
-                    { label: 'COGS', value: fmtRp(cogs, '-'), pct: labelPct(cogs, gross || 1), sub: 'Modal barang' },
-                ]);
+                    { label: 'Voucher toko', value: amount(meta.kpi_voucher_toko, '-'), pct: labelPct(meta.kpi_voucher_toko, gross || 1), sub: 'Diskon yang ditanggung toko' },
+                    { label: 'Fee marketplace & affiliate', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Biaya yang ditanggung penjual' },
+                    { label: 'Net payout', value: fmtRp(net), pct: `${netRate.toFixed(1)}%`, sub: 'Net marketplace, termasuk potongan tercatat' },
+                    { section: '2. Perhitungan profit' },
+                    { label: 'Net sebelum iklan', value: fmtRp(netBeforeAds), pct: 'Payout disesuaikan', sub: adsAddback ? 'Net payout + iklan TikTok yang sudah terpotong' : 'Net payout marketplace' },
+                    { label: 'HPP dibebankan', value: fmtRp(cogs, '-'), pct: labelPct(cogs, gross || 1), sub: 'Setelah pemulihan HPP retur' },
+                    { label: 'Profit sebelum iklan' + profitSuffix, value: fmtRp(beforeAds), pct: profitPct(beforeAds) + ' gross', sub: 'Net sebelum iklan − HPP', color: beforeAds < 0 ? '#dc2626' : '#16a34a' },
+                    { ads: true },
+                    { label: 'Profit setelah iklan' + profitSuffix, value: afterAds === null ? '—' : fmtRp(afterAds), pct: afterAds === null ? 'Belum tersedia' : profitPct(afterAds) + ' gross', sub: afterAds === null ? unavailableReason : 'Profit sebelum iklan − biaya iklan termasuk estimasi PPN', color: afterAds === null ? '#64748b' : (afterAds < 0 ? '#dc2626' : '#16a34a') },
+                    { section: '3. Statistik order' },
+                    { label: 'Total Order', value: totalOrder.toLocaleString('id-ID'), pct: `${completionRate.toFixed(1)}% selesai`, sub: 'Semua order pada filter ini' },
+                    { label: 'Selesai', value: completed.toLocaleString('id-ID'), pct: labelPct(completed, totalOrder || 1), sub: 'Status selesai, termasuk yang belum cair' },
+                    { label: 'Belum Cair', value: pending.toLocaleString('id-ID'), pct: labelPct(pending, totalOrder || 1), sub: 'Dapat mencakup order selesai' },
+                    { label: 'Batal / Return', value: cancelled.toLocaleString('id-ID'), pct: labelPct(cancelled, totalOrder || 1), sub: 'Berdasarkan status batal dan retur tercatat' },
+                ], { profitFlow: true });
 
-                setHtml('kpiSummaryNote', `Semua order: <b>${totalOrder.toLocaleString('id-ID')}</b> total, <b>${completed.toLocaleString('id-ID')}</b> selesai, <b>${pending.toLocaleString('id-ID')}</b> pending, <b>${cancelled.toLocaleString('id-ID')}</b> batal / return.`);
+                setHtml('kpiSummaryNote', `Semua order: <b>${totalOrder.toLocaleString('id-ID')}</b> order. Selesai dan belum cair dapat mencakup order yang sama. <br>
+                    Net payout ${fmtRp(net)}${adsAddback ? ' + koreksi iklan TikTok ' + fmtRp(adsAddback) : ''} = net sebelum iklan <b>${fmtRp(netBeforeAds)}</b>.
+                    Dikurangi HPP ${fmtRp(cogs)} = profit sebelum iklan <b>${fmtRp(beforeAds)}</b>.
+                    ${afterAds === null ? 'Profit setelah iklan belum tersedia. ' + unavailableReason + '.' : 'Dikurangi iklan termasuk estimasi PPN ' + fmtRp(toNum(meta.kpi_ads_total_with_tax)) + ' = profit setelah iklan <b>' + fmtRp(afterAds) + '</b>.'}
+                    ${provisional ? ' Nilai masih sementara karena ada order atau retur yang belum final.' : ''}`);
                 setText('kpiCount', totalOrder.toLocaleString('id-ID'));
                 setText('kpiCountSelesai', completed.toLocaleString('id-ID'));
                 setText('kpiCountBatal', pending.toLocaleString('id-ID'));
