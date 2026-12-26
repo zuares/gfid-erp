@@ -11,8 +11,9 @@ class ShipmentReturnReviewComparison
     public function __construct(private MarketplaceReturnReviewQuery $reviewQuery) {}
 
     /** Compare the recorded warehouse lines with orders eligible for return review. */
-    public function compare(ShipmentReturn $return): array
+    public function compare(ShipmentReturn $return, ?int $storeId = null): array
     {
+        $storeId ??= $return->store_id;
         $return->loadMissing(['lines.item', 'orderScans.items']);
         $normalize = fn ($value) => mb_strtoupper(trim((string) $value));
         $lineOrders = [];
@@ -45,9 +46,9 @@ class ShipmentReturnReviewComparison
         $numbers = array_values(array_diff(array_keys($groups), ['MANUAL']));
         $matches = [];
         $catalog = collect();
-        if ($return->store_id && $numbers) {
+        if ($storeId && $numbers) {
             $orders = $this->reviewQuery->query()
-                ->where('store_id', $return->store_id)
+                ->where('store_id', $storeId)
                 ->where(function ($query) use ($numbers) {
                     $query->whereIn(DB::raw('UPPER(TRIM(channel_order_id))'), $numbers)
                         ->orWhereIn(DB::raw('UPPER(TRIM(external_order_id))'), $numbers);
@@ -67,7 +68,7 @@ class ShipmentReturnReviewComparison
             $orders = $matches[$number] ?? [];
             $order = count($orders) === 1 ? reset($orders) : null;
             $status = match (true) {
-                ! $return->store_id => 'Toko belum dipilih',
+                ! $storeId => 'Toko belum dipilih',
                 $number === 'MANUAL' => 'Tanpa nomor order',
                 count($orders) > 1 => 'Nomor order ambigu',
                 ! $order => 'Tidak ditemukan di peninjauan return',

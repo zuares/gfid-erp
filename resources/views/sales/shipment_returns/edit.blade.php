@@ -1258,7 +1258,7 @@
                 <div class="sr-meta">
                     <div class="sr-meta-item sr-meta-store">
                         <div class="sr-meta-label">Marketplace</div>
-                        <div class="sr-meta-value">{{ $shipmentReturn->store ? (($shipmentReturn->store->code ?? '-') . ' - ' . ($shipmentReturn->store->name ?? '-')) : 'Belum dihubungkan' }}</div>
+                        <div class="sr-meta-value" id="detectedStoreLabel">{{ $shipmentReturn->store ? (($shipmentReturn->store->code ?? '-') . ' - ' . ($shipmentReturn->store->name ?? '-')) : 'Otomatis dari nomor order' }}</div>
                     </div>
                     <div class="sr-meta-item sr-meta-date">
                         <div class="sr-meta-label">Tanggal</div>
@@ -1346,11 +1346,10 @@
         <div class="sr-actions">
             @if ($shipmentReturn->status === 'draft')
                 <button type="button" class="sr-btn" id="nextOrderBtn">Order Baru</button>
-                <a href="{{ route('sales.shipment_returns.show', $shipmentReturn) }}"
-                   class="sr-btn sr-btn-primary is-disabled"
-                   id="submitBtn"
-                   aria-disabled="true"
-                   tabindex="-1">Cek Retur</a>
+                <form action="{{ route('sales.shipment_returns.submit', $shipmentReturn) }}" method="POST">
+                    @csrf
+                    <button type="submit" class="sr-btn sr-btn-primary is-disabled" id="submitBtn" disabled aria-disabled="true">Cek Retur</button>
+                </form>
             @else
                 <a href="{{ route('sales.shipment_returns.show', $shipmentReturn) }}" class="sr-btn">Detail</a>
                 <a href="{{ route('sales.shipment_returns.index') }}" class="sr-btn sr-btn-primary">Daftar Retur</a>
@@ -1387,6 +1386,7 @@
     const orderTools = document.getElementById('orderTools');
     const orderSearch = document.getElementById('orderSearch');
     const addOrderForm = document.getElementById('addOrderForm');
+    const detectedStoreLabel = document.getElementById('detectedStoreLabel');
     const orderPanelBody = document.querySelector('.sr-order-panel-body');
     const devOrderCommand = document.getElementById('devOrderCommand');
     const devToggleOrdersBtn = document.getElementById('devToggleOrdersBtn');
@@ -1419,6 +1419,11 @@
     let nativeCameraDetecting = false;
 
     function normalize(value) { return String(value || '').trim().toUpperCase(); }
+    function updateDetectedStore(store) {
+        if (store && detectedStoreLabel) {
+            detectedStoreLabel.textContent = [store.code, store.name].filter(Boolean).join(' - ');
+        }
+    }
     async function postEntry(url, data) {
         const response = await fetch(url, {
             method: 'POST',
@@ -1432,6 +1437,7 @@
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.message || 'Data gagal disimpan.');
+        updateDetectedStore(payload.store);
         return payload;
     }
     function showEntryError(form, message) {
@@ -2185,6 +2191,7 @@
             return payload;
         }).then(payload => {
             if (requestSequence !== orderScanSequence) return;
+            updateDetectedStore(payload.store);
             const orderCode = normalize(payload.order?.code || code);
             const order = ensureOrder(orderCode, { label: payload.order?.label || 'Pencatatan order', scannedAt: payload.order?.scanned_at || null });
             scrollTarget = { orderCode: order.code, lineId: null };
@@ -2237,6 +2244,7 @@
                 return payload;
             })
             .then(payload => {
+                updateDetectedStore(payload.store);
                 upsertItem(order.code, {
                     line_id: payload.line.id,
                     item_id: payload.line.item_id || payload.line.id,

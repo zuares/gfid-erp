@@ -541,7 +541,25 @@
                     </div>
                     <div class="sr-meta-item">
                         <div class="sr-meta-label">Marketplace</div>
-                        <div class="sr-meta-value">{{ $shipmentReturn->store ? (($shipmentReturn->store->code ?? '-') . ' - ' . ($shipmentReturn->store->name ?? '-')) : 'Belum dihubungkan' }}</div>
+                        <div class="sr-meta-value">
+                            @if ($shipmentReturn->store || $detectedStore)
+                                @php
+                                    $displayStore = $shipmentReturn->store ?? $detectedStore;
+                                @endphp
+                                {{ $displayStore->code ?? '-' }} - {{ $displayStore->name ?? '-' }}
+                                @if ($detectedStore)
+                                    <div class="sr-order-info">Terdeteksi dari nomor order</div>
+                                    @if ($status === 'draft' && $lines->isNotEmpty())
+                                        <form method="POST" action="{{ route('sales.shipment_returns.submit', $shipmentReturn) }}">
+                                            @csrf
+                                            <button class="sr-btn mt-1" type="submit">Hubungkan toko</button>
+                                        </form>
+                                    @endif
+                                @endif
+                            @else
+                                Toko belum ditemukan dari nomor order
+                            @endif
+                        </div>
                     </div>
                     <div class="sr-meta-item">
                         <div class="sr-meta-label">Tanggal</div>

@@ -13,6 +13,7 @@ use App\Models\Store;
 use App\Models\Warehouse;
 use App\Services\Inventory\InventoryService;
 use App\Services\Marketplace\ShipmentReturnReviewComparison;
+use App\Services\Marketplace\ShipmentReturnStoreResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,8 @@ use Illuminate\Support\Facades\DB;
 class ShipmentReturnController extends Controller
 {
     public function __construct(
-        protected InventoryService $inventory
+        protected InventoryService $inventory,
+        protected ShipmentReturnStoreResolver $storeResolver
     ) {}
 
     protected function devOrderCommandAllowed(): bool
@@ -167,9 +169,12 @@ class ShipmentReturnController extends Controller
             return $scan;
         });
 
+        $store = $this->storeResolver->assign($shipmentReturn);
+
         return response()->json([
             'status' => 'ok',
             'created' => $scan->wasRecentlyCreated,
+            'store' => $store ? ['id' => $store->id, 'code' => $store->code, 'name' => $store->name] : null,
             'message' => $scan->wasRecentlyCreated
                 ? "Order {$orderNumber} dicatat."
                 : "Order {$orderNumber} sudah tercatat.",
@@ -433,9 +438,10 @@ class ShipmentReturnController extends Controller
             'cancelledBy',
         ]);
 
-        $reviewComparison = $comparison->compare($shipmentReturn);
+        $detectedStore = $shipmentReturn->store_id ? null : $this->storeResolver->detect($shipmentReturn);
+        $reviewComparison = $comparison->compare($shipmentReturn, $detectedStore?->id);
 
-        return view('sales.shipment_returns.show', compact('shipmentReturn', 'reviewComparison'));
+        return view('sales.shipment_returns.show', compact('shipmentReturn', 'reviewComparison', 'detectedStore'));
     }
 
     /**
@@ -620,10 +626,12 @@ class ShipmentReturnController extends Controller
         $line = $result['line'];
         $totalQty = $result['total_qty'];
         $totalLines = $result['total_lines'];
+        $store = $this->storeResolver->assign($shipmentReturn);
 
         if ($request->expectsJson() || $request->ajax()) {
             return response()->json([
                 'status' => 'ok',
+                'store' => $store ? ['id' => $store->id, 'code' => $store->code, 'name' => $store->name] : null,
                 'message' => 'Berhasil scan retur ' . $item->code . ' (+' . $qty . ')',
                 'last_scanned_line_id' => $line->id,
                 'line' => [
@@ -665,6 +673,8 @@ class ShipmentReturnController extends Controller
                 ->with('status', 'error')
                 ->with('message', 'Tidak ada item di retur ini.');
         }
+
+        $this->storeResolver->assign($shipmentReturn);
 
         // Endpoint lama dipertahankan, tetapi Submit tidak lagi membuat status
         // baru. Pencatatan tetap berada di draft sampai diterima ke WH-RTS.
