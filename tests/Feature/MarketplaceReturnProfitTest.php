@@ -156,4 +156,33 @@ class MarketplaceReturnProfitTest extends TestCase
         $this->assertEquals(120000, $meta['kpi_return_cogs_pending_review']);
     }
 
+    public function test_review_page_filters_and_saves_warehouse_and_remainder_decisions(): void
+    {
+        $f = $this->fixture();
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-REVIEW']);
+        $response = $this->actingAs($owner)->get(route('marketplace.return-review', ['store_id' => $f['store']->id]));
+        $response->assertOk()->assertSee('Peninjauan Retur')->assertSee('RET-1')
+            ->assertSee('HPP masih ditinjau')->assertSee('Simpan kondisi');
+
+        $this->from(route('marketplace.return-review'))->patch(
+            route('sales.shipment_returns.profit_disposition', [$f['receipt']->shipment_return_id, $f['receipt']->id]),
+            ['profit_disposition' => 'damaged', 'recoverable_unit_cost' => 15000]
+        )->assertRedirect();
+        $this->assertDatabaseHas('shipment_return_lines', ['id' => $f['receipt']->id, 'profit_disposition' => 'damaged']);
+
+        $this->from(route('marketplace.return-review'))->patch(
+            route('marketplace.return-review.update', $f['order']), ['outcome' => 'lost']
+        )->assertRedirect();
+        $this->assertDatabaseHas('marketplace_orders', ['id' => $f['order']->id, 'return_remainder_outcome' => 'lost']);
+        $this->get(route('marketplace.return-review', ['status' => 'reviewed']))
+            ->assertOk()->assertSee('RET-1')->assertSee('Kerugian HPP tercatat');
+        $this->get(route('marketplace.return-review', ['status' => 'pending']))
+            ->assertOk()->assertDontSee('RET-1');
+    }
+
+    public function test_review_page_requires_marketplace_access(): void
+    {
+        $this->get(route('marketplace.return-review'))->assertRedirect();
+    }
+
 }

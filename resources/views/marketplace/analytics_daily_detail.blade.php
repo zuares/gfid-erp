@@ -172,7 +172,7 @@
             @endif
             @if (($profitQuality['estimated_cogs_count'] ?? 0) > 0) HPP sebagian order memakai biaya master saat ini. @endif
             @if (($profitQuality['estimated_payout_count'] ?? 0) > 0) Payout sebagian order belum cair dan masih diestimasi. @endif
-            @if (($profitQuality['unresolved_return_count'] ?? 0) > 0 || ($profitQuality['return_cogs_pending_review'] ?? 0) > 0) HPP atau payout retur perlu ditinjau. @endif
+            @if (($profitQuality['unresolved_return_count'] ?? 0) > 0 || ($profitQuality['return_cogs_pending_review'] ?? 0) > 0) HPP atau payout retur perlu ditinjau. <a href="{{ route('marketplace.return-review') }}">Buka peninjauan retur</a> @endif
             @if (!$adsComplete) Data iklan belum lengkap. @endif
         </div>
     @endif

@@ -1873,7 +1873,7 @@
                     label: 'HPP retur perlu ditinjau',
                     value: fmtRp(meta.kpi_return_cogs_pending_review ?? meta.return_cogs_pending_review),
                     pct: 'Sementara',
-                    sub: 'Masih dibebankan sampai kondisi barang ditinjau',
+                    sub: 'Masih dibebankan sampai kondisi barang ditinjau · <a href="' + @json(route('marketplace.return-review')) + '">Buka peninjauan</a>',
                     color: '#b45309',
                 }] : [])].map(item => `
                 <div class="income-kpi" style="min-height:unset; padding:.9rem .95rem .85rem;">

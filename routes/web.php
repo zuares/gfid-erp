@@ -143,6 +143,8 @@ Route::middleware(['auth', 'access:marketplace'])->group(function () {
     Route::get('/marketplace/shopee-performance', [ShopeeShopPerformanceController::class, 'index'])->name('marketplace.shopee-performance');
     Route::post('/marketplace/shopee-performance/sync', [ShopeeShopPerformanceController::class, 'sync'])->name('marketplace.shopee-performance.sync');
     Route::get('/marketplace/issues', [MarketplaceSystemController::class, 'issueCenter'])->name('marketplace.issues');
+    Route::get('/marketplace/returns/review', [\App\Http\Controllers\MarketplaceReturnReviewController::class, 'index'])->name('marketplace.return-review');
+    Route::patch('/marketplace/returns/review/{order}', [\App\Http\Controllers\MarketplaceReturnReviewController::class, 'update'])->name('marketplace.return-review.update');
     Route::get('/marketplace/returns', [\App\Http\Controllers\MarketplaceReturnController::class, 'index'])->name('marketplace.returns');
     Route::get('/marketplace/kilat', [\App\Http\Controllers\MarketplaceBookingController::class, 'index'])->name('marketplace.kilat');
     Route::get('/marketplace/sync-queue-logs', [\App\Http\Controllers\MarketplaceSyncQueueLogController::class, 'index'])->name('marketplace.sync-queue-logs');

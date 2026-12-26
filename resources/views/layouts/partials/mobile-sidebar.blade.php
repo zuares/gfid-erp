@@ -697,7 +697,7 @@
     $marketplaceOrderGroupOpen =
         request()->routeIs('marketplace.orders') ||
         request()->routeIs('marketplace.orders.*') ||
-        request()->routeIs('marketplace.returns') ||
+        request()->routeIs('marketplace.returns') || request()->routeIs('marketplace.return-review*') ||
         request()->routeIs('marketplace.kilat') ||
         request()->routeIs('marketplace.settings') ||
         request()->routeIs('marketplace.fulfillment') ||
@@ -2018,6 +2018,10 @@
                                 <a href="{{ route('marketplace.toko') }}"
                                    class="mobile-sidebar-link mobile-sidebar-link-sub {{ request()->routeIs('marketplace.toko') ? 'active' : '' }}">
                                     <span class="icon">🏪</span><span>Toko & Kanal</span>
+                                </a>
+                                <a href="{{ route('marketplace.return-review') }}"
+                                   class="mobile-sidebar-link mobile-sidebar-link-sub {{ request()->routeIs('marketplace.return-review*') ? 'active' : '' }}">
+                                    <span class="icon"><i class="bi bi-clipboard-check"></i></span><span>Peninjauan Retur</span>
                                 </a>
                                 @if ($router->has('marketplace.returns'))
                                     <a href="{{ route('marketplace.returns') }}"

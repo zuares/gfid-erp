@@ -1,0 +1,126 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\MarketplaceOrder;
+use App\Models\Store;
+use App\Services\Marketplace\MarketplaceReturnProfitService;
+use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+
+class MarketplaceReturnReviewController extends Controller
+{
+    public function index(Request $request, MarketplaceReturnProfitService $profit)
+    {
+        $filters = $request->validate([
+            'status' => ['nullable', 'in:pending,reviewed,all'],
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', ...($request->filled('date_from') ? ['after_or_equal:date_from'] : [])],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $status = $filters['status'] ?? 'pending';
+        $page = (int) ($filters['page'] ?? 1);
+        $perPage = 25;
+        $rows = [];
+        $totals = ['pending_count' => 0, 'reviewed_count' => 0, 'pending_cogs' => 0.0, 'loss' => 0.0];
+
+        $itemColumns = 'id,marketplace_order_id,order_id,internal_item_id,item_id,qty,hpp_snapshot,hpp_total_snapshot,item_name,model_sku,item_sku';
+        $query = MarketplaceOrder::query()
+            ->select(['id', 'store_id', 'channel_order_id', 'external_order_id', 'order_status', 'status',
+                'ordered_at', 'order_date', 'shipped_at', 'delivery_failed', 'return_remainder_outcome'])
+            ->with([
+                'store:id,name',
+                'settlement:id,order_id,drc_adjustable_refund,reversal_amount,final_income,settlement_time,return_refund_status',
+                'items:'.$itemColumns,
+                'legacyItems:'.$itemColumns,
+            ])
+            ->where(function ($q): void {
+                $q->whereIn(\Illuminate\Support\Facades\DB::raw("UPPER(COALESCE(NULLIF(order_status, ''), status, ''))"), ['TO_RETURN', 'RETURNING', 'RETURNED', 'REFUND', 'REFUNDED',
+                    'DELIVERY_FAILED', 'FAILED_DELIVERY', 'CANCELLED_AFTER_SHIPPING', 'CANCELED_AFTER_SHIPPING', 'GAGAL_KIRIM'])
+                    ->orWhere(function ($q): void {
+                        $q->where('delivery_failed', true)->whereIn(\Illuminate\Support\Facades\DB::raw("UPPER(COALESCE(NULLIF(order_status, ''), status, ''))"), ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE']);
+                    })
+                    ->orWhere(function ($q): void {
+                        $q->whereIn(\Illuminate\Support\Facades\DB::raw("UPPER(COALESCE(NULLIF(order_status, ''), status, ''))"), ['CANCELLED', 'CANCELED', 'BATAL'])->whereNotNull('shipped_at');
+                    })
+                    ->orWhereNotNull('return_remainder_outcome')
+                    ->orWhereHas('settlement', function ($q): void {
+                        $q->whereRaw('ABS(COALESCE(drc_adjustable_refund, 0)) > 0')
+                            ->orWhereRaw('ABS(COALESCE(reversal_amount, 0)) > 0')
+                            ->orWhereIn('return_refund_status', ['return_requested', 'refunded', 'settlement_reversal']);
+                    })
+                    ->orWhereExists(function ($q): void {
+                        $q->selectRaw('1')->from('marketplace_returns as mr')
+                            ->whereColumn('mr.store_id', 'marketplace_orders.store_id')
+                            ->where(function ($q): void {
+                                $q->whereColumn('mr.order_sn', 'marketplace_orders.channel_order_id')
+                                    ->orWhereColumn('mr.order_sn', 'marketplace_orders.external_order_id');
+                            })->whereRaw("UPPER(COALESCE(mr.status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')");
+                    })
+                    ->orWhereExists(function ($q): void {
+                        $q->selectRaw('1')->from('shipment_return_order_scans as sc')
+                            ->join('shipment_returns as sr', 'sr.id', '=', 'sc.shipment_return_id')
+                            ->whereColumn('sr.store_id', 'marketplace_orders.store_id')
+                            ->whereColumn('sc.order_number', 'marketplace_orders.channel_order_id')
+                            ->where('sr.status', 'posted');
+                    });
+            })
+            ->when($filters['store_id'] ?? null, fn ($q, $id) => $q->where('store_id', $id))
+            ->when($filters['search'] ?? null, function ($q, $search): void {
+                $q->where(function ($q) use ($search): void {
+                    $q->where('channel_order_id', 'like', '%'.$search.'%')
+                        ->orWhere('external_order_id', 'like', '%'.$search.'%');
+                });
+            })
+            ->when($filters['date_from'] ?? null, fn ($q, $date) => $q->whereRaw('DATE(COALESCE(ordered_at, order_date)) >= ?', [$date]))
+            ->when($filters['date_to'] ?? null, fn ($q, $date) => $q->whereRaw('DATE(COALESCE(ordered_at, order_date)) <= ?', [$date]));
+
+        // Classify in batches using the same cost rules as the profit report.
+        $query->chunkByIdDesc(250, function ($orders) use ($profit, $status, $page, $perPage, &$rows, &$totals): void {
+            $receipts = $profit->dispositions($orders);
+            foreach ($orders as $order) {
+                $items = $order->allItems();
+                $entries = $receipts[$order->id] ?? [];
+                $settlement = $order->settlement;
+                $recovery = $profit->recovery($items, $entries, true, $order->return_remainder_outcome);
+                $payoutConfirmed = $settlement && $settlement->settlement_time
+                    && $profit->hasConfirmedAdjustment((float) $settlement->drc_adjustable_refund,
+                        (float) $settlement->reversal_amount, (float) $settlement->final_income);
+                $cost = $items->sum(fn ($item) => $profit->itemCost($item));
+                $missingCost = $items->isEmpty() || $items->contains(fn ($item) => (int) $item->qty > 0 && $profit->itemCost($item) <= 0);
+                $pending = $recovery['pending'] > 0 || ! $payoutConfirmed || $missingCost;
+                $state = $pending ? 'pending' : 'reviewed';
+                $totals[$state.'_count']++;
+                $totals['pending_cogs'] += $recovery['pending'];
+                $totals['loss'] += $recovery['loss'];
+                if ($status !== 'all' && $status !== $state) {
+                    continue;
+                }
+                // Count matching rows independently of the requested page.
+                $index = $totals['matched'] ?? 0;
+                $totals['matched'] = $index + 1;
+                if ($index < ($page - 1) * $perPage || $index >= $page * $perPage) {
+                    continue;
+                }
+                $rows[] = [
+                    'order' => $order, 'items' => $items, 'state' => $state, 'cost' => $cost,
+                    'recovery' => $recovery, 'payout_confirmed' => (bool) $payoutConfirmed,
+                    'missing_cost' => $missingCost, 'receipts' => $entries,
+                ];
+            }
+        });
+        $paginator = new LengthAwarePaginator($rows, $totals['matched'] ?? 0, $perPage, $page, [
+            'path' => $request->url(), 'query' => $request->except('page'),
+        ]);
+        $stores = Store::query()->orderBy('name')->get(['id', 'name']);
+        return view('marketplace.return-review', compact('paginator', 'stores', 'filters', 'status', 'totals'));
+    }
+
+    public function update(Request $request, MarketplaceOrder $order)
+    {
+        app(MarketplaceController::class)->reviewReturnRemainder($request, $order);
+        return back()->with('success', 'Pemeriksaan sisa barang disimpan.');
+    }
+}

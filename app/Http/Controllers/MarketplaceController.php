@@ -3652,8 +3652,9 @@ class MarketplaceController extends Controller
         $data = $request->validate(['outcome' => ['required', 'in:pending,retained,lost,mixed']]);
         $service = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
         $settlement = $order->settlement;
-        $hasReturn = $service->isReturn((string) $order->order_status, $settlement?->return_refund_status)
-            || $service->isFailedDelivery((string) $order->order_status, (bool) $order->delivery_failed)
+        $status = (string) ($order->order_status ?: $order->status);
+        $hasReturn = $service->isReturn($status, $settlement?->return_refund_status)
+            || $service->isFailedDelivery($status, (bool) $order->delivery_failed)
             || abs((float) $settlement?->drc_adjustable_refund) > 0
             || isset($service->returnOrders([$order])[$order->id])
             || ! empty($service->dispositions([$order])[$order->id]);

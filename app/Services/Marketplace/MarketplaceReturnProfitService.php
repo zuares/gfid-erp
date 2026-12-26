@@ -94,7 +94,7 @@ class MarketplaceReturnProfitService
             ->whereIn('r.store_id', $orders->pluck('store_id')->unique())
             ->whereIn('sc.order_number', $orders->pluck('channel_order_id')->unique())
             ->select('r.store_id', 'sc.order_number', 'l.id', 'l.item_id', 'l.qty', 'si.qty_scanned',
-                'l.profit_disposition', 'l.recoverable_unit_cost')->orderBy('l.id')->get();
+                'l.profit_disposition', 'l.recoverable_unit_cost', 'r.id as return_id')->orderBy('l.id')->get();
         $result = [];
         $seen = [];
         foreach ($rows as $row) {
@@ -104,6 +104,8 @@ class MarketplaceReturnProfitService
             }
             $seen[$row->id] = true;
             $result[$orderId][(int) $row->item_id][] = [
+                'line_id' => (int) $row->id,
+                'return_id' => (int) $row->return_id,
                 'qty' => max(0, min((int) $row->qty, (int) $row->qty_scanned)),
                 'status' => (string) $row->profit_disposition,
                 'unit' => $row->recoverable_unit_cost === null ? null : (float) $row->recoverable_unit_cost,

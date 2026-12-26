@@ -345,7 +345,7 @@
     $openMarketplaceOrderGroup =
         $open('marketplace.orders') ||
         $open('marketplace.orders.*') ||
-        $open('marketplace.returns') ||
+        $open('marketplace.returns') || $open('marketplace.return-review*') ||
         $open('marketplace.kilat') ||
         $open('marketplace.settings') ||
         $open('marketplace.fulfillment') ||
@@ -390,7 +390,7 @@
 
     $openMarketplaceTools =
         $open('marketplace.toko') ||
-        $open('marketplace.returns') ||
+        $open('marketplace.returns') || $open('marketplace.return-review*') ||
         $open('marketplace.kilat') ||
         $open('marketplace.settings') ||
         $open('marketplace.orders') ||
@@ -1443,6 +1443,12 @@
                                         Pesanan
                                     </x-sidebar.sub-link>
                                 @endif
+                                @if ($canModule('marketplace'))
+                                    <x-sidebar.sub-link href="{{ route('marketplace.return-review') }}" icon="bi bi-clipboard-check"
+                                        :active="request()->routeIs('marketplace.return-review*')">
+                                        Peninjauan Retur
+                                    </x-sidebar.sub-link>
+                                @endif
                                 @if ($router->has('marketplace.chat') && $canModule('marketplace'))
                                     <x-sidebar.sub-link href="{{ route('marketplace.chat') }}" icon="bi bi-chat-dots"
                                         :active="request()->routeIs('marketplace.chat')">
@@ -2181,6 +2187,11 @@
                             <x-sidebar.sub-link href="{{ route('marketplace.returns') }}" icon="bi bi-arrow-return-left"
                                 :active="request()->routeIs('marketplace.returns')">
                                 Retur
+                            </x-sidebar.sub-link>
+
+                            <x-sidebar.sub-link href="{{ route('marketplace.return-review') }}" icon="bi bi-clipboard-check"
+                                :active="request()->routeIs('marketplace.return-review*')">
+                                Peninjauan Retur
                             </x-sidebar.sub-link>
 
                             <x-sidebar.sub-link href="{{ route('marketplace.kilat') }}" icon="bi bi-lightning-charge"

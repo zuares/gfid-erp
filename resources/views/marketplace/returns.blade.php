@@ -80,6 +80,7 @@
         <div class="d-flex justify-content-between align-items-start w-100">
             <div>
                 <div class="title">Retur Marketplace</div>
+                <a class="btn btn-outline-primary btn-sm mt-2" href="{{ route('marketplace.return-review') }}">Peninjauan HPP Retur</a>
                 <div class="sub">Kelola retur pembeli dan pesanan gagal kirim (RTS).</div>
             </div>
             
