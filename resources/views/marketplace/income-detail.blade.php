@@ -1587,12 +1587,16 @@
         return [new Date(year, month, 1), new Date(year, month + 1, 0)];
     }
 
+    function originalAllOrdersRange() {
+        return [monthRange()[0], new Date()];
+    }
+
     function defaultOrderRange(restoredValue) {
-        return parseStoredRange(restoredValue) || monthRange();
+        return parseStoredRange(restoredValue) || (currentTab === 'semua' ? originalAllOrdersRange() : monthRange());
     }
 
     function defaultSettlementRange(restoredValue) {
-        return parseStoredRange(restoredValue) || (['semua', 'produk'].includes(currentTab) ? [] : monthRange());
+        return parseStoredRange(restoredValue) || (currentTab === 'semua' ? originalAllOrdersRange() : (currentTab === 'produk' ? [] : monthRange()));
     }
 
     window.toggleSort = function(col) {
@@ -1670,7 +1674,7 @@
         updateSubTabs();
         currentPage = state.page || 1;
         sortCustomized = state.sort_customized === true;
-        sortBy = sortCustomized ? (state.sortBy || 'settlement_time') : (currentTab === 'semua' ? 'ordered_at' : (state.sortBy || 'settlement_time'));
+        sortBy = sortCustomized ? (state.sortBy || 'settlement_time') : (currentTab === 'semua' ? 'settlement_time' : (state.sortBy || 'settlement_time'));
         sortDir = sortCustomized ? (state.sortDir || 'desc') : 'desc';
 
         return state;
@@ -1739,8 +1743,15 @@
         if (el) el.classList.add('active');
         const previousTab = currentTab;
         currentTab = tabId;
+        if (previousTab !== currentTab && currentTab === 'semua' && !orderDateCustomized && orderRangePicker) {
+            orderRangePicker.setDate(originalAllOrdersRange(), false);
+        }
+        if (previousTab === 'semua' && currentTab !== 'semua' && !orderDateCustomized && orderRangePicker) {
+            orderRangePicker.setDate(monthRange(), false);
+        }
         if (!settlementDateCustomized && settlementRangePicker) {
-            if (['semua', 'produk'].includes(currentTab)) settlementRangePicker.clear(false);
+            if (currentTab === 'semua') settlementRangePicker.setDate(originalAllOrdersRange(), false);
+            else if (currentTab === 'produk') settlementRangePicker.clear(false);
             else settlementRangePicker.setDate(monthRange(), false);
         }
         if ($('incomeSummaryPanel')) {
@@ -1750,13 +1761,10 @@
             $('productTopSummary').hidden = true;
             $('productTopSummary').innerHTML = '';
         }
-        if (previousTab === currentTab && currentTab === 'semua' && currentSubTab) {
-            currentSubTab = '';
-        }
         if (previousTab !== currentTab) {
             currentSubTab = '';
             sortCustomized = false;
-            sortBy = currentTab === 'semua' ? 'ordered_at' : 'settlement_time';
+            sortBy = 'settlement_time';
             sortDir = 'desc';
         }
         updateSubTabs();
@@ -1845,26 +1853,23 @@
         const returnRecovered = toNum(meta.kpi_return_cogs_recovered ?? meta.return_cogs_recovered);
         const returnLoss = toNum(meta.kpi_return_cogs_loss ?? meta.return_cogs_loss);
         const returnCount = toNum(meta.kpi_return_review_count ?? meta.return_review_count);
-        const provisional = Boolean(meta.kpi_profit_is_provisional ?? meta.profit_is_provisional);
-        const unsettledReturns = toNum(meta.kpi_return_unsettled_count ?? meta.return_unsettled_count);
-        const mismatches = toNum(meta.kpi_settlement_mismatch_count ?? meta.settlement_mismatch_count);
-        const pendingRefund = toNum(meta.kpi_return_refund_unsettled ?? meta.return_refund_unsettled);
-        const warnings = [];
-        if (unsettledReturns) warnings.push(unsettledReturns.toLocaleString('id-ID') + ' retur belum memiliki settlement final. Refund tercatat ' + fmtRp(pendingRefund) + ' belum dimasukkan ke net.');
-        if (mismatches) warnings.push(mismatches.toLocaleString('id-ID') + ' settlement berbeda dengan hasil rekonsiliasi. Net terkait dikeluarkan sementara sampai diperiksa.');
-        const warning = $('incomeProfitWarning');
-        if (warning) {
-            warning.hidden = !warnings.length;
-            warning.textContent = warnings.join(' ');
-        }
+        // Match the original inline return KPIs and hide amounts with no impact.
+        const returnKpis = [
+            ...(returnRecovered > 0 ? [{
+                label: 'HPP retur dipulihkan', value: fmtRp(returnRecovered), pct: 'Terverifikasi',
+                sub: 'Berdasarkan penerimaan dan kondisi retur gudang', color: '#15803d',
+            }] : []),
+            ...(returnLoss > 0 ? [{
+                label: 'Kerugian HPP retur', value: fmtRp(returnLoss), pct: 'Termasuk HPP',
+                sub: 'Barang hilang atau penurunan nilai barang rusak', color: '#b91c1c',
+            }] : []),
+            ...(returnPending > 0 ? [{
+                label: 'HPP retur perlu ditinjau', value: fmtRp(returnPending), pct: 'Sementara',
+                sub: 'Masih dibebankan sampai kondisi barang ditinjau', color: '#b45309',
+            }] : []),
+        ];
 
-        const hasReturnKpis = (meta.kpi_return_cogs_pending_review ?? meta.return_cogs_pending_review) != null;
-        const returnKpis = hasReturnKpis ? [
-            { label: 'HPP menunggu peninjauan', value: fmtRp(returnPending), pct: 'Sementara', sub: 'Masih dibebankan sampai kondisi barang ditinjau', color: '#b45309', detailLabel: 'HPP dipulihkan', detailValue: fmtRp(returnRecovered) },
-            { label: 'Kerugian HPP retur', value: fmtRp(returnLoss), pct: 'Termasuk HPP', sub: 'Barang hilang atau penurunan nilai barang rusak', color: '#b91c1c' },
-        ] : [];
-
-        const renderInsightGrid = (items, options = {}) => {
+        const renderInsightGrid = (items) => {
             const grid = $('tabKpiGrid');
             if (!grid) return;
             grid.style.display = items && items.length ? 'grid' : 'none';
@@ -1892,17 +1897,8 @@
                 adsCard.value = fmtRp(meta.kpi_ads_applied_with_tax);
                 adsCard.pct = 'Termasuk PPN';
                 adsCard.sub = estimateDescription;
-            } else if (options.profitFlow) {
-                adsCard.label = 'Biaya iklan termasuk PPN';
-                adsCard.value = meta.kpi_ads_total_with_tax == null ? '—' : fmtRp(meta.kpi_ads_total_with_tax);
-                adsCard.pct = 'Estimasi PPN';
-                adsCard.sub = meta.kpi_ads_has_data
-                    ? 'Tanpa PPN ' + fmtRp(meta.kpi_ads_spend) + (meta.kpi_ads_missing_store_count > 0 ? ' · Data toko belum lengkap' : (meta.kpi_ads_scope === 'store_info_only' ? ' · Tidak dipotong untuk filter ini' : ''))
-                    : 'Data iklan belum tersedia';
             }
-            const cards = options.profitFlow
-                ? [...items.map(item => item.ads ? adsCard : item), ...(returnKpis.length ? [{ section: '4. Retur dan peninjauan' }, ...returnKpis] : [])]
-                : [...items.slice(0, 4), adsCard, ...items.slice(4), ...returnKpis];
+            const cards = [...items.slice(0, 4), adsCard, ...items.slice(4), ...(currentTab === 'semua' ? [] : returnKpis)];
             grid.innerHTML = cards.map(item => item.section
                 ? `<h3 class="income-eyebrow" style="grid-column:1 / -1; margin:.5rem 0 0;">${esc(item.section)}</h3>`
                 : `
@@ -2222,42 +2218,19 @@
                 const pendingRate = totalOrder > 0 ? (pending / totalOrder) * 100 : 0;
                 const cancelRate = totalOrder > 0 ? (cancelled / totalOrder) * 100 : 0;
                 const netRate = gross > 0 ? (net / gross) * 100 : 0;
-                const adsAddback = toNum(meta.kpi_ads_embedded_addback);
-                const netBeforeAds = net + adsAddback;
-                const beforeAds = toNum(meta.kpi_profit_before_ads ?? meta.kpi_gross_profit);
-                const afterAds = hasAdsProfit ? toNum(meta.kpi_profit_after_ads) : null;
-                const profitPct = (value) => gross > 0 ? `${(value / gross * 100).toFixed(1)}%` : '—';
-                const unavailableReason = {
-                    filtered_scope: 'Iklan toko tidak dapat dialokasikan ke filter ini',
-                    no_ads_data: 'Data iklan belum tersedia',
-                    missing_store_data: 'Data iklan beberapa toko belum tersedia',
-                    no_estimation_basis: 'Belum ada data iklan atau riwayat biaya per order untuk estimasi',
-                }[meta.kpi_profit_after_ads_reason] || 'Data iklan belum tersedia';
-                const profitSuffix = provisional ? ' (Sementara)' : '';
                 renderInsightGrid([
-                    { section: '1. Pendapatan marketplace' },
-                    { label: 'Gross', value: fmtRp(gross), pct: labelPct(gross, gross || 1), sub: 'Nilai penjualan' },
-                    { label: 'Voucher toko', value: amount(meta.kpi_voucher_toko, '-'), pct: labelPct(meta.kpi_voucher_toko, gross || 1), sub: 'Diskon yang ditanggung toko' },
-                    { label: 'Fee marketplace & affiliate', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Biaya yang ditanggung penjual' },
-                    { label: 'Net payout', value: fmtRp(net), pct: `${netRate.toFixed(1)}%`, sub: 'Net marketplace, termasuk potongan tercatat' },
-                    { section: '2. Perhitungan profit' },
-                    { label: 'Net sebelum iklan', value: fmtRp(netBeforeAds), pct: 'Payout disesuaikan', sub: adsAddback ? 'Net payout + iklan TikTok yang sudah terpotong' : 'Net payout marketplace' },
-                    { label: 'HPP dibebankan', value: fmtRp(cogs, '-'), pct: labelPct(cogs, gross || 1), sub: 'Setelah pemulihan HPP retur' },
-                    { label: 'Profit sebelum iklan' + profitSuffix, value: fmtRp(beforeAds), pct: profitPct(beforeAds) + ' gross', sub: 'Net sebelum iklan − HPP', color: beforeAds < 0 ? '#dc2626' : '#16a34a' },
-                    { ads: true },
-                    { label: 'Profit setelah iklan' + (adsProfitEstimated ? ' (Estimasi)' : '') + profitSuffix, value: afterAds === null ? '—' : fmtRp(afterAds), pct: afterAds === null ? 'Belum tersedia' : profitPct(afterAds) + ' gross', sub: afterAds === null ? unavailableReason : (adsProfitEstimated ? 'Dikurangi estimasi iklan termasuk PPN' : 'Profit sebelum iklan − biaya iklan termasuk estimasi PPN'), color: afterAds === null ? '#64748b' : (afterAds < 0 ? '#dc2626' : '#16a34a') },
-                    { section: '3. Statistik order' },
                     { label: 'Total Order', value: totalOrder.toLocaleString('id-ID'), pct: `${completionRate.toFixed(1)}% selesai`, sub: 'Semua order pada filter ini' },
-                    { label: 'Selesai', value: completed.toLocaleString('id-ID'), pct: labelPct(completed, totalOrder || 1), sub: 'Status selesai, termasuk yang belum cair' },
-                    { label: 'Belum Cair', value: pending.toLocaleString('id-ID'), pct: labelPct(pending, totalOrder || 1), sub: 'Dapat mencakup order selesai' },
-                    { label: 'Batal / Return', value: cancelled.toLocaleString('id-ID'), pct: labelPct(cancelled, totalOrder || 1), sub: 'Berdasarkan status batal dan retur tercatat' },
-                ], { profitFlow: true });
+                    { label: 'Selesai', value: completed.toLocaleString('id-ID'), pct: labelPct(completed, totalOrder || 1), sub: 'COMPLETED saja' },
+                    { label: 'Belum Cair', value: pending.toLocaleString('id-ID'), pct: labelPct(pending, totalOrder || 1), sub: 'Masih pipeline' },
+                    { label: 'Batal / Return', value: cancelled.toLocaleString('id-ID'), pct: labelPct(cancelled, totalOrder || 1), sub: 'Order bermasalah' },
+                    { label: 'Gross', value: fmtRp(gross), pct: labelPct(gross, gross || 1), sub: 'Nilai penjualan' },
+                    { label: 'Net', value: fmtRp(net), pct: `${netRate.toFixed(1)}%`, sub: 'Dana bersih' },
+                    { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
+                    { label: profitLabel, value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: hasAdsProfit ? 'Net − COGS − iklan dan PPN' : 'Net − COGS', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
+                    { label: 'COGS', value: fmtRp(cogs, '-'), pct: labelPct(cogs, gross || 1), sub: 'Modal barang' },
+                ]);
 
-                setHtml('kpiSummaryNote', `Semua order: <b>${totalOrder.toLocaleString('id-ID')}</b> order. Selesai dan belum cair dapat mencakup order yang sama. <br>
-                    Net payout ${fmtRp(net)}${adsAddback ? ' + koreksi iklan TikTok ' + fmtRp(adsAddback) : ''} = net sebelum iklan <b>${fmtRp(netBeforeAds)}</b>.
-                    Dikurangi HPP ${fmtRp(cogs)} = profit sebelum iklan <b>${fmtRp(beforeAds)}</b>.
-                    ${afterAds === null ? 'Profit setelah iklan belum tersedia. ' + unavailableReason + '.' : 'Dikurangi iklan termasuk estimasi PPN ' + fmtRp(toNum(meta.kpi_ads_applied_with_tax ?? meta.kpi_ads_total_with_tax)) + (adsProfitEstimated ? ' (estimasi)' : '') + ' = profit setelah iklan <b>' + fmtRp(afterAds) + '</b>.'}
-                    ${provisional ? ' Nilai masih sementara karena ada order atau retur yang belum final.' : ''}`);
+                setHtml('kpiSummaryNote', `Semua order: <b>${totalOrder.toLocaleString('id-ID')}</b> total, <b>${completed.toLocaleString('id-ID')}</b> selesai, <b>${pending.toLocaleString('id-ID')}</b> pending, <b>${cancelled.toLocaleString('id-ID')}</b> batal / return.`);
                 setText('kpiCount', totalOrder.toLocaleString('id-ID'));
                 setText('kpiCountSelesai', completed.toLocaleString('id-ID'));
                 setText('kpiCountBatal', pending.toLocaleString('id-ID'));
@@ -2381,6 +2354,19 @@
         return Number.isFinite(n) ? `${n.toFixed(1)}%` : '-';
     }
 
+    function getOriginalAllOrderStatusMeta(status) {
+        const st = String(status || '').toUpperCase();
+        if (st === 'COMPLETED') return { label: 'Selesai', cls: 'success', icon: 'bi-check-circle-fill' };
+        if (['READY_TO_SHIP', 'PROCESSED', 'MATCHED', 'PACKED', 'DIKEMAS'].includes(st)) {
+            return { label: 'Dikemas', cls: 'warning', icon: 'bi-box-seam' };
+        }
+        if (st === 'SHIPPED' || st === 'DIKIRIM') return { label: 'Dikirim', cls: 'primary', icon: 'bi-truck' };
+        if (['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND'].includes(st)) return { label: 'Batal / Return', cls: 'danger', icon: 'bi-x-circle-fill' };
+        if (st === 'TO_RETURN' || st === 'RETURNING') return { label: 'Return', cls: 'warning', icon: 'bi-arrow-return-left' };
+        if (st) return { label: st.replace(/_/g, ' '), cls: 'neutral', icon: 'bi-info-circle' };
+        return { label: 'Unknown', cls: 'neutral', icon: 'bi-info-circle' };
+    }
+
     function getOrderStatusMeta(status) {
         const st = String(status || '').toUpperCase();
         if (['COMPLETED', 'SELESAI'].includes(st)) return { label: 'Selesai', cls: 'success', icon: 'bi-check-circle-fill' };
@@ -2442,7 +2428,7 @@
         };
 
         const tabLabel = tabLabels[currentTab] || 'Semua Order';
-        const subLabel = ['belum_cair', 'semua'].includes(currentTab) && currentSubTab ? ` • ${subLabels[currentSubTab] || currentSubTab}` : (currentTab === 'semua' ? ' • Semua status' : '');
+        const subLabel = ['belum_cair', 'semua'].includes(currentTab) && currentSubTab ? ` • ${subLabels[currentSubTab] || currentSubTab}` : '';
         if (!paginationData) {
             el.textContent = `${tabLabel}${subLabel} • Memuat data…`;
             return;
@@ -2719,7 +2705,9 @@
                     : '';
                 const statusMeta = isBookingOnly
                     ? { label: 'Booking • Belum Match', cls: 'warning', icon: 'bi-lightning-charge-fill' }
-                    : getOrderStatusMeta(s.order?.order_status || s.order?.status || s.order_status);
+                    : (currentTab === 'semua'
+                        ? getOriginalAllOrderStatusMeta(s.order?.order_status || s.order_status)
+                        : getOrderStatusMeta(s.order?.order_status || s.order?.status || s.order_status));
                 const orderDate = s.order?.ordered_at || s.order?.order_date;
                 const orderDateText = orderDate ? fmtShortDate(orderDate) : '—';
                 const settlementDateText = s.settlement_time
