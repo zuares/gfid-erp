@@ -21,6 +21,40 @@
         });
     }
 
+    function statusLabel(status) {
+        const labels = {
+            LOGISTICS_NOT_STARTED: 'Pengiriman belum dimulai',
+            LOGISTICS_REQUEST_CREATED: 'Permintaan pengiriman dibuat',
+            LOGISTICS_PICKUP_DONE: 'Paket sudah dijemput',
+            LOGISTICS_DELIVERY_DONE: 'Paket sudah diterima',
+            LOGISTICS_DELIVERY_FAILED: 'Pengiriman gagal',
+            LOGISTICS_IN_TRANSIT: 'Paket dalam perjalanan'
+        };
+        return labels[status] || String(status || '').replace(/^LOGISTICS_/, '').replace(/_/g, ' ');
+    }
+
+    function appendTimeline(events, status, updatedAt) {
+        if (events.length) {
+            const list = element('ol', '', 'rr-tracking-timeline');
+            events.forEach(event => {
+                const item = element('li');
+                item.append(element('strong', event.tracking_description || event.description || statusLabel(event.logistics_status) || 'Status diperbarui'));
+                const time = formatTime(event.update_time);
+                if (time) item.append(element('small', time, 'text-muted'));
+                list.append(item);
+            });
+            body.append(list);
+            return true;
+        }
+        if (status) {
+            body.append(element('p', statusLabel(status), 'fw-semibold mb-1'));
+            const time = formatTime(updatedAt);
+            if (time) body.append(element('p', time, 'text-muted'));
+            return true;
+        }
+        return false;
+    }
+
     async function loadTracking(url, order, awb, returnBase, isReturn = false) {
         request?.abort();
         request = new AbortController();
@@ -31,23 +65,22 @@
             const data = await response.json();
             if (!response.ok || data.error) throw new Error(data.message || (typeof data.error === 'string' && data.error) || 'Pelacakan tidak tersedia.');
             const payload = data.response || data;
+            if (current.signal.aborted) return;
             const events = Array.isArray(payload.tracking_info) ? payload.tracking_info : [];
             body.replaceChildren();
             body.append(element('p', 'Order ' + order, 'fw-semibold mb-1'));
             const returnShipment = payload.return_shipment;
             const number = payload.tracking_number || awb;
             if (number) body.append(element('p', 'Nomor resi: ' + number, 'text-muted mb-2'));
-            if (events.length) {
-                const list = element('ol', '', 'rr-tracking-timeline');
-                events.forEach(event => {
-                    const item = element('li');
-                    item.append(element('strong', event.tracking_description || event.description || event.logistics_status || 'Status diperbarui'));
-                    const time = formatTime(event.update_time);
-                    if (time) item.append(element('small', time, 'text-muted'));
-                    list.append(item);
-                });
-                body.append(list);
-            } else {
+            const hasReverse = appendTimeline(events, isReturn && payload.reverse_logistics_status, payload.reverse_logistics_update_time);
+            const postEvents = Array.isArray(payload.post_return_logistics_tracking_info) ? payload.post_return_logistics_tracking_info : [];
+            const hasPost = isReturn && (postEvents.length || payload.post_return_logistics_status || payload.rts_tracking_number);
+            if (hasPost) {
+                body.append(element('h3', 'Pengiriman dari gudang', 'fs-6 mt-3'));
+                if (payload.rts_tracking_number) body.append(element('p', 'Nomor resi: ' + payload.rts_tracking_number, 'text-muted mb-2'));
+                appendTimeline(postEvents, payload.post_return_logistics_status, payload.post_return_logistics_update_time);
+            }
+            if (!hasReverse && !hasPost) {
                 body.append(element('p', data.message || 'Belum ada riwayat pelacakan paket.', 'text-muted'));
             }
             if (!isReturn && returnShipment?.return_sn && returnBase) {
@@ -67,15 +100,19 @@
                 body.append(back);
             }
         } catch (error) {
-            if (error.name === 'AbortError') return;
+            if (error.name === 'AbortError' || current.signal.aborted) return;
             body.replaceChildren(element('p', error.message || 'Gagal memuat pelacakan.', 'alert alert-warning mb-0'));
+            const retry = element('button', 'Coba lagi', 'gf-button gf-button--ghost mt-2');
+            retry.type = 'button';
+            retry.addEventListener('click', () => loadTracking(url, order, awb, returnBase, isReturn));
+            body.append(retry);
         }
     }
 
     modal.addEventListener('show.bs.modal', event => {
         const button = event.relatedTarget;
         if (!button?.dataset.trackingUrl && !button?.dataset.returnTrackingUrl) return;
-        modal.dataset.url = button.dataset.trackingUrl || '';
+        modal.dataset.url = button.dataset.returnTrackingUrl ? '' : (button.dataset.trackingUrl || '');
         modal.dataset.awb = button.dataset.awb || '';
         loadTracking(button.dataset.returnTrackingUrl || button.dataset.trackingUrl, button.dataset.order, button.dataset.awb, button.dataset.returnBase, Boolean(button.dataset.returnTrackingUrl));
     });

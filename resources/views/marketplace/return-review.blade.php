@@ -140,9 +140,10 @@
                                     <div class="rr-return-tracking">
                                         <strong>{{ $return->tracking_number ?: '—' }}</strong>
                                         @if (filled($return->tracking_number) && filled($return->return_sn))
+                                            @php($returnTrackingUrl = url('/api/marketplace/stores/'.$order->store_id.'/returns/'.rawurlencode($return->return_sn).'/tracking'))
                                             <x-gf.button variant="ghost" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
                                                 aria-label="Lacak resi retur {{ $return->tracking_number }}"
-                                                data-return-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/returns/'.rawurlencode($return->return_sn).'/tracking') }}"
+                                                data-tracking-url="{{ $returnTrackingUrl }}" data-return-tracking-url="{{ $returnTrackingUrl }}"
                                                 data-order="{{ $order->channel_order_id ?: $order->external_order_id }}" data-awb="{{ $return->tracking_number }}">
                                                 <i class="bi bi-truck" aria-hidden="true"></i> Lacak retur
                                             </x-gf.button>
@@ -298,12 +299,14 @@
                 <h2 class="modal-title fs-5" id="rr-tracking-title">Pelacakan paket</h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup pelacakan"></button>
             </div>
-            <div class="modal-body" id="rr-tracking-body" aria-live="polite"></div>
+            <div class="modal-body" id="rr-tracking-body" aria-live="polite">
+                <p class="text-muted mb-0">Memuat riwayat paket…</p>
+            </div>
         </div>
     </div>
 </div>
 @endpush
 
 @push('scripts')
-<script src="{{ asset('js/marketplace-return-review.js') }}" defer></script>
+<script src="{{ asset('js/marketplace-return-review.js') }}?v={{ filemtime(public_path('js/marketplace-return-review.js')) }}" defer></script>
 @endpush

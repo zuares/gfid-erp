@@ -303,6 +303,8 @@ class MarketplaceReturnProfitTest extends TestCase
         $this->actingAs($owner)->get(route('marketplace.return-review', ['search' => 'RETURN-AWB-123']))
             ->assertOk()->assertSee('RETURN-123')->assertSee('RET-1')->assertSee('RETURN-AWB-123')
             ->assertSee('Lacak retur')->assertSee('/api/marketplace/stores/'.$f['store']->id.'/returns/RETURN-123/tracking')
+            ->assertSee('id="rr-tracking-modal"', false)
+            ->assertSee('js/marketplace-return-review.js', false)
             ->assertDontSee('RETURN-OTHER')->assertDontSee('OTHER-AWB');
         $this->get(route('marketplace.return-review', ['search' => 'RETURN-123']))
             ->assertOk()->assertSee('RET-1');
