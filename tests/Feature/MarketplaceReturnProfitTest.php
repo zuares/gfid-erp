@@ -270,6 +270,12 @@ class MarketplaceReturnProfitTest extends TestCase
         $this->get(route('marketplace.return-review', ['type' => 'failed', 'status' => 'all']))
             ->assertOk()->assertSee('FAIL-2')->assertDontSee('RET-1')->assertSee('Lacak pengiriman')
             ->assertViewHas('type', 'failed');
+        $this->get(route('marketplace.return-review', ['type' => 'all', 'status' => 'all']))
+            ->assertOk()->assertSee('RET-1')->assertSee('FAIL-2')
+            ->assertSee('Lacak retur')->assertSee('Lacak pengiriman')
+            ->assertViewHas('totals', fn ($totals) => $totals['pending_count'] + $totals['reviewed_count'] === 2);
+        $this->get(route('marketplace.return-review'))
+            ->assertOk()->assertSee('RET-1')->assertSee('FAIL-2')->assertViewHas('type', 'all');
     }
 
     public function test_review_can_search_by_tracking_number_and_show_tracking_action(): void

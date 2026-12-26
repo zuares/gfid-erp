@@ -12,8 +12,8 @@
 @php
     $rupiah = fn ($value) => 'Rp'.number_format((float) $value, 0, ',', '.');
     $canReviewWarehouse = auth()->user()?->canAccessModule('sales') ?? false;
-    $tabs = ['pending' => 'Perlu ditinjau', 'reviewed' => 'Sudah ditinjau', 'all' => 'Semua'];
-    $typeTabs = ['failed' => 'Pengiriman gagal', 'return' => 'Retur'];
+    $tabs = ['pending' => 'Perlu ditinjau', 'reviewed' => 'Sudah ditinjau', 'all' => 'Semua status'];
+    $typeTabs = ['all' => 'Semua', 'failed' => 'Pengiriman gagal', 'return' => 'Retur'];
     $tabQuery = array_merge(request()->except(['status', 'page']), ['type' => $type]);
     $typeQuery = request()->except(['type', 'page']);
     $statusLabels = [
@@ -152,8 +152,8 @@
                                     @include('marketplace.partials.return-review-copy', ['value' => $orderNumber, 'label' => 'nomor pesanan'])
                                 @if ($hasReturnNumber)</small>@else</h3>@endif
                             @endif
-                            <small class="rr-identifier-label">{{ $type === 'failed' ? 'Resi pengiriman' : 'Resi pengembalian' }}</small>
-                            @if ($type === 'failed')
+                            <small class="rr-identifier-label">{{ $failedDelivery ? 'Resi pengiriman' : 'Resi pengembalian' }}</small>
+                            @if ($failedDelivery)
                                 @if (filled($order->shipping_awb_no))
                                     <strong>@include('marketplace.partials.return-review-copy', ['value' => $order->shipping_awb_no, 'label' => 'resi pengiriman'])</strong>
                                 @else

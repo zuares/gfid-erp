@@ -15,7 +15,7 @@ class MarketplaceReturnReviewController extends Controller
     {
         $filters = $request->validate([
             'status' => ['nullable', 'in:pending,reviewed,all'],
-            'type' => ['nullable', 'in:failed,return'],
+            'type' => ['nullable', 'in:all,failed,return'],
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
             'search' => ['nullable', 'string', 'max:100'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
@@ -23,7 +23,7 @@ class MarketplaceReturnReviewController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
         $status = $filters['status'] ?? 'pending';
-        $type = $filters['type'] ?? 'return';
+        $type = $filters['type'] ?? 'all';
         $page = (int) ($filters['page'] ?? 1);
         $perPage = 25;
         $rows = [];
@@ -82,7 +82,7 @@ class MarketplaceReturnReviewController extends Controller
                             })->whereRaw("UPPER(COALESCE(mr.status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')");
                     });
             })
-            ->whereRaw($type === 'failed' ? $failedDelivery : "NOT {$failedDelivery}")
+            ->when($type !== 'all', fn ($q) => $q->whereRaw($type === 'failed' ? $failedDelivery : "NOT {$failedDelivery}"))
             ->when($filters['store_id'] ?? null, fn ($q, $id) => $q->where('store_id', $id))
             ->when($filters['search'] ?? null, function ($q, $search): void {
                 $q->where(function ($q) use ($search): void {
