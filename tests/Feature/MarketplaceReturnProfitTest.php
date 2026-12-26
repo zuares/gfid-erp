@@ -7,6 +7,7 @@ use App\Models\Item;
 use App\Models\MarketplaceOrder;
 use App\Models\MarketplaceOrderItem;
 use App\Models\MarketplaceOrderSettlement;
+use App\Models\MarketplaceReturn;
 use App\Models\ShipmentReturn;
 use App\Models\ShipmentReturnLine;
 use App\Models\ShipmentReturnOrderScan;
@@ -277,10 +278,34 @@ class MarketplaceReturnProfitTest extends TestCase
         ]);
         $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-PRODUCT']);
         $this->actingAs($owner)->get(route('marketplace.return-review'))
-            ->assertOk()->assertSee('Produk Shopee')->assertSee('SHP-VARIAN-01')
+            ->assertOk()->assertDontSee('Produk Shopee')->assertSee('SHP-VARIAN-01')
             ->assertSee('https://example.com/product.jpg')->assertSee('HPP masih ditinjau')
             ->assertSee('HPP awal')->assertSee('HPP dipulihkan')->assertSee('Kerugian HPP')
             ->assertSee('Refund tercatat')->assertSee('Payout settlement');
+    }
+
+    public function test_review_displays_and_searches_return_numbers_for_the_matching_store(): void
+    {
+        $f = $this->fixture();
+        MarketplaceReturn::create([
+            'store_id' => $f['store']->id, 'order_sn' => 'RET-1', 'return_sn' => 'RETURN-123',
+            'tracking_number' => 'RETURN-AWB-123', 'status' => 'PROCESSING',
+        ]);
+        $otherStore = Store::create([
+            'channel_id' => $f['store']->channel_id, 'code' => 'RET-OTHER', 'name' => 'Toko Lain',
+            'is_active' => true, 'status' => 'active',
+        ]);
+        MarketplaceReturn::create([
+            'store_id' => $otherStore->id, 'order_sn' => 'RET-1', 'return_sn' => 'RETURN-OTHER',
+            'tracking_number' => 'OTHER-AWB', 'status' => 'PROCESSING',
+        ]);
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-RESI']);
+        $this->actingAs($owner)->get(route('marketplace.return-review', ['search' => 'RETURN-AWB-123']))
+            ->assertOk()->assertSee('RETURN-123')->assertSee('RET-1')->assertSee('RETURN-AWB-123')
+            ->assertSee('Lacak retur')->assertSee('/api/marketplace/stores/'.$f['store']->id.'/returns/RETURN-123/tracking')
+            ->assertDontSee('RETURN-OTHER')->assertDontSee('OTHER-AWB');
+        $this->get(route('marketplace.return-review', ['search' => 'RETURN-123']))
+            ->assertOk()->assertSee('RET-1');
     }
 
 }

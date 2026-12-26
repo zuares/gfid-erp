@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\MarketplaceOrder;
+use App\Models\MarketplaceReturn;
 use App\Models\Store;
 use App\Services\Marketplace\MarketplaceReturnProfitService;
 use Illuminate\Http\Request;
@@ -74,7 +75,19 @@ class MarketplaceReturnReviewController extends Controller
                 $q->where(function ($q) use ($search): void {
                     $q->where('channel_order_id', 'like', '%'.$search.'%')
                         ->orWhere('external_order_id', 'like', '%'.$search.'%')
-                        ->orWhere('shipping_awb_no', 'like', '%'.$search.'%');
+                        ->orWhere('shipping_awb_no', 'like', '%'.$search.'%')
+                        ->orWhereExists(function ($q) use ($search): void {
+                            $q->selectRaw('1')->from('marketplace_returns as mr')
+                                ->whereColumn('mr.store_id', 'marketplace_orders.store_id')
+                                ->where(function ($q): void {
+                                    $q->whereColumn('mr.order_sn', 'marketplace_orders.channel_order_id')
+                                        ->orWhereColumn('mr.order_sn', 'marketplace_orders.external_order_id');
+                                })
+                                ->where(function ($q) use ($search): void {
+                                    $q->where('mr.return_sn', 'like', '%'.$search.'%')
+                                        ->orWhere('mr.tracking_number', 'like', '%'.$search.'%');
+                                });
+                        });
                 });
             })
             ->when($filters['date_from'] ?? null, fn ($q, $date) => $q->whereRaw('DATE(COALESCE(ordered_at, order_date)) >= ?', [$date]))
@@ -114,6 +127,24 @@ class MarketplaceReturnReviewController extends Controller
                 ];
             }
         });
+        // Fetch return identifiers only for the displayed page, matching within each store.
+        if ($rows) {
+            $orders = collect($rows)->pluck('order');
+            $numbers = $orders->flatMap(fn ($order) => [$order->channel_order_id, $order->external_order_id])->filter()->unique();
+            $returns = MarketplaceReturn::query()
+                ->whereIn('store_id', $orders->pluck('store_id')->unique())
+                ->whereIn('order_sn', $numbers)
+                ->orderByDesc('update_time')->orderByDesc('id')
+                ->get(['id', 'store_id', 'order_sn', 'return_sn', 'tracking_number'])
+                ->groupBy(fn ($return) => $return->store_id.'|'.$return->order_sn);
+            foreach ($rows as &$row) {
+                $order = $row['order'];
+                $row['returns'] = collect([$order->channel_order_id, $order->external_order_id])->filter()->unique()
+                    ->flatMap(fn ($number) => $returns->get($order->store_id.'|'.$number, collect()))
+                    ->unique('id')->values();
+            }
+            unset($row);
+        }
         $paginator = new LengthAwarePaginator($rows, $totals['matched'] ?? 0, $perPage, $page, [
             'path' => $request->url(), 'query' => $request->except('page'),
         ]);

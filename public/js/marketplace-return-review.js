@@ -29,13 +29,13 @@
         try {
             const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: current.signal });
             const data = await response.json();
-            if (!response.ok || data.error) throw new Error(data.message || 'Pelacakan tidak tersedia.');
+            if (!response.ok || data.error) throw new Error(data.message || (typeof data.error === 'string' && data.error) || 'Pelacakan tidak tersedia.');
             const payload = data.response || data;
             const events = Array.isArray(payload.tracking_info) ? payload.tracking_info : [];
             body.replaceChildren();
             body.append(element('p', 'Order ' + order, 'fw-semibold mb-1'));
             const returnShipment = payload.return_shipment;
-            const number = isReturn ? payload.tracking_number : (payload.tracking_number || awb);
+            const number = payload.tracking_number || awb;
             if (number) body.append(element('p', 'Nomor resi: ' + number, 'text-muted mb-2'));
             if (events.length) {
                 const list = element('ol', '', 'rr-tracking-timeline');
@@ -56,11 +56,11 @@
                 section.append(element('p', returnShipment.tracking_number ? 'Resi retur: ' + returnShipment.tracking_number : 'Resi retur belum tersedia.', 'text-muted mb-2'));
                 const button = element('button', 'Lacak resi retur', 'gf-button gf-button--ghost');
                 button.type = 'button';
-                button.addEventListener('click', () => loadTracking(returnBase + '/' + encodeURIComponent(returnShipment.return_sn) + '/tracking', order, '', returnBase, true));
+                button.addEventListener('click', () => loadTracking(returnBase + '/' + encodeURIComponent(returnShipment.return_sn) + '/tracking', order, returnShipment.tracking_number || '', returnBase, true));
                 section.append(button);
                 body.append(section);
             }
-            if (isReturn) {
+            if (isReturn && modal.dataset.url) {
                 const back = element('button', 'Kembali ke pelacakan order', 'gf-button gf-button--ghost mt-2');
                 back.type = 'button';
                 back.addEventListener('click', () => loadTracking(modal.dataset.url, order, modal.dataset.awb, returnBase));
@@ -74,10 +74,10 @@
 
     modal.addEventListener('show.bs.modal', event => {
         const button = event.relatedTarget;
-        if (!button?.dataset.trackingUrl) return;
-        modal.dataset.url = button.dataset.trackingUrl;
+        if (!button?.dataset.trackingUrl && !button?.dataset.returnTrackingUrl) return;
+        modal.dataset.url = button.dataset.trackingUrl || '';
         modal.dataset.awb = button.dataset.awb || '';
-        loadTracking(button.dataset.trackingUrl, button.dataset.order, button.dataset.awb, button.dataset.returnBase);
+        loadTracking(button.dataset.returnTrackingUrl || button.dataset.trackingUrl, button.dataset.order, button.dataset.awb, button.dataset.returnBase, Boolean(button.dataset.returnTrackingUrl));
     });
     modal.addEventListener('hidden.bs.modal', () => {
         request?.abort();

@@ -94,7 +94,7 @@
     outline-offset: 2px;
 }
 .return-review .rr-order-table {
-    --rr-columns: minmax(90px, 1fr) minmax(115px, 1.25fr) minmax(135px, 1.5fr) minmax(85px, .9fr) minmax(105px, 1fr) 155px;
+    --rr-columns: minmax(80px, .9fr) minmax(105px, 1.2fr) minmax(95px, 1fr) minmax(120px, 1.3fr) minmax(80px, .9fr) minmax(100px, 1fr) 145px;
     container-type: inline-size;
     border: 1px solid var(--rr-line);
     border-radius: var(--gf-radius-card, 16px);
@@ -121,6 +121,8 @@
 .return-review .rr-cell strong, .return-review .rr-cell h3 { display: block; font-size: .9rem; font-weight: 700; margin: 0; }
 .return-review .rr-cell h3 { color: var(--rr-brand); }
 .return-review .rr-cell small { display: block; color: var(--rr-muted); font-size: .78rem; margin-top: .15rem; }
+.return-review .rr-return-tracking + .rr-return-tracking { margin-top: .5rem; }
+.return-review .rr-return-tracking .gf-button { min-height: 38px; padding: .35rem .55rem; margin-top: .2rem; font-size: .8rem; }
 .return-review .rr-mobile-label { display: none; }
 .return-review .rr-order-actions { align-items: center; }
 .return-review .rr-order-actions .gf-button { min-height: 38px; padding: .35rem .55rem; font-size: .8rem; }

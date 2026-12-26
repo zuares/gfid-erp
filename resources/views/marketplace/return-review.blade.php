@@ -64,8 +64,8 @@
                         @endforeach
                 </x-gf.select-field>
                 <div class="gf-field">
-                    <label for="rr-search">Nomor order atau resi</label>
-                    <input id="rr-search" type="search" name="search" class="form-control" value="{{ $filters['search'] ?? '' }}" placeholder="Cari order / resi">
+                    <label for="rr-search">Nomor retur / order / resi</label>
+                    <input id="rr-search" type="search" name="search" class="form-control" value="{{ $filters['search'] ?? '' }}" placeholder="Cari retur / order / resi">
                 </div>
                 <div class="rr-date-field gf-field" role="group" aria-label="Tanggal order">
                     <span class="gf-field-label">Tanggal order</span>
@@ -104,7 +104,7 @@
 
         <div class="rr-order-table">
             <div class="rr-table-head" aria-hidden="true">
-                <span>Toko / tanggal</span><span>No. order</span><span>Produk</span><span>HPP ditinjau</span><span>Status</span><span>Aksi</span>
+                <span>Toko / tanggal</span><span>No. Retur / Pesanan</span><span>Resi Pengembalian</span><span>Produk</span><span>HPP ditinjau</span><span>Status</span><span>Aksi</span>
             </div>
             <div class="rr-orders">
             @forelse ($paginator as $row)
@@ -120,9 +120,36 @@
                             <small>{{ $order->ordered_at?->format('d M Y') ?? $order->order_date?->format('d M Y') ?? '-' }}</small>
                         </div>
                         <div class="rr-cell">
-                            <span class="rr-mobile-label">Order</span>
-                            <h3>{{ $order->channel_order_id ?: $order->external_order_id }}</h3>
+                            <span class="rr-mobile-label">No. Retur / Pesanan</span>
+                            @foreach ($row['returns'] as $return)
+                                @if ($return->return_sn)<h3>{{ $return->return_sn }}</h3>@endif
+                            @endforeach
+                            @if ($row['returns']->isEmpty())
+                                <h3>{{ $order->channel_order_id ?: $order->external_order_id }}</h3>
+                            @else
+                                <small>{{ $order->channel_order_id ?: $order->external_order_id }}</small>
+                            @endif
                             <small>{{ $order->delivery_failed && in_array($orderStatus, ['SHIPPED', 'DIKIRIM', 'TO_CONFIRM_RECEIVE'], true) ? 'Pengiriman gagal' : ($statusLabels[$orderStatus] ?? $orderStatus) }}</small>
+                        </div>
+                        <div class="rr-cell">
+                            <span class="rr-mobile-label">Resi Pengembalian</span>
+                            @if ($row['returns']->isEmpty())
+                                <small>—</small>
+                            @else
+                                @foreach ($row['returns'] as $return)
+                                    <div class="rr-return-tracking">
+                                        <strong>{{ $return->tracking_number ?: '—' }}</strong>
+                                        @if (filled($return->tracking_number) && filled($return->return_sn))
+                                            <x-gf.button variant="ghost" data-bs-toggle="modal" data-bs-target="#rr-tracking-modal"
+                                                aria-label="Lacak resi retur {{ $return->tracking_number }}"
+                                                data-return-tracking-url="{{ url('/api/marketplace/stores/'.$order->store_id.'/returns/'.rawurlencode($return->return_sn).'/tracking') }}"
+                                                data-order="{{ $order->channel_order_id ?: $order->external_order_id }}" data-awb="{{ $return->tracking_number }}">
+                                                <i class="bi bi-truck" aria-hidden="true"></i> Lacak retur
+                                            </x-gf.button>
+                                        @endif
+                                    </div>
+                                @endforeach
+                            @endif
                         </div>
                         <div class="rr-cell">
                             <span class="rr-mobile-label">Produk</span>
