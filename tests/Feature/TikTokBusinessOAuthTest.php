@@ -30,17 +30,29 @@ class TikTokBusinessOAuthTest extends TestCase
         config([
             'tiktok_business.app_id' => '123',
             'tiktok_business.app_secret' => 'test-secret',
-            'tiktok_business.redirect_uri' => 'https://www.greatfit.id/tiktok/callback',
+            'tiktok_business.redirect_uri' => 'http://localhost/tiktok/callback',
             'queue.default' => 'sync',
         ]);
     }
 
     public function test_connect_generates_session_bound_state(): void
     {
-        $response = $this->actingAs($this->user)->get('/tiktok/connect');
+        $response = $this->actingAs($this->user)->get('http://localhost/tiktok/connect');
         $response->assertRedirect();
         $response->assertSessionHas('tiktok_business_oauth_state');
         $this->assertStringStartsWith('https://business-api.tiktok.com/portal/auth?', $response->headers->get('Location'));
+    }
+
+    public function test_connect_and_status_use_the_callback_host(): void
+    {
+        config(['tiktok_business.redirect_uri' => 'https://www.greatfit.id/tiktok/callback']);
+        $this->actingAs($this->user)->get('https://greatfit.id/tiktok/connect')
+            ->assertRedirect('https://www.greatfit.id/tiktok/connect')
+            ->assertSessionMissing('tiktok_business_oauth_state');
+        $this->get('https://greatfit.id/tiktok/ads-connection')
+            ->assertRedirect('https://www.greatfit.id/tiktok/ads-connection');
+        $this->get('https://www.greatfit.id/tiktok/connect')
+            ->assertRedirect()->assertSessionHas('tiktok_business_oauth_state');
     }
 
     public function test_callback_rejects_mismatched_state_without_exchanging(): void
