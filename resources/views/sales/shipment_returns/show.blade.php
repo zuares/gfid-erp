@@ -624,6 +624,41 @@
             </div>
         @endif
 
+        <div class="sr-panel">
+            <div class="sr-panel-body">
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                    <div>
+                        <h2 class="h6 mb-1">Pemeriksaan peninjauan return</h2>
+                        <div class="sr-order-info">Order dan item dicocokkan dengan peninjauan marketplace pada toko yang sama.</div>
+                    </div>
+                    <a class="sr-btn" href="{{ route('sales.shipment_returns.show', $shipmentReturn) }}">Cek ulang</a>
+                </div>
+                @forelse ($reviewComparison as $comparison)
+                    <div class="sr-order mb-2">
+                        <div class="sr-order-head">
+                            <strong>{{ $comparison['number'] }}</strong>
+                            <span class="sr-status {{ $comparison['status'] === 'Sesuai' ? 'sr-status-posted' : 'sr-status-submitted' }}">{{ $comparison['status'] }}</span>
+                        </div>
+                        @foreach ($comparison['items'] as $item)
+                            <div class="sr-item-row">
+                                <div class="sr-item-num">{{ $loop->iteration }}.</div>
+                                <div>
+                                    <div class="sr-item-code">{{ $item['code'] }}</div>
+                                    <div class="sr-item-name">{{ $item['name'] }}</div>
+                                    <div class="sr-item-name">
+                                        Scan {{ $item['scanned'] }} · Order {{ $item['expected'] ?? '—' }} · {{ $item['status'] }}
+                                    </div>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @empty
+                    <div class="sr-empty">Belum ada order atau item untuk diperiksa.</div>
+                @endforelse
+                <div class="sr-order-info">Qty order mengikuti jumlah pada pesanan marketplace. Hasil pemeriksaan ini tidak mengubah stok.</div>
+            </div>
+        </div>
+
         <div class="sr-tabs" role="tablist" aria-label="Data retur">
             <button type="button" class="sr-tab active" data-sr-tab="orders" role="tab" aria-selected="true">
                 Order <span class="sr-tab-count">{{ number_format($orderRecords->count(), 0, ',', '.') }}</span>

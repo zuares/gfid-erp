@@ -12,6 +12,7 @@ use App\Models\ShipmentReturnOrderScanItem;
 use App\Models\Store;
 use App\Models\Warehouse;
 use App\Services\Inventory\InventoryService;
+use App\Services\Marketplace\ShipmentReturnReviewComparison;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -418,7 +419,7 @@ class ShipmentReturnController extends Controller
     /**
      * Detail retur pengiriman.
      */
-    public function show(ShipmentReturn $shipmentReturn)
+    public function show(ShipmentReturn $shipmentReturn, ShipmentReturnReviewComparison $comparison)
     {
         $shipmentReturn->load([
             'store',
@@ -432,7 +433,9 @@ class ShipmentReturnController extends Controller
             'cancelledBy',
         ]);
 
-        return view('sales.shipment_returns.show', compact('shipmentReturn'));
+        $reviewComparison = $comparison->compare($shipmentReturn);
+
+        return view('sales.shipment_returns.show', compact('shipmentReturn', 'reviewComparison'));
     }
 
     /**
