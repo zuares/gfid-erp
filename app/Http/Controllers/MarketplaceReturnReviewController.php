@@ -25,7 +25,8 @@ class MarketplaceReturnReviewController extends Controller
         $page = (int) ($filters['page'] ?? 1);
         $perPage = 25;
         $rows = [];
-        $totals = ['pending_count' => 0, 'reviewed_count' => 0, 'pending_cogs' => 0.0, 'loss' => 0.0];
+        $totals = ['pending_count' => 0, 'reviewed_count' => 0, 'pending_cogs' => 0.0,
+            'recovered_cogs' => 0.0, 'loss' => 0.0, 'refund' => 0.0];
 
         $orderStatus = "UPPER(TRIM(COALESCE(NULLIF(order_status, ''), status, '')))";
         $shopeeFailedCancellation = function ($q) use ($orderStatus): void {
@@ -110,7 +111,11 @@ class MarketplaceReturnReviewController extends Controller
                 $state = $pending ? 'pending' : 'reviewed';
                 $totals[$state.'_count']++;
                 $totals['pending_cogs'] += $recovery['pending'];
+                $totals['recovered_cogs'] += $recovery['recovered'];
                 $totals['loss'] += $recovery['loss'];
+                if ($settlement?->settlement_time) {
+                    $totals['refund'] += abs((float) $settlement->drc_adjustable_refund);
+                }
                 if ($status !== 'all' && $status !== $state) {
                     continue;
                 }

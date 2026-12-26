@@ -1,4 +1,5 @@
 .return-review {
+    container-type: inline-size;
     --rr-surface: var(--gf-color-surface, var(--card));
     --rr-soft: var(--gf-color-surface-muted, var(--card-soft));
     --rr-text: var(--gf-color-content, var(--text));
@@ -11,7 +12,7 @@
 }
 .return-review .rr-summary {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: .75rem;
 }
 .return-review .rr-stat {
@@ -26,6 +27,7 @@
 .return-review .rr-stat--warning { --rr-tone: var(--gf-color-warning, #b7791f); }
 .return-review .rr-stat--success { --rr-tone: var(--gf-color-success, #14945a); }
 .return-review .rr-stat--danger { --rr-tone: var(--gf-color-danger, #d6455d); }
+.return-review .rr-stat--info { --rr-tone: #2474c6; }
 .return-review .rr-stat-top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; color: var(--rr-muted); font-weight: 650; }
 .return-review .rr-stat-top i {
     display: grid;
@@ -190,13 +192,19 @@
     .return-review .rr-order-actions { grid-column: 1 / -1; }
     .return-review .rr-order-actions .gf-button { min-height: var(--gf-touch-target, 44px); }
 }
-@media (max-width: 900px) {
+@container (max-width: 980px) {
+    .return-review .rr-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 620px) {
     .return-review .rr-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .return-review .rr-summary .rr-stat:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
     .return-review .rr-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
     .return-review .rr-stat { padding: .7rem; }
-    .return-review .rr-stat-top { font-size: .8rem; }
+    .return-review .rr-stat-top { font-size: .8rem; flex-wrap: wrap; }
     .return-review .rr-filter-grid { grid-template-columns: 1fr; }
     .return-review .rr-money-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .return-review .rr-form > .gf-select-field, .return-review .rr-form > .gf-field { flex: 1 1 100%; }

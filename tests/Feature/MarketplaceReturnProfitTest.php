@@ -176,7 +176,7 @@ class MarketplaceReturnProfitTest extends TestCase
         )->assertRedirect();
         $this->assertDatabaseHas('marketplace_orders', ['id' => $f['order']->id, 'return_remainder_outcome' => 'lost']);
         $this->get(route('marketplace.return-review', ['status' => 'reviewed']))
-            ->assertOk()->assertSee('RET-1')->assertSee('Kerugian HPP tercatat');
+            ->assertOk()->assertSee('RET-1')->assertSee('Kerugian retur');
         $this->get(route('marketplace.return-review', ['status' => 'pending']))
             ->assertOk()->assertDontSee('RET-1');
     }
@@ -282,6 +282,29 @@ class MarketplaceReturnProfitTest extends TestCase
             ->assertSee('https://example.com/product.jpg')->assertSee('HPP masih ditinjau')
             ->assertSee('HPP awal')->assertSee('HPP dipulihkan')->assertSee('Kerugian HPP')
             ->assertSee('Refund tercatat')->assertSee('Payout settlement');
+    }
+
+    public function test_review_kpis_use_recovery_and_recorded_refunds_with_selected_filters(): void
+    {
+        $f = $this->fixture();
+        $f['receipt']->update(['profit_disposition' => 'damaged', 'recoverable_unit_cost' => 15000]);
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-KPI']);
+        $response = $this->actingAs($owner)->get(route('marketplace.return-review', [
+            'store_id' => $f['store']->id, 'date_from' => '2026-11-10', 'date_to' => '2026-11-10',
+        ]));
+        $response->assertOk()->assertSee('HPP menunggu peninjauan')->assertSee('HPP dipulihkan')
+            ->assertSee('Kerugian retur')->assertSee('Total refund')->assertSee('Retur belum ditinjau')
+            ->assertViewHas('totals', fn ($totals) => $totals['pending_cogs'] == 60000
+                && $totals['recovered_cogs'] == 15000 && $totals['loss'] == 45000
+                && $totals['refund'] == 100000 && $totals['pending_count'] == 1);
+
+        $this->get(route('marketplace.return-review', ['date_from' => '2026-11-11']))
+            ->assertOk()->assertViewHas('totals', fn ($totals) => $totals['refund'] == 0
+                && $totals['recovered_cogs'] == 0 && $totals['pending_count'] == 0);
+
+        MarketplaceOrderSettlement::where('order_id', $f['order']->id)->update(['settlement_time' => null]);
+        $this->get(route('marketplace.return-review'))
+            ->assertOk()->assertViewHas('totals', fn ($totals) => $totals['refund'] == 0);
     }
 
     public function test_review_displays_and_searches_return_numbers_for_the_matching_store(): void

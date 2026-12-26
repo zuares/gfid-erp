@@ -40,10 +40,11 @@
 
     <section class="rr-summary" aria-label="Ringkasan peninjauan">
         @foreach ([
-            ['Perlu ditinjau', number_format($totals['pending_count'], 0, ',', '.'), 'Order menunggu pemeriksaan', 'warning', 'bi-clock-history'],
-            ['Sudah ditinjau', number_format($totals['reviewed_count'], 0, ',', '.'), 'Order selesai diperiksa', 'success', 'bi-check-circle'],
-            ['HPP menunggu', $rupiah($totals['pending_cogs']), 'Biaya barang belum dipastikan', 'brand', 'bi-box-seam'],
-            ['Kerugian HPP tercatat', $rupiah($totals['loss']), 'Kerugian yang sudah dicatat', 'danger', 'bi-graph-down'],
+            ['HPP menunggu peninjauan', $rupiah($totals['pending_cogs']), 'Barang belum diperiksa, masih membebani profit', 'warning', 'bi-clock-history'],
+            ['HPP dipulihkan', $rupiah($totals['recovered_cogs']), 'Barang kembali dan memiliki nilai persediaan', 'success', 'bi-check-circle'],
+            ['Kerugian retur', $rupiah($totals['loss']), 'Barang hilang atau nilai barang rusak', 'danger', 'bi-graph-down'],
+            ['Total refund', $rupiah($totals['refund']), 'Refund tercatat pada settlement marketplace', 'info', 'bi-currency-dollar'],
+            ['Retur belum ditinjau', number_format($totals['pending_count'], 0, ',', '.'), 'Jumlah order yang perlu ditindaklanjuti', 'brand', 'bi-box-seam'],
         ] as [$label, $value, $note, $tone, $icon])
             <div class="rr-stat rr-stat--{{ $tone }}">
                 <div class="rr-stat-top"><span>{{ $label }}</span><i class="bi {{ $icon }}" aria-hidden="true"></i></div>
