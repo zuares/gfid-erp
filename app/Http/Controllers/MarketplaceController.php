@@ -4043,23 +4043,12 @@ class MarketplaceController extends Controller
                 });
             }
 
-            $pendingRows = $pendingOrdersQuery->get()->map(function (MarketplaceOrder $order) {
-                $settlement = new MarketplaceOrderSettlement([
-                    'store_id' => $order->store_id,
-                    'order_id' => $order->id,
-                    'channel_order_id' => $order->channel_order_id,
-                    'buyer_payment_amount' => $order->total_paid_customer ?? $order->subtotal_items ?? $order->total_amount ?? 0,
-                    'final_income' => 0,
-                    'settlement_time' => null,
-                    'synced_at' => null,
-                    'raw_json' => [],
-                ]);
-                $settlement->setRelation('store', $order->store);
-                $settlement->setRelation('order', $order);
-                $settlement->setAttribute('is_missing_settlement', true);
+            if (! $includeMeta && ! $summaryOnly
+                && in_array($sortBy, ['settlement_time', 'ordered_at', 'buyer_payment_amount'], true)) {
+                return $this->paginateIncomeRows($query, $pendingOrdersQuery, $request, $sortBy, $sortDir);
+            }
 
-                return $settlement;
-            });
+            $pendingRows = $pendingOrdersQuery->get()->map(fn (MarketplaceOrder $order) => $this->pendingIncomeSettlement($order));
         }
 
         $payoutLookup = [];
@@ -4423,6 +4412,64 @@ class MarketplaceController extends Controller
             'paginator' => $paginator,
             'meta' => $meta,
         ]);
+    }
+
+    private function pendingIncomeSettlement(MarketplaceOrder $order): MarketplaceOrderSettlement
+    {
+        $settlement = new MarketplaceOrderSettlement([
+            'store_id' => $order->store_id,
+            'order_id' => $order->id,
+            'channel_order_id' => $order->channel_order_id,
+            'buyer_payment_amount' => $order->total_paid_customer ?? $order->subtotal_items ?? $order->total_amount ?? 0,
+            'final_income' => 0,
+            'settlement_time' => null,
+            'synced_at' => null,
+            'raw_json' => [],
+        ]);
+        $settlement->setRelation('store', $order->store);
+        $settlement->setRelation('order', $order);
+        $settlement->setAttribute('is_missing_settlement', true);
+
+        return $settlement;
+    }
+
+    private function paginateIncomeRows($settlements, $pendingOrders, Request $request, string $sortBy, string $sortDir): JsonResponse
+    {
+        // Sort and paginate IDs first. Load order items and JSON only for the visible page.
+        $orderDate = '(SELECT COALESCE(mo.ordered_at, mo.order_date) FROM marketplace_orders mo WHERE mo.id = marketplace_order_settlements.order_id LIMIT 1)';
+        $estimatedDate = '(SELECT ie.estimated_payout_at FROM marketplace_order_income_estimates ie WHERE ie.marketplace_order_id = marketplace_order_settlements.order_id LIMIT 1)';
+        $orderedDate = '(SELECT mo.ordered_at FROM marketplace_orders mo WHERE mo.id = marketplace_order_settlements.order_id LIMIT 1)';
+        $pendingEstimate = '(SELECT ie.estimated_payout_at FROM marketplace_order_income_estimates ie WHERE ie.marketplace_order_id = marketplace_orders.id LIMIT 1)';
+        [$settlementSort, $pendingSort] = match ($sortBy) {
+            'ordered_at' => [$orderDate, 'COALESCE(marketplace_orders.ordered_at, marketplace_orders.order_date)'],
+            'buyer_payment_amount' => ['COALESCE(marketplace_order_settlements.buyer_payment_amount, 0)', 'COALESCE(marketplace_orders.total_paid_customer, marketplace_orders.subtotal_items, marketplace_orders.total_amount, 0)'],
+            default => ["COALESCE(marketplace_order_settlements.settlement_time, {$estimatedDate}, {$orderedDate})", "COALESCE({$pendingEstimate}, marketplace_orders.ordered_at)"],
+        };
+        $settlementIds = (clone $settlements)->reorder()
+            ->selectRaw("marketplace_order_settlements.id as row_id, 0 as is_pending, {$settlementSort} as sort_value")
+            ->toBase();
+        $pendingIds = (clone $pendingOrders)->reorder()
+            ->selectRaw("marketplace_orders.id as row_id, 1 as is_pending, {$pendingSort} as sort_value")
+            ->toBase();
+        $perPage = max(1, min(100, (int) $request->input('per_page', 50)));
+        $page = max(1, (int) $request->input('page', 1));
+        $ids = DB::query()->fromSub($settlementIds->unionAll($pendingIds), 'income_ids')
+            ->orderBy('sort_value', $sortDir)->orderBy('is_pending')->orderBy('row_id')
+            ->paginate($perPage, ['*'], 'page', $page)
+            ->appends($request->query());
+
+        $settled = (clone $settlements)->reorder()->whereIn('marketplace_order_settlements.id',
+            $ids->getCollection()->where('is_pending', 0)->pluck('row_id'))->get()->keyBy('id');
+        $pending = (clone $pendingOrders)->reorder()->whereIn('marketplace_orders.id',
+            $ids->getCollection()->where('is_pending', 1)->pluck('row_id'))->get()
+            ->map(fn (MarketplaceOrder $order) => $this->pendingIncomeSettlement($order))->keyBy('order_id');
+        $rows = $ids->getCollection()->map(fn ($id) => (int) $id->is_pending === 1
+            ? $pending->get($id->row_id) : $settled->get($id->row_id))->filter()->values();
+        $context = $this->incomeReturnContext($rows);
+        $payouts = $this->settlementPayoutLookup($rows->filter(fn ($s) => ! $s->settlement_time));
+        $ids->setCollection($rows->map(fn ($s) => $this->formatSettlementIncome($s, $payouts, $context)));
+
+        return response()->json(['paginator' => $ids, 'meta' => null]);
     }
 
     /**

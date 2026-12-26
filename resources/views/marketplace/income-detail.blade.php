@@ -3090,13 +3090,22 @@
                 <div class="skeleton-box mb-2" style="height:60px; width:100%;"></div>
             </div>`;
 
-        if (currentPage === 1 || !lastMeta) {
-            ['kpiCount', 'kpiCountSelesai', 'kpiCountBatal', 'kpiCountPenyesuaian', 'kpiGross', 'kpiGrossNetToko', 'kpiGrossBuyerPaid', 'kpiVoucher', 'kpiVoucherToko', 'kpiVoucherPlatform', 'kpiFeeTotal', 'kpiAovPembeli', 'kpiAffiliate', 'kpiMarketplace', 'kpiNetPayout', 'kpiCogs', 'kpiGrossProfit'].forEach(id => {
+        const kpiIds = ['kpiCount', 'kpiCountSelesai', 'kpiCountBatal', 'kpiCountPenyesuaian', 'kpiGross', 'kpiGrossNetToko', 'kpiGrossBuyerPaid', 'kpiVoucher', 'kpiVoucherToko', 'kpiVoucherPlatform', 'kpiFeeTotal', 'kpiAovPembeli', 'kpiAffiliate', 'kpiMarketplace', 'kpiNetPayout', 'kpiCogs', 'kpiGrossProfit'];
+        const needsMeta = currentPage === 1 || !lastMeta;
+        if (needsMeta) {
+            kpiIds.forEach(id => {
                 if ($(id)) $(id).innerHTML = '<span class="spinner-border spinner-border-sm" style="width: 1rem; height: 1rem; border-width: 0.15em;" role="status" aria-hidden="true"></span>';
             });
         }
 
         const params = buildParams();
+        if (currentTab !== 'produk') {
+            params.set('include_meta', '0');
+            if (needsMeta) {
+                lastMeta = null;
+                if ($('kpiSummaryNote')) $('kpiSummaryNote').textContent = 'Memuat ringkasan…';
+            }
+        }
         try {
             const endpoint = currentTab === 'produk'
                 ? productApiUrl
@@ -3126,6 +3135,26 @@
                 }
             }
             renderTable();
+            if (currentTab !== 'produk' && needsMeta) {
+                // Show the table first, even when the server has only one worker.
+                const summaryParams = new URLSearchParams(params);
+                summaryParams.set('page', '1');
+                summaryParams.set('summary_only', '1');
+                summaryParams.set('include_meta', '1');
+                api('/api/marketplace/settlements?' + summaryParams.toString(), { signal: controller.signal })
+                    .then(summary => {
+                        if (controller !== incomeRequestController || !summary?.meta) return;
+                        lastMeta = summary.meta;
+                        renderKpi(summary.meta);
+                        updateIncomeModeLabels(summary.meta);
+                    })
+                    .catch(e => {
+                        if (e.name === 'AbortError' || controller !== incomeRequestController) return;
+                        lastMeta = null;
+                        kpiIds.forEach(id => { if ($(id)) $(id).textContent = '—'; });
+                        if ($('kpiSummaryNote')) $('kpiSummaryNote').textContent = 'Ringkasan gagal dimuat. Muat ulang untuk mencoba lagi.';
+                    });
+            }
             setTimeout(() => {
                 const icons = document.querySelectorAll('th i.bi-arrow-up, th i.bi-arrow-down, th i.bi-arrow-down-up');
                 icons.forEach(el => { el.className = 'bi bi-arrow-down-up ms-1'; el.style.opacity = '0.4'; });
@@ -3137,6 +3166,10 @@
             }, 50);
         } catch (e) {
             if (e.name === 'AbortError' || controller !== incomeRequestController) return;
+            if (currentTab !== 'produk' && needsMeta) {
+                kpiIds.forEach(id => { if ($(id)) $(id).textContent = '—'; });
+                if ($('kpiSummaryNote')) $('kpiSummaryNote').textContent = 'Ringkasan belum tersedia.';
+            }
             if ($('incomeTableMeta')) $('incomeTableMeta').textContent = 'Gagal memuat data';
             $('incomeBody').innerHTML = '<div style="padding:2rem;text-align:center;color:#b91c1c;">Gagal memuat data: ' + esc(e.message) + '</div>';
         }
