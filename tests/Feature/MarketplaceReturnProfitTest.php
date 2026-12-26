@@ -360,6 +360,12 @@ class MarketplaceReturnProfitTest extends TestCase
             ->assertDontSee('RETURN-OTHER')->assertDontSee('OTHER-AWB');
         $this->get(route('marketplace.return-review', ['search' => 'RETURN-123']))
             ->assertOk()->assertSee('RET-1');
+        foreach (['return 123', 'awb 12', 'ret1'] as $partial) {
+            $this->get(route('marketplace.return-review', ['search' => $partial]))
+                ->assertOk()->assertSee('RET-1')->assertDontSee('OTHER-AWB');
+        }
+        $this->get(route('marketplace.return-review', ['search' => '%']))
+            ->assertOk()->assertDontSee('RET-1');
     }
 
 }

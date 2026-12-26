@@ -1,6 +1,81 @@
 (function () {
     'use strict';
 
+    const search = document.getElementById('rr-search');
+    const clearSearch = document.querySelector('.rr-search-clear');
+    const filterForm = document.getElementById('rr-filter-form');
+    if (filterForm) {
+        const reset = filterForm.querySelector('.rr-reset-link');
+        const feedback = document.getElementById('rr-filter-feedback');
+        let debounce, pending;
+        const updateReset = () => {
+            if (reset) reset.hidden = !['store_id', 'search', 'date_from', 'date_to'].some(name => filterForm.elements[name]?.value.trim());
+        };
+        const setBusy = busy => {
+            document.querySelector('.rr-list')?.setAttribute('aria-busy', String(busy));
+            document.querySelector('.rr-summary')?.setAttribute('aria-busy', String(busy));
+        };
+        async function refreshFilters() {
+            clearTimeout(debounce);
+            pending?.abort();
+            const current = new AbortController();
+            pending = current;
+            const url = new URL(filterForm.action, location.href);
+            for (const [key, value] of new FormData(filterForm)) {
+                if (String(value).trim()) url.searchParams.set(key, String(value).trim());
+            }
+            updateReset();
+            setBusy(true);
+            if (feedback) feedback.hidden = true;
+            try {
+                const response = await fetch(url, { signal: current.signal, headers: { Accept: 'text/html' } });
+                if (!response.ok) throw new Error('Filter gagal dimuat');
+                const html = await response.text();
+                if (current.signal.aborted) return;
+                const page = new DOMParser().parseFromString(html, 'text/html');
+                const list = page.querySelector('.rr-list');
+                const summary = page.querySelector('.rr-summary');
+                if (!list || !summary) throw new Error('Halaman tidak tersedia');
+                document.querySelector('.rr-list')?.replaceWith(list);
+                document.querySelector('.rr-summary')?.replaceWith(summary);
+                history.replaceState(null, '', url);
+            } catch (error) {
+                if (error.name !== 'AbortError' && feedback) {
+                    feedback.hidden = false;
+                }
+            } finally {
+                if (pending === current) setBusy(false);
+            }
+        }
+        filterForm.addEventListener('submit', event => {
+            event.preventDefault();
+            refreshFilters();
+        });
+        filterForm.addEventListener('change', event => {
+            updateReset();
+            if (event.target.name === 'store_id') refreshFilters();
+        });
+        search?.addEventListener('input', () => {
+            clearTimeout(debounce);
+            pending?.abort();
+            setBusy(false);
+            updateReset();
+            debounce = setTimeout(refreshFilters, 400);
+        });
+        updateReset();
+    }
+    if (search && clearSearch) {
+        const updateClear = () => { clearSearch.hidden = !search.value.trim(); };
+        search.addEventListener('input', updateClear);
+        clearSearch.addEventListener('click', () => {
+            search.value = '';
+            updateClear();
+            search.focus();
+            search.form?.requestSubmit();
+        });
+        updateClear();
+    }
+
     const copyTimers = new WeakMap();
     async function copyValue(value) {
         try {

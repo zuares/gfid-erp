@@ -36,3 +36,21 @@ test('reports failure when clipboard and fallback are unavailable', async t => {
     assert.ok(window.document.querySelector('.rr-copy').classList.contains('is-copy-error'));
     assert.match(window.document.querySelector('#rr-copy-status').textContent, /Gagal/);
 });
+
+test('search clear button appears while typing and submits the cleared form', t => {
+    const dom = new JSDOM('<form><input id="rr-search"><button type="button" class="rr-search-clear" hidden>Hapus</button></form>', { runScripts: 'outside-only' });
+    t.after(() => dom.window.close());
+    const { window } = dom;
+    let submitted = false;
+    window.document.querySelector('form').requestSubmit = () => { submitted = true; };
+    window.eval(script);
+    const input = window.document.getElementById('rr-search');
+    const clear = window.document.querySelector('.rr-search-clear');
+    input.value = 'RET-12';
+    input.dispatchEvent(new window.Event('input'));
+    assert.equal(clear.hidden, false);
+    clear.click();
+    assert.equal(input.value, '');
+    assert.equal(clear.hidden, true);
+    assert.equal(submitted, true);
+});

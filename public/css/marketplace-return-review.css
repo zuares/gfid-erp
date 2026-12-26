@@ -54,6 +54,14 @@
     gap: .8rem;
 }
 .return-review .rr-date-field { min-width: 0; }
+.return-review .rr-search-control { position: relative; }
+.return-review .rr-search-control > i { position: absolute; top: 50%; left: .75rem; transform: translateY(-50%); color: var(--rr-muted); pointer-events: none; }
+.return-review .rr-search-control .form-control { padding-left: 2.2rem; padding-right: 2.5rem; }
+.return-review .rr-search-control input::-webkit-search-cancel-button { display: none; }
+.return-review .rr-search-clear { position: absolute; top: 50%; right: .35rem; transform: translateY(-50%); display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: var(--rr-muted); }
+.return-review .rr-search-clear[hidden] { display: none; }
+.return-review .rr-search-clear:hover, .return-review .rr-search-clear:focus-visible { color: var(--rr-brand); background: var(--rr-soft); }
+.return-review .rr-search-hint { display: block; margin-top: .3rem; color: var(--rr-muted); font-size: .72rem; }
 .return-review .rr-date-field .gf-period-picker { width: 100%; }
 .return-review .gf-select-field > label { font-size: .875rem; }
 .return-review .gf-select-field .ds-select-control select { font-size: 1rem; font-weight: 500; }
@@ -65,7 +73,12 @@
     align-items: end;
     gap: .5rem;
 }
-.return-review .rr-filter-actions { margin-top: 1rem; }
+.return-review .rr-filter-actions { margin-top: .5rem; align-items: center; }
+.return-review .rr-filter-actions:not(:has(> :not([hidden]))):not(:has(noscript)) { display: none; }
+.return-review .rr-reset-link { color: var(--rr-muted); font-size: .8rem; text-decoration: underline; border: 0; background: transparent; padding: 0; }
+.return-review .rr-filter-actions [hidden] { display: none; }
+.return-review #rr-filter-feedback { color: var(--gf-color-danger, #d6455d); font-size: .8rem; }
+.return-review .rr-list[aria-busy="true"], .return-review .rr-summary[aria-busy="true"] { opacity: .65; transition: opacity .15s ease; }
 .return-review .rr-list-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 .return-review .rr-list-heading h2 { margin: 0; font-size: 1.25rem; font-weight: 750; }
 .return-review .rr-list-heading p { color: var(--rr-muted); margin: .2rem 0 0; font-size: .875rem; }

@@ -56,8 +56,8 @@
         @endforeach
     </section>
 
-    <x-gf.panel class="rr-filter" title="Filter order" subtitle="Ringkasan mengikuti jenis kasus, toko, pencarian, dan tanggal order.">
-        <form method="GET" action="{{ route('marketplace.return-review') }}">
+    <x-gf.panel class="rr-filter">
+        <form id="rr-filter-form" method="GET" action="{{ route('marketplace.return-review') }}">
             <input type="hidden" name="status" value="{{ $status }}">
             <input type="hidden" name="type" value="{{ $type }}">
             <div class="rr-filter-grid">
@@ -69,7 +69,15 @@
                 </x-gf.select-field>
                 <div class="gf-field">
                     <label for="rr-search">Nomor retur / order / resi</label>
-                    <input id="rr-search" type="search" name="search" class="form-control" value="{{ $filters['search'] ?? '' }}" placeholder="Cari retur / order / resi">
+                    <div class="rr-search-control">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input id="rr-search" type="search" name="search" class="form-control" value="{{ $filters['search'] ?? '' }}"
+                            placeholder="Ketik sebagian nomor…" aria-describedby="rr-search-hint" maxlength="100">
+                        <button type="button" class="rr-search-clear" aria-label="Hapus pencarian" title="Hapus pencarian" @if (! filled($filters['search'] ?? null)) hidden @endif>
+                            <i class="bi bi-x-lg" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <span id="rr-search-hint" class="visually-hidden">Bisa mencari dengan sebagian nomor.</span>
                 </div>
                 <div class="rr-date-field gf-field" role="group" aria-label="Tanggal order">
                     <span class="gf-field-label">Tanggal order</span>
@@ -85,8 +93,10 @@
                 </div>
             </div>
             <div class="rr-filter-actions">
-                <x-gf.button type="submit"><i class="bi bi-funnel" aria-hidden="true"></i> Terapkan filter</x-gf.button>
-                <x-gf.button variant="ghost" :href="route('marketplace.return-review', ['status' => $status, 'type' => $type])">Reset filter</x-gf.button>
+                <a class="rr-reset-link" href="{{ route('marketplace.return-review', ['status' => $status, 'type' => $type]) }}"
+                    @if (! request()->filled('store_id') && ! request()->filled('search') && ! request()->filled('date_from') && ! request()->filled('date_to')) hidden @endif>Reset filter</a>
+                <span id="rr-filter-feedback" role="status" aria-live="polite" hidden>Filter gagal dimuat. <button type="submit" class="rr-reset-link">Coba lagi</button></span>
+                <noscript><x-gf.button type="submit">Terapkan filter</x-gf.button></noscript>
             </div>
         </form>
     </x-gf.panel>
@@ -95,7 +105,6 @@
         <div class="rr-list-heading">
             <div>
                 <h2 id="rr-list-title">Daftar order</h2>
-                <p>Pilih jenis kasus dan status peninjauan.</p>
             </div>
             <span class="rr-result-count">{{ number_format($paginator->total(), 0, ',', '.') }} order</span>
         </div>
@@ -312,8 +321,13 @@
                 </article>
             @empty
                 <div class="rr-empty">
-                    <x-gf.state title="Tidak ada order" message="Coba ubah filter atau pilih status lain." />
-                    <x-gf.button variant="ghost" :href="route('marketplace.return-review', ['status' => $status, 'type' => $type])">Reset filter</x-gf.button>
+                    @if (filled($filters['search'] ?? null))
+                        <x-gf.state title="Nomor tidak ditemukan" message="Coba potongan nomor lain atau hapus pencarian." />
+                        <x-gf.button variant="ghost" :href="route('marketplace.return-review', request()->except(['search', 'page']))">Hapus pencarian</x-gf.button>
+                    @else
+                        <x-gf.state title="Tidak ada order" message="Coba ubah filter atau pilih status lain." />
+                        <x-gf.button variant="ghost" :href="route('marketplace.return-review', ['status' => $status, 'type' => $type])">Reset filter</x-gf.button>
+                    @endif
                 </div>
             @endforelse
             </div>

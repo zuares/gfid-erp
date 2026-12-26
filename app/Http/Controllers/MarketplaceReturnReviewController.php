@@ -24,6 +24,18 @@ class MarketplaceReturnReviewController extends Controller
         ]);
         $status = $filters['status'] ?? 'pending';
         $type = $filters['type'] ?? 'all';
+        // Ignore common separators so copied or partial marketplace numbers still match.
+        $search = mb_strtoupper(preg_replace('/[\s\-_.\/]+/u', '', trim($filters['search'] ?? '')) ?? '');
+        $searchPattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
+        $identifierMatch = static function (array $columns): string {
+            return '('.implode(' OR ', array_map(static function ($column) {
+                $expression = "COALESCE({$column}, '')";
+                foreach (["'-'", "' '", "'_'", "'/'", "'.'"] as $separator) {
+                    $expression = "REPLACE({$expression}, {$separator}, '')";
+                }
+                return "UPPER({$expression}) LIKE ? ESCAPE '!'";
+            }, $columns)).')';
+        };
         $page = (int) ($filters['page'] ?? 1);
         $perPage = 25;
         $rows = [];
@@ -84,22 +96,17 @@ class MarketplaceReturnReviewController extends Controller
             })
             ->when($type !== 'all', fn ($q) => $q->whereRaw($type === 'failed' ? $failedDelivery : "NOT {$failedDelivery}"))
             ->when($filters['store_id'] ?? null, fn ($q, $id) => $q->where('store_id', $id))
-            ->when($filters['search'] ?? null, function ($q, $search): void {
-                $q->where(function ($q) use ($search): void {
-                    $q->where('channel_order_id', 'like', '%'.$search.'%')
-                        ->orWhere('external_order_id', 'like', '%'.$search.'%')
-                        ->orWhere('shipping_awb_no', 'like', '%'.$search.'%')
-                        ->orWhereExists(function ($q) use ($search): void {
+            ->when($search !== '', function ($q) use ($identifierMatch, $searchPattern): void {
+                $q->where(function ($q) use ($identifierMatch, $searchPattern): void {
+                    $q->whereRaw($identifierMatch(['channel_order_id', 'external_order_id', 'shipping_awb_no']), array_fill(0, 3, $searchPattern))
+                        ->orWhereExists(function ($q) use ($identifierMatch, $searchPattern): void {
                             $q->selectRaw('1')->from('marketplace_returns as mr')
                                 ->whereColumn('mr.store_id', 'marketplace_orders.store_id')
                                 ->where(function ($q): void {
                                     $q->whereColumn('mr.order_sn', 'marketplace_orders.channel_order_id')
                                         ->orWhereColumn('mr.order_sn', 'marketplace_orders.external_order_id');
                                 })
-                                ->where(function ($q) use ($search): void {
-                                    $q->where('mr.return_sn', 'like', '%'.$search.'%')
-                                        ->orWhere('mr.tracking_number', 'like', '%'.$search.'%');
-                                });
+                                ->whereRaw($identifierMatch(['mr.return_sn', 'mr.tracking_number']), array_fill(0, 2, $searchPattern));
                         });
                 });
             })
