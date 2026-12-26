@@ -4164,251 +4164,257 @@ class MarketplaceController extends Controller
             $metaRows = $metaRows
                 ->reject(fn ($settlement) => $this->isBookingOnlySettlement($settlement))
                 ->values();
-            $grossTotal = 0.0;
-            $buyerPaidTotal = 0.0;
-            $voucherTokoTotal = 0.0;
-            $voucherPlatformTotal = 0.0;
-            $adCostTotal = 0.0;
-            $embeddedTikTokAds = 0.0;
-            $recoveredReturnCogs = 0.0;
-            $pendingReturnCogs = 0.0;
-            $returnCogsLoss = 0.0;
-            $returnProfit = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
-            $returnOrders = $metaRows->pluck('order')->filter();
-            $dispositions = $returnProfit->dispositions($returnOrders);
-            $returnRequests = $returnProfit->returnOrders($returnOrders);
-            $tiktokStoreIds = array_fill_keys(app(MarketplaceIncomeAdSpendService::class)->tiktokStoreIds(), true);
-            $countSelesai = 0;
-            $countBatal = 0;
-            $countPenyesuaian = 0;
-            $countShipped = 0;
-            $countToConfirm = 0;
-            $countReturning = 0;
-            $returnReviewCount = 0;
-            $unsettledReturnCount = 0;
-            $settlementMismatchCount = 0;
-            $unsettledReturnRefund = 0.0;
-            $returnRefundRecorded = 0.0;
-            $countUnsettled = 0;
-            $sellerFeeTotal = 0.0;
-            $buyerFeeTotal = 0.0;
-            $platformFeeTotal = 0.0;
-            $adjustmentFeeTotal = 0.0;
-            $allFeeTotal = 0.0;
-            $kpiNet = 0.0;
-            $kpiCogs = 0.0;
-            $kpiAffiliate = 0.0;
-            $kpiMarketplace = 0.0;
-            $estimatedShopeeCount = 0;
-            $estimatedManualCount = 0;
-            $estimateLastSyncedAt = null;
-            foreach ($metaRows as $s) {
-                $st = strtoupper($s->order?->order_status ?? '');
-                $grossAmount = $this->settlementGrossSalesAmount($s);
-                $voucherTokoAmount = $this->settlementVoucherTokoAmount($s);
-                $grossTotal += $grossAmount;
-                $buyerPaidTotal += $this->settlementBuyerPaidAmount($s);
-                $voucherTokoTotal += $voucherTokoAmount;
-                $voucherPlatformTotal += $this->settlementVoucherPlatformAmount($s);
-                $adCostTotal += (float) $s->ad_cost;
-                $isCompleted = in_array($st, ['COMPLETED', 'SELESAI'], true);
-                $isShipped = in_array($st, ['SHIPPED', 'DIKIRIM']);
-                $isToConfirm = $st === 'TO_CONFIRM_RECEIVE';
-                if ($isCompleted) {
-                    $countSelesai++;
-                }
-                if ($isShipped) {
-                    $countShipped++;
-                }
-                if ($isToConfirm) {
-                    $countToConfirm++;
-                }
-                if ($returnProfit->isCancellation($st) || in_array($st, ['RETURNED', 'REFUND', 'REFUNDED'], true)) {
-                    $countBatal++;
-                }
-                $breakdown = $s->marketplaceFeeBreakdown();
-                $feeTots = $s->marketplaceFeeCategoryTotals($breakdown);
-                $buyerFeeTotal += (float) ($feeTots['buyer'] ?? 0);
-                $platformFeeTotal += (float) ($feeTots['platform'] ?? 0);
-                $adjustmentFeeTotal += (float) ($feeTots['adjustment'] ?? 0);
-                $allFeeTotal += (float) ($feeTots['total'] ?? 0);
-                if (($feeTots['adjustment'] ?? 0) < 0) {
-                    $countPenyesuaian++;
-                }
-
-                $cogs = $s->order ? $s->order->items->sum(fn ($item) => $returnProfit->itemCost($item)) : 0;
-                $isCancelledOrReturned = $returnProfit->isCancellation($st) || in_array($st, ['RETURNED', 'REFUND', 'REFUNDED'], true);
-                $isReturning = $returnProfit->isReturnOrder(
-                    $s->order, $s, isset($returnRequests[$s->order_id]), ! empty($dispositions[$s->order_id])
-                );
-                if ($isReturning) {
-                    $countReturning++;
-                }
-                $assessment = $returnProfit->settlementAssessment($s, $isReturning);
-                $isFinalSettlement = (bool) $s->settlement_time && ! $assessment['unsettled_return'] && ! $assessment['mismatch'];
-                if ($assessment['unsettled_return']) {
-                    $unsettledReturnCount++;
-                    $unsettledReturnRefund += abs((float) $s->drc_adjustable_refund);
-                }
-                if ($assessment['mismatch']) {
-                    $settlementMismatchCount++;
-                }
-
-                if (! $isFinalSettlement && ! $isCancelledOrReturned) {
-                    $countUnsettled++;
-                }
-
-                $recovery = $returnProfit->recovery($s->order?->items ?? [], $dispositions[$s->order_id] ?? [], $isReturning, $s->order?->return_remainder_outcome);
-                $recoveredReturnCogs += $recovery['recovered'];
-                $pendingReturnCogs += $recovery['pending'];
-                $returnCogsLoss += $recovery['loss'];
-                if ($recovery['pending'] > 0) {
-                    $returnReviewCount++;
-                }
-                if ($isReturning) {
-                    $returnRefundRecorded += abs((float) $s->drc_adjustable_refund);
-                }
-                $cogs = max(0, $cogs - $recovery['recovered']);
-                if ($isCancelledOrReturned && ! $isReturning && ! $s->order?->shipped_at) {
-                    $cogs = 0;
-                }
-                $kpiCogs += $cogs;
-
-                $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($s);
-                $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
-                $kpiNet += $this->profitIncomeForSettlement($s, $isReturning, $assessment, $payoutLookup)['income'];
-
-                if ($assessment['mismatch']) {
-                    // A known reconciliation mismatch is excluded until verified.
-                } elseif ($isCancelledOrReturned && ! $isReturning && ! $s->order?->shipped_at) {
-                    // A stale positive payout is not income for an unshipped cancellation.
-                    // Keep an actual negative final charge when one was settled.
-                } elseif (($isCancelledOrReturned || $isReturning) && ! $isFinalSettlement) {
-                    // Do not use a stale payout while a return is still open.
-                } elseif (! $isFinalSettlement && $payoutAmount !== null) {
-                    $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
-                    $affiliateCommission = (float) (
-                        data_get($s->raw_json, 'affiliate_commission')
-                        ?? data_get($s->raw_json, 'affiliate_commission_amount')
-                        ?? data_get($s->raw_json, 'affiliate_fee')
-                        ?? data_get($s->raw_json, 'affiliate_commission_fee')
-                        ?? data_get($s->raw_json, 'seller_affiliate_fee')
-                        ?? 0
-                    );
-                    $impliedMarketplaceFee = max($grossAfterVT - $payoutAmount - $affiliateCommission, 0);
-                    $kpiAffiliate += $affiliateCommission;
-                    $kpiMarketplace += $impliedMarketplaceFee;
-                    $sellerFeeTotal += $impliedMarketplaceFee + $affiliateCommission;
-                } elseif (! $isFinalSettlement && $estimatedEscrowAmount !== null) {
-                    $estimatedShopeeCount++;
-                    $estimateSyncedAt = $s->order?->incomeEstimate?->synced_at;
-                    if ($estimateSyncedAt && (! $estimateLastSyncedAt || $estimateSyncedAt->gt($estimateLastSyncedAt))) {
-                        $estimateLastSyncedAt = $estimateSyncedAt;
+            if ($request->input('tab') === 'semua') {
+                // The KPI covers every matching order, including off-page payouts.
+                $allPayouts = $this->settlementPayoutLookup($metaRows->filter(fn ($s) => ! $s->settlement_time));
+                $meta = $this->originalAllOrdersMeta($metaRows, $request, $allPayouts);
+            } else {
+                $grossTotal = 0.0;
+                $buyerPaidTotal = 0.0;
+                $voucherTokoTotal = 0.0;
+                $voucherPlatformTotal = 0.0;
+                $adCostTotal = 0.0;
+                $embeddedTikTokAds = 0.0;
+                $recoveredReturnCogs = 0.0;
+                $pendingReturnCogs = 0.0;
+                $returnCogsLoss = 0.0;
+                $returnProfit = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
+                $returnOrders = $metaRows->pluck('order')->filter();
+                $dispositions = $returnProfit->dispositions($returnOrders);
+                $returnRequests = $returnProfit->returnOrders($returnOrders);
+                $tiktokStoreIds = array_fill_keys(app(MarketplaceIncomeAdSpendService::class)->tiktokStoreIds(), true);
+                $countSelesai = 0;
+                $countBatal = 0;
+                $countPenyesuaian = 0;
+                $countShipped = 0;
+                $countToConfirm = 0;
+                $countReturning = 0;
+                $returnReviewCount = 0;
+                $unsettledReturnCount = 0;
+                $settlementMismatchCount = 0;
+                $unsettledReturnRefund = 0.0;
+                $returnRefundRecorded = 0.0;
+                $countUnsettled = 0;
+                $sellerFeeTotal = 0.0;
+                $buyerFeeTotal = 0.0;
+                $platformFeeTotal = 0.0;
+                $adjustmentFeeTotal = 0.0;
+                $allFeeTotal = 0.0;
+                $kpiNet = 0.0;
+                $kpiCogs = 0.0;
+                $kpiAffiliate = 0.0;
+                $kpiMarketplace = 0.0;
+                $estimatedShopeeCount = 0;
+                $estimatedManualCount = 0;
+                $estimateLastSyncedAt = null;
+                foreach ($metaRows as $s) {
+                    $st = strtoupper($s->order?->order_status ?? '');
+                    $grossAmount = $this->settlementGrossSalesAmount($s);
+                    $voucherTokoAmount = $this->settlementVoucherTokoAmount($s);
+                    $grossTotal += $grossAmount;
+                    $buyerPaidTotal += $this->settlementBuyerPaidAmount($s);
+                    $voucherTokoTotal += $voucherTokoAmount;
+                    $voucherPlatformTotal += $this->settlementVoucherPlatformAmount($s);
+                    $adCostTotal += (float) $s->ad_cost;
+                    $isCompleted = in_array($st, ['COMPLETED', 'SELESAI'], true);
+                    $isShipped = in_array($st, ['SHIPPED', 'DIKIRIM']);
+                    $isToConfirm = $st === 'TO_CONFIRM_RECEIVE';
+                    if ($isCompleted) {
+                        $countSelesai++;
                     }
-                    $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
-                    $affiliateCommission = (float) (
-                        data_get($s->raw_json, 'affiliate_commission')
-                        ?? data_get($s->raw_json, 'affiliate_commission_amount')
-                        ?? data_get($s->raw_json, 'affiliate_fee')
-                        ?? data_get($s->raw_json, 'affiliate_commission_fee')
-                        ?? data_get($s->raw_json, 'seller_affiliate_fee')
-                        ?? 0
+                    if ($isShipped) {
+                        $countShipped++;
+                    }
+                    if ($isToConfirm) {
+                        $countToConfirm++;
+                    }
+                    if ($returnProfit->isCancellation($st) || in_array($st, ['RETURNED', 'REFUND', 'REFUNDED'], true)) {
+                        $countBatal++;
+                    }
+                    $breakdown = $s->marketplaceFeeBreakdown();
+                    $feeTots = $s->marketplaceFeeCategoryTotals($breakdown);
+                    $buyerFeeTotal += (float) ($feeTots['buyer'] ?? 0);
+                    $platformFeeTotal += (float) ($feeTots['platform'] ?? 0);
+                    $adjustmentFeeTotal += (float) ($feeTots['adjustment'] ?? 0);
+                    $allFeeTotal += (float) ($feeTots['total'] ?? 0);
+                    if (($feeTots['adjustment'] ?? 0) < 0) {
+                        $countPenyesuaian++;
+                    }
+
+                    $cogs = $s->order ? $s->order->items->sum(fn ($item) => $returnProfit->itemCost($item)) : 0;
+                    $isCancelledOrReturned = $returnProfit->isCancellation($st) || in_array($st, ['RETURNED', 'REFUND', 'REFUNDED'], true);
+                    $isReturning = $returnProfit->isReturnOrder(
+                        $s->order, $s, isset($returnRequests[$s->order_id]), ! empty($dispositions[$s->order_id])
                     );
-                    $impliedMarketplaceFee = max($grossAfterVT - $estimatedEscrowAmount - $affiliateCommission, 0);
+                    if ($isReturning) {
+                        $countReturning++;
+                    }
+                    $assessment = $returnProfit->settlementAssessment($s, $isReturning);
+                    $isFinalSettlement = (bool) $s->settlement_time && ! $assessment['unsettled_return'] && ! $assessment['mismatch'];
+                    if ($assessment['unsettled_return']) {
+                        $unsettledReturnCount++;
+                        $unsettledReturnRefund += abs((float) $s->drc_adjustable_refund);
+                    }
+                    if ($assessment['mismatch']) {
+                        $settlementMismatchCount++;
+                    }
 
-                    $kpiAffiliate += $affiliateCommission;
-                    $kpiMarketplace += $impliedMarketplaceFee;
-                    $sellerFeeTotal += $impliedMarketplaceFee + $affiliateCommission;
-                } elseif (! $isFinalSettlement && (float) $s->final_income <= 0) {
-                    $estimatedManualCount++;
-                    $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
+                    if (! $isFinalSettlement && ! $isCancelledOrReturned) {
+                        $countUnsettled++;
+                    }
 
-                    $affiliateCommission = (float) (
-                        data_get($s->raw_json, 'affiliate_commission')
-                        ?? data_get($s->raw_json, 'affiliate_commission_amount')
-                        ?? data_get($s->raw_json, 'affiliate_fee')
-                        ?? data_get($s->raw_json, 'affiliate_commission_fee')
-                        ?? data_get($s->raw_json, 'seller_affiliate_fee')
-                        ?? 0
-                    );
+                    $recovery = $returnProfit->recovery($s->order?->items ?? [], $dispositions[$s->order_id] ?? [], $isReturning, $s->order?->return_remainder_outcome);
+                    $recoveredReturnCogs += $recovery['recovered'];
+                    $pendingReturnCogs += $recovery['pending'];
+                    $returnCogsLoss += $recovery['loss'];
+                    if ($recovery['pending'] > 0) {
+                        $returnReviewCount++;
+                    }
+                    if ($isReturning) {
+                        $returnRefundRecorded += abs((float) $s->drc_adjustable_refund);
+                    }
+                    $cogs = max(0, $cogs - $recovery['recovered']);
+                    if ($isCancelledOrReturned && ! $isReturning && ! $s->order?->shipped_at) {
+                        $cogs = 0;
+                    }
+                    $kpiCogs += $cogs;
 
-                    $estimatedFee = round($grossAfterVT * 0.24);
+                    $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($s);
+                    $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
+                    $kpiNet += $this->profitIncomeForSettlement($s, $isReturning, $assessment, $payoutLookup)['income'];
 
-                    $kpiAffiliate += $affiliateCommission;
-                    $kpiMarketplace += $estimatedFee;
-                    $sellerFeeTotal += $estimatedFee + $affiliateCommission;
-                } else {
-                    $affiliateCommission = (float) (
-                        data_get($s->raw_json, 'affiliate_commission')
-                        ?? data_get($s->raw_json, 'affiliate_commission_amount')
-                        ?? data_get($s->raw_json, 'affiliate_fee')
-                        ?? data_get($s->raw_json, 'affiliate_commission_fee')
-                        ?? data_get($s->raw_json, 'seller_affiliate_fee')
-                        ?? 0
-                    );
-                    $feeSeller = (float) ($feeTots['seller'] ?? 0);
-                    $kpiAffiliate += $affiliateCommission;
-                    $kpiMarketplace += max($feeSeller - $affiliateCommission, 0);
-                    $sellerFeeTotal += $feeSeller;
-                    if ($isFinalSettlement && isset($tiktokStoreIds[(int) $s->store_id])) {
-                        $embeddedTikTokAds += (float) $s->ad_cost;
+                    if ($assessment['mismatch']) {
+                        // A known reconciliation mismatch is excluded until verified.
+                    } elseif ($isCancelledOrReturned && ! $isReturning && ! $s->order?->shipped_at) {
+                        // A stale positive payout is not income for an unshipped cancellation.
+                        // Keep an actual negative final charge when one was settled.
+                    } elseif (($isCancelledOrReturned || $isReturning) && ! $isFinalSettlement) {
+                        // Do not use a stale payout while a return is still open.
+                    } elseif (! $isFinalSettlement && $payoutAmount !== null) {
+                        $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
+                        $affiliateCommission = (float) (
+                            data_get($s->raw_json, 'affiliate_commission')
+                            ?? data_get($s->raw_json, 'affiliate_commission_amount')
+                            ?? data_get($s->raw_json, 'affiliate_fee')
+                            ?? data_get($s->raw_json, 'affiliate_commission_fee')
+                            ?? data_get($s->raw_json, 'seller_affiliate_fee')
+                            ?? 0
+                        );
+                        $impliedMarketplaceFee = max($grossAfterVT - $payoutAmount - $affiliateCommission, 0);
+                        $kpiAffiliate += $affiliateCommission;
+                        $kpiMarketplace += $impliedMarketplaceFee;
+                        $sellerFeeTotal += $impliedMarketplaceFee + $affiliateCommission;
+                    } elseif (! $isFinalSettlement && $estimatedEscrowAmount !== null) {
+                        $estimatedShopeeCount++;
+                        $estimateSyncedAt = $s->order?->incomeEstimate?->synced_at;
+                        if ($estimateSyncedAt && (! $estimateLastSyncedAt || $estimateSyncedAt->gt($estimateLastSyncedAt))) {
+                            $estimateLastSyncedAt = $estimateSyncedAt;
+                        }
+                        $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
+                        $affiliateCommission = (float) (
+                            data_get($s->raw_json, 'affiliate_commission')
+                            ?? data_get($s->raw_json, 'affiliate_commission_amount')
+                            ?? data_get($s->raw_json, 'affiliate_fee')
+                            ?? data_get($s->raw_json, 'affiliate_commission_fee')
+                            ?? data_get($s->raw_json, 'seller_affiliate_fee')
+                            ?? 0
+                        );
+                        $impliedMarketplaceFee = max($grossAfterVT - $estimatedEscrowAmount - $affiliateCommission, 0);
+
+                        $kpiAffiliate += $affiliateCommission;
+                        $kpiMarketplace += $impliedMarketplaceFee;
+                        $sellerFeeTotal += $impliedMarketplaceFee + $affiliateCommission;
+                    } elseif (! $isFinalSettlement && (float) $s->final_income <= 0) {
+                        $estimatedManualCount++;
+                        $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
+
+                        $affiliateCommission = (float) (
+                            data_get($s->raw_json, 'affiliate_commission')
+                            ?? data_get($s->raw_json, 'affiliate_commission_amount')
+                            ?? data_get($s->raw_json, 'affiliate_fee')
+                            ?? data_get($s->raw_json, 'affiliate_commission_fee')
+                            ?? data_get($s->raw_json, 'seller_affiliate_fee')
+                            ?? 0
+                        );
+
+                        $estimatedFee = round($grossAfterVT * 0.24);
+
+                        $kpiAffiliate += $affiliateCommission;
+                        $kpiMarketplace += $estimatedFee;
+                        $sellerFeeTotal += $estimatedFee + $affiliateCommission;
+                    } else {
+                        $affiliateCommission = (float) (
+                            data_get($s->raw_json, 'affiliate_commission')
+                            ?? data_get($s->raw_json, 'affiliate_commission_amount')
+                            ?? data_get($s->raw_json, 'affiliate_fee')
+                            ?? data_get($s->raw_json, 'affiliate_commission_fee')
+                            ?? data_get($s->raw_json, 'seller_affiliate_fee')
+                            ?? 0
+                        );
+                        $feeSeller = (float) ($feeTots['seller'] ?? 0);
+                        $kpiAffiliate += $affiliateCommission;
+                        $kpiMarketplace += max($feeSeller - $affiliateCommission, 0);
+                        $sellerFeeTotal += $feeSeller;
+                        if ($isFinalSettlement && isset($tiktokStoreIds[(int) $s->store_id])) {
+                            $embeddedTikTokAds += (float) $s->ad_cost;
+                        }
                     }
                 }
+
+                $grossAfterVoucher = max($grossTotal - ($voucherTokoTotal + $voucherPlatformTotal), 0);
+                $grossAfterVoucherToko = max($grossTotal - $voucherTokoTotal, 0);
+                $feePercent = $grossAfterVoucherToko > 0 ? round(($sellerFeeTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
+                $feePercentToko = $grossAfterVoucherToko > 0 ? round(($sellerFeeTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
+
+                $meta = [
+                    'kpi_count' => (int) $metaRows->count(),
+                    'kpi_count_selesai' => $countSelesai,
+                    'kpi_count_batal' => $countBatal,
+                    'kpi_count_penyesuaian' => $countPenyesuaian,
+                    'kpi_count_shipped' => $countShipped,
+                    'kpi_count_to_confirm' => $countToConfirm,
+                    'kpi_count_returning' => $countReturning,
+                    'kpi_count_unsettled' => $countUnsettled,
+                    'kpi_gross' => $grossTotal,
+                    'kpi_buyer_paid' => $buyerPaidTotal,
+                    'kpi_voucher' => $voucherTokoTotal + $voucherPlatformTotal,
+                    'kpi_voucher_toko' => $voucherTokoTotal,
+                    'kpi_voucher_platform' => $voucherPlatformTotal,
+                    'kpi_gross_after_voucher' => $grossAfterVoucher,
+                    'kpi_gross_after_voucher_toko' => $grossAfterVoucherToko,
+                    'kpi_net' => $kpiNet,
+                    'kpi_cogs' => $kpiCogs,
+                    'kpi_return_unsettled_count' => $unsettledReturnCount,
+                    'kpi_return_refund_unsettled' => $unsettledReturnRefund,
+                    'kpi_settlement_mismatch_count' => $settlementMismatchCount,
+                    'kpi_profit_is_provisional' => $returnReviewCount > 0 || $unsettledReturnCount > 0 || $settlementMismatchCount > 0 || $countUnsettled > 0,
+                    'kpi_return_review_count' => $returnReviewCount,
+                    'kpi_return_refund_recorded' => $returnRefundRecorded,
+                    'kpi_return_cogs_recovered' => $recoveredReturnCogs,
+                    'kpi_return_cogs_loss' => $returnCogsLoss,
+                    'kpi_return_cogs_pending_review' => $pendingReturnCogs,
+                    'kpi_gross_profit' => $kpiNet - $kpiCogs,
+                    'kpi_aov' => $metaRows->count() > 0 ? round($buyerPaidTotal / $metaRows->count()) : 0,
+                    'kpi_fees' => $sellerFeeTotal,
+                    'kpi_affiliate' => $kpiAffiliate,
+                    'kpi_marketplace' => $kpiMarketplace,
+                    'kpi_seller_burden' => $sellerFeeTotal,
+                    'kpi_buyer_burden' => $buyerFeeTotal,
+                    'kpi_platform_burden' => $platformFeeTotal,
+                    'kpi_adjustment_total' => $adjustmentFeeTotal,
+                    'kpi_total_burden' => $allFeeTotal,
+                    'kpi_ad_cost' => $adCostTotal,
+                    'kpi_fee_pct' => $feePercent,
+                    'kpi_fee_pct_toko' => $feePercentToko,
+                    'estimate_shopee_count' => $estimatedShopeeCount,
+                    'estimate_manual_count' => $estimatedManualCount,
+                    'estimate_last_synced_at' => $estimateLastSyncedAt?->toISOString(),
+                    ...app(MarketplaceIncomeAdSpendService::class)->profitSummary(
+                        $request, $kpiNet - $kpiCogs, $embeddedTikTokAds,
+                        app(MarketplaceIncomeAdSpendService::class)->selectedOrderCounts($metaRows)
+                    ),
+                ];
             }
-
-            $grossAfterVoucher = max($grossTotal - ($voucherTokoTotal + $voucherPlatformTotal), 0);
-            $grossAfterVoucherToko = max($grossTotal - $voucherTokoTotal, 0);
-            $feePercent = $grossAfterVoucherToko > 0 ? round(($sellerFeeTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
-            $feePercentToko = $grossAfterVoucherToko > 0 ? round(($sellerFeeTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
-
-            $meta = [
-                'kpi_count' => (int) $metaRows->count(),
-                'kpi_count_selesai' => $countSelesai,
-                'kpi_count_batal' => $countBatal,
-                'kpi_count_penyesuaian' => $countPenyesuaian,
-                'kpi_count_shipped' => $countShipped,
-                'kpi_count_to_confirm' => $countToConfirm,
-                'kpi_count_returning' => $countReturning,
-                'kpi_count_unsettled' => $countUnsettled,
-                'kpi_gross' => $grossTotal,
-                'kpi_buyer_paid' => $buyerPaidTotal,
-                'kpi_voucher' => $voucherTokoTotal + $voucherPlatformTotal,
-                'kpi_voucher_toko' => $voucherTokoTotal,
-                'kpi_voucher_platform' => $voucherPlatformTotal,
-                'kpi_gross_after_voucher' => $grossAfterVoucher,
-                'kpi_gross_after_voucher_toko' => $grossAfterVoucherToko,
-                'kpi_net' => $kpiNet,
-                'kpi_cogs' => $kpiCogs,
-                'kpi_return_unsettled_count' => $unsettledReturnCount,
-                'kpi_return_refund_unsettled' => $unsettledReturnRefund,
-                'kpi_settlement_mismatch_count' => $settlementMismatchCount,
-                'kpi_profit_is_provisional' => $returnReviewCount > 0 || $unsettledReturnCount > 0 || $settlementMismatchCount > 0 || $countUnsettled > 0,
-                'kpi_return_review_count' => $returnReviewCount,
-                'kpi_return_refund_recorded' => $returnRefundRecorded,
-                'kpi_return_cogs_recovered' => $recoveredReturnCogs,
-                'kpi_return_cogs_loss' => $returnCogsLoss,
-                'kpi_return_cogs_pending_review' => $pendingReturnCogs,
-                'kpi_gross_profit' => $kpiNet - $kpiCogs,
-                'kpi_aov' => $metaRows->count() > 0 ? round($buyerPaidTotal / $metaRows->count()) : 0,
-                'kpi_fees' => $sellerFeeTotal,
-                'kpi_affiliate' => $kpiAffiliate,
-                'kpi_marketplace' => $kpiMarketplace,
-                'kpi_seller_burden' => $sellerFeeTotal,
-                'kpi_buyer_burden' => $buyerFeeTotal,
-                'kpi_platform_burden' => $platformFeeTotal,
-                'kpi_adjustment_total' => $adjustmentFeeTotal,
-                'kpi_total_burden' => $allFeeTotal,
-                'kpi_ad_cost' => $adCostTotal,
-                'kpi_fee_pct' => $feePercent,
-                'kpi_fee_pct_toko' => $feePercentToko,
-                'estimate_shopee_count' => $estimatedShopeeCount,
-                'estimate_manual_count' => $estimatedManualCount,
-                'estimate_last_synced_at' => $estimateLastSyncedAt?->toISOString(),
-                ...app(MarketplaceIncomeAdSpendService::class)->profitSummary(
-                    $request, $kpiNet - $kpiCogs, $embeddedTikTokAds,
-                    app(MarketplaceIncomeAdSpendService::class)->selectedOrderCounts($metaRows)
-                ),
-            ];
         } else {
             $meta = null; // Frontend can preserve previous KPI state on page change
         }
@@ -4417,6 +4423,211 @@ class MarketplaceController extends Controller
             'paginator' => $paginator,
             'meta' => $meta,
         ]);
+    }
+
+    /**
+     * Keep the original Semua Order KPI calculation isolated from other tabs.
+     */
+    private function originalAllOrdersMeta($metaRows, Request $request, array $payoutLookup): array
+    {
+        $grossTotal = 0.0;
+        $buyerPaidTotal = 0.0;
+        $voucherTokoTotal = 0.0;
+        $voucherPlatformTotal = 0.0;
+        $adCostTotal = 0.0;
+        $countSelesai = 0;
+        $countBatal = 0;
+        $countPenyesuaian = 0;
+        $countShipped = 0;
+        $countToConfirm = 0;
+        $countReturning = 0;
+        $countUnsettled = 0;
+        $sellerFeeTotal = 0.0;
+        $buyerFeeTotal = 0.0;
+        $platformFeeTotal = 0.0;
+        $adjustmentFeeTotal = 0.0;
+        $allFeeTotal = 0.0;
+        $kpiNet = 0.0;
+        $kpiCogs = 0.0;
+        $kpiAffiliate = 0.0;
+        $kpiMarketplace = 0.0;
+        $estimatedShopeeCount = 0;
+        $estimatedManualCount = 0;
+        $estimateLastSyncedAt = null;
+        foreach ($metaRows as $s) {
+            $st = strtoupper($s->order?->order_status ?? '');
+            $grossAmount = $this->settlementGrossSalesAmount($s);
+            $voucherTokoAmount = $this->settlementVoucherTokoAmount($s);
+            $grossTotal += $grossAmount;
+            $buyerPaidTotal += $this->settlementBuyerPaidAmount($s);
+            $voucherTokoTotal += $voucherTokoAmount;
+            $voucherPlatformTotal += $this->settlementVoucherPlatformAmount($s);
+            $adCostTotal += (float) $s->ad_cost;
+            $isCompleted = in_array($st, ['COMPLETED', 'SELESAI'], true);
+            $isShipped = in_array($st, ['SHIPPED', 'DIKIRIM']);
+            $isToConfirm = $st === 'TO_CONFIRM_RECEIVE';
+            $isReturning = in_array($st, ['TO_RETURN', 'RETURNING']);
+            if ($isCompleted) {
+                $countSelesai++;
+            }
+            if ($isShipped) {
+                $countShipped++;
+            }
+            if ($isToConfirm) {
+                $countToConfirm++;
+            }
+            if ($isReturning) {
+                $countReturning++;
+            }
+            if (in_array($st, ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND'])) {
+                $countBatal++;
+            }
+            $breakdown = $s->marketplaceFeeBreakdown();
+            $feeTots = $s->marketplaceFeeCategoryTotals($breakdown);
+            $buyerFeeTotal += (float) ($feeTots['buyer'] ?? 0);
+            $platformFeeTotal += (float) ($feeTots['platform'] ?? 0);
+            $adjustmentFeeTotal += (float) ($feeTots['adjustment'] ?? 0);
+            $allFeeTotal += (float) ($feeTots['total'] ?? 0);
+            if (($feeTots['adjustment'] ?? 0) < 0) {
+                $countPenyesuaian++;
+            }
+
+            $cogs = $s->order ? $s->order->items->sum(function ($item) {
+                return (float) $item->hpp_snapshot * (float) $item->qty;
+            }) : 0;
+            $isCancelledOrReturned = in_array($st, ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
+            $isReturning = in_array($st, ['TO_RETURN', 'RETURNING']);
+            $isFinalSettlement = (bool) $s->settlement_time;
+
+            if (! $isFinalSettlement && ! $isCancelledOrReturned) {
+                $countUnsettled++;
+            }
+
+            if ($isCancelledOrReturned) {
+                $cogs = 0;
+            }
+            $kpiCogs += $cogs;
+
+            $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($s);
+            $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
+
+            if ($isCancelledOrReturned || $isReturning) {
+                // Jika batal/return atau sedang dikembalikan, maka tidak ada pendapatan dan potongan.
+            } elseif (! $isFinalSettlement && $payoutAmount !== null) {
+                $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
+                $affiliateCommission = (float) (
+                    data_get($s->raw_json, 'affiliate_commission')
+                    ?? data_get($s->raw_json, 'affiliate_commission_amount')
+                    ?? data_get($s->raw_json, 'affiliate_fee')
+                    ?? data_get($s->raw_json, 'affiliate_commission_fee')
+                    ?? data_get($s->raw_json, 'seller_affiliate_fee')
+                    ?? 0
+                );
+                $impliedMarketplaceFee = max($grossAfterVT - $payoutAmount - $affiliateCommission, 0);
+                $kpiAffiliate += $affiliateCommission;
+                $kpiMarketplace += $impliedMarketplaceFee;
+                $sellerFeeTotal += $impliedMarketplaceFee + $affiliateCommission;
+                $kpiNet += $payoutAmount;
+            } elseif (! $isFinalSettlement && $estimatedEscrowAmount !== null) {
+                $estimatedShopeeCount++;
+                $estimateSyncedAt = $s->order?->incomeEstimate?->synced_at;
+                if ($estimateSyncedAt && (! $estimateLastSyncedAt || $estimateSyncedAt->gt($estimateLastSyncedAt))) {
+                    $estimateLastSyncedAt = $estimateSyncedAt;
+                }
+                $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
+                $affiliateCommission = (float) (
+                    data_get($s->raw_json, 'affiliate_commission')
+                    ?? data_get($s->raw_json, 'affiliate_commission_amount')
+                    ?? data_get($s->raw_json, 'affiliate_fee')
+                    ?? data_get($s->raw_json, 'affiliate_commission_fee')
+                    ?? data_get($s->raw_json, 'seller_affiliate_fee')
+                    ?? 0
+                );
+                $impliedMarketplaceFee = max($grossAfterVT - $estimatedEscrowAmount - $affiliateCommission, 0);
+
+                $kpiAffiliate += $affiliateCommission;
+                $kpiMarketplace += $impliedMarketplaceFee;
+                $sellerFeeTotal += $impliedMarketplaceFee + $affiliateCommission;
+                $kpiNet += $estimatedEscrowAmount;
+            } elseif (! $isFinalSettlement && (float) $s->final_income <= 0) {
+                $estimatedManualCount++;
+                $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
+
+                $affiliateCommission = (float) (
+                    data_get($s->raw_json, 'affiliate_commission')
+                    ?? data_get($s->raw_json, 'affiliate_commission_amount')
+                    ?? data_get($s->raw_json, 'affiliate_fee')
+                    ?? data_get($s->raw_json, 'affiliate_commission_fee')
+                    ?? data_get($s->raw_json, 'seller_affiliate_fee')
+                    ?? 0
+                );
+
+                $estimatedFee = round($grossAfterVT * 0.24);
+                $estimatedNet = max($grossAfterVT - $estimatedFee - $affiliateCommission, 0);
+
+                $kpiAffiliate += $affiliateCommission;
+                $kpiMarketplace += $estimatedFee;
+                $sellerFeeTotal += $estimatedFee + $affiliateCommission;
+                $kpiNet += $estimatedNet;
+            } else {
+                $affiliateCommission = (float) (
+                    data_get($s->raw_json, 'affiliate_commission')
+                    ?? data_get($s->raw_json, 'affiliate_commission_amount')
+                    ?? data_get($s->raw_json, 'affiliate_fee')
+                    ?? data_get($s->raw_json, 'affiliate_commission_fee')
+                    ?? data_get($s->raw_json, 'seller_affiliate_fee')
+                    ?? 0
+                );
+                $feeSeller = (float) ($feeTots['seller'] ?? 0);
+                $kpiAffiliate += $affiliateCommission;
+                $kpiMarketplace += max($feeSeller - $affiliateCommission, 0);
+                $sellerFeeTotal += $feeSeller;
+                $kpiNet += (float) $s->final_income;
+            }
+        }
+
+        $grossAfterVoucher = max($grossTotal - ($voucherTokoTotal + $voucherPlatformTotal), 0);
+        $grossAfterVoucherToko = max($grossTotal - $voucherTokoTotal, 0);
+        $feePercent = $grossAfterVoucherToko > 0 ? round(($sellerFeeTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
+        $feePercentToko = $grossAfterVoucherToko > 0 ? round(($sellerFeeTotal / $grossAfterVoucherToko) * 100, 1) : 0.0;
+
+        $meta = [
+            'kpi_count' => (int) $metaRows->count(),
+            'kpi_count_selesai' => $countSelesai,
+            'kpi_count_batal' => $countBatal,
+            'kpi_count_penyesuaian' => $countPenyesuaian,
+            'kpi_count_shipped' => $countShipped,
+            'kpi_count_to_confirm' => $countToConfirm,
+            'kpi_count_returning' => $countReturning,
+            'kpi_count_unsettled' => $countUnsettled,
+            'kpi_gross' => $grossTotal,
+            'kpi_buyer_paid' => $buyerPaidTotal,
+            'kpi_voucher' => $voucherTokoTotal + $voucherPlatformTotal,
+            'kpi_voucher_toko' => $voucherTokoTotal,
+            'kpi_voucher_platform' => $voucherPlatformTotal,
+            'kpi_gross_after_voucher' => $grossAfterVoucher,
+            'kpi_gross_after_voucher_toko' => $grossAfterVoucherToko,
+            'kpi_net' => $kpiNet,
+            'kpi_cogs' => $kpiCogs,
+            'kpi_gross_profit' => $kpiNet - $kpiCogs,
+            'kpi_aov' => $metaRows->count() > 0 ? round($buyerPaidTotal / $metaRows->count()) : 0,
+            'kpi_fees' => $sellerFeeTotal,
+            'kpi_affiliate' => $kpiAffiliate,
+            'kpi_marketplace' => $kpiMarketplace,
+            'kpi_seller_burden' => $sellerFeeTotal,
+            'kpi_buyer_burden' => $buyerFeeTotal,
+            'kpi_platform_burden' => $platformFeeTotal,
+            'kpi_adjustment_total' => $adjustmentFeeTotal,
+            'kpi_total_burden' => $allFeeTotal,
+            'kpi_ad_cost' => $adCostTotal,
+            'kpi_fee_pct' => $feePercent,
+            'kpi_fee_pct_toko' => $feePercentToko,
+            'estimate_shopee_count' => $estimatedShopeeCount,
+            'estimate_manual_count' => $estimatedManualCount,
+            'estimate_last_synced_at' => $estimateLastSyncedAt?->toISOString(),
+            ...app(MarketplaceIncomeAdSpendService::class)->originalAllOrdersProfitSummary($request, $kpiNet - $kpiCogs),
+        ];
+        return $meta;
     }
 
     /**
