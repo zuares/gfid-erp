@@ -132,6 +132,12 @@
                     $orderStatus = strtoupper((string) ($order->order_status ?: $order->status));
                     $failedDelivery = (bool) $order->review_failed_delivery;
                     $warehouseReceipt = $row['warehouse_receipt'] ?? null;
+                    $hasReturnNumber = $row['returns']->contains(fn ($return) => filled($return->return_sn));
+                    $orderNumber = $order->channel_order_id ?: $order->external_order_id;
+                    $firstItem = $row['items']->first();
+                    $received = $warehouseReceipt['received_qty'] ?? 0;
+                    $expected = $warehouseReceipt['expected_qty'] ?? 0;
+                    $complete = $received > 0 && $received >= $expected;
                 @endphp
                 <article class="rr-order">
                     <header class="rr-order-row">
@@ -150,13 +156,11 @@
                         </div>
                         <div class="rr-cell">
                             <span class="rr-mobile-label">Nomor / Resi</span>
-                            @php($hasReturnNumber = $row['returns']->contains(fn ($return) => filled($return->return_sn)))
                             @foreach ($row['returns'] as $return)
                                 @if (filled($return->return_sn))
                                     <h3>@include('marketplace.partials.return-review-copy', ['value' => $return->return_sn, 'label' => 'nomor retur'])</h3>
                                 @endif
                             @endforeach
-                            @php($orderNumber = $order->channel_order_id ?: $order->external_order_id)
                             @if (filled($orderNumber))
                                 @if ($hasReturnNumber)<small>@else<h3>@endif
                                     @include('marketplace.partials.return-review-copy', ['value' => $orderNumber, 'label' => 'nomor pesanan'])
@@ -187,7 +191,6 @@
                         <div class="rr-cell">
                             <span class="rr-mobile-label">Produk</span>
                             @if ($row['items']->isNotEmpty())
-                                @php($firstItem = $row['items']->first())
                                 @include('marketplace.partials.return-review-product', ['item' => $firstItem])
                                 @if ($row['items']->count() > 1)
                                     <small>+{{ $row['items']->count() - 1 }} produk</small>
@@ -200,23 +203,34 @@
                             <span class="rr-mobile-label">HPP ditinjau</span>
                             <strong>{{ $rupiah($row['recovery']['pending']) }}</strong>
                         </div>
-                        <div class="rr-cell">
+                        <div class="rr-cell rr-status-cell">
                             <span class="rr-mobile-label">Status</span>
                             @if ($warehouseReceipt)
-                                @if ($warehouseReceipt['received_qty'] > 0)
-                                    <x-gf.badge :tone="$warehouseReceipt['received_qty'] >= $warehouseReceipt['expected_qty'] ? 'success' : 'warning'">
-                                        {{ $warehouseReceipt['received_qty'] >= $warehouseReceipt['expected_qty'] ? 'Diterima WH-RTS' : 'Sebagian diterima WH-RTS' }}
+                                <div class="rr-status-stack">
+                                    <x-gf.badge class="rr-status-badge" :tone="$complete ? 'success' : 'warning'">
+                                        <i class="bi {{ $complete ? 'bi-check-circle' : ($received > 0 ? 'bi-box-seam' : 'bi-clock') }}" aria-hidden="true"></i>
+                                        {{ $complete ? 'Diterima WH-RTS' : ($received > 0 ? 'Sebagian diterima' : 'Menunggu posting') }}
                                     </x-gf.badge>
-                                    <small>{{ $warehouseReceipt['received_qty'] }} / {{ $warehouseReceipt['expected_qty'] }} item diposting</small>
-                                @endif
-                                @if ($warehouseReceipt['pending_qty'] > 0)
-                                    <x-gf.badge tone="warning">Menunggu posting WH-RTS</x-gf.badge>
-                                    <small>{{ $warehouseReceipt['pending_qty'] }} item sudah discan</small>
-                                @endif
+                                    <small class="rr-status-meta">
+                                        @if ($received > 0)
+                                            {{ $received }}/{{ $expected }} item · WH-RTS
+                                        @else
+                                            {{ $warehouseReceipt['pending_qty'] }} item discan · WH-RTS
+                                        @endif
+                                    </small>
+                                    @if ($received > 0 && $warehouseReceipt['pending_qty'] > 0)
+                                        <small class="rr-status-meta">{{ $warehouseReceipt['pending_qty'] }} item menunggu posting</small>
+                                    @endif
+                                    @if ($row['state'] === 'pending')
+                                        <small class="rr-status-meta">Keuangan perlu ditinjau</small>
+                                    @endif
+                                </div>
+                            @else
+                                <x-gf.badge class="rr-status-badge" :tone="$row['state'] === 'pending' ? 'warning' : 'success'">
+                                    <i class="bi {{ $row['state'] === 'pending' ? 'bi-clock' : 'bi-check-circle' }}" aria-hidden="true"></i>
+                                    {{ $row['state'] === 'pending' ? 'Perlu ditinjau' : 'Sudah ditinjau' }}
+                                </x-gf.badge>
                             @endif
-                            <x-gf.badge :tone="$row['state'] === 'pending' ? 'warning' : 'success'">
-                                {{ $row['state'] === 'pending' ? (($warehouseReceipt['received_qty'] ?? 0) > 0 ? 'Keuangan perlu ditinjau' : 'Perlu ditinjau') : 'Sudah ditinjau' }}
-                            </x-gf.badge>
                         </div>
                         <div class="rr-order-actions">
                             @if ($failedDelivery)

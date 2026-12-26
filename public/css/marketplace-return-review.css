@@ -140,6 +140,12 @@
 .return-review .rr-cell h3 { color: var(--rr-brand); }
 .return-review .rr-cell small { display: block; color: var(--rr-muted); font-size: .78rem; margin-top: .15rem; }
 .return-review .rr-cell .rr-identifier-label { margin-top: .35rem; font-size: .68rem; font-weight: 600; }
+.return-review .rr-status-stack { display: grid; justify-items: start; gap: .2rem; }
+.return-review .rr-status-badge { display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; }
+.return-review .rr-status-badge i { flex: 0 0 auto; font-size: .85rem; }
+.return-review .rr-status-badge.gf-badge--success i { color: var(--gf-color-success); }
+.return-review .rr-status-badge.gf-badge--warning i { color: var(--gf-color-warning); }
+.return-review .rr-cell .rr-status-meta { margin: 0; line-height: 1.35; }
 .return-review .rr-store-detail { display: flex; align-items: center; gap: .45rem; min-width: 0; }
 .return-review .rr-store-detail > div { min-width: 0; }
 .return-review .rr-expand { display: inline-grid; place-items: center; flex: 0 0 auto; width: 32px; height: 32px; border: 1px solid var(--rr-line); border-radius: 8px; background: var(--rr-soft); color: var(--rr-muted); }
