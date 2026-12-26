@@ -93,16 +93,30 @@ class MarketplaceIncomeAdSpendService
 
         // A store with orders but no advertising source has unknown spend.
         // A recorded daily zero is valid evidence of zero spend.
-        $orderCounts = ($useOrderDates || (! $from && ! $to))
-            ? DB::table('marketplace_orders as mo')->whereIn('mo.store_id', $stores)
-                ->when($from, fn ($q) => $q->whereRaw('COALESCE(mo.ordered_at, mo.order_date) >= ?', [$from]))
-                ->when($to, fn ($q) => $q->whereRaw('COALESCE(mo.ordered_at, mo.order_date) <= ?', [$to.' 23:59:59.999999']))
-                ->selectRaw('mo.store_id as store_id, COUNT(*) as total')->groupBy('mo.store_id')->pluck('total', 'store_id')
-            : DB::table('marketplace_order_settlements as ms')->whereIn('ms.store_id', $stores)
+        if ($useOrderDates || (! $from && ! $to)) {
+            $countOrders = static function ($query) {
+                return $query->selectRaw('mo.store_id as store_id, COUNT(*) as total')
+                    ->groupBy('mo.store_id')->pluck('total', 'store_id');
+            };
+            $ordered = DB::table('marketplace_orders as mo')->whereIn('mo.store_id', $stores)
+                ->whereNotNull('mo.ordered_at')
+                ->when($from, fn ($q) => $q->where('mo.ordered_at', '>=', $from))
+                ->when($to, fn ($q) => $q->where('mo.ordered_at', '<=', $to.' 23:59:59.999999'));
+            $fallback = DB::table('marketplace_orders as mo')->whereIn('mo.store_id', $stores)
+                ->whereNull('mo.ordered_at')
+                ->when($from, fn ($q) => $q->where('mo.order_date', '>=', $from))
+                ->when($to, fn ($q) => $q->where('mo.order_date', '<=', $to.' 23:59:59.999999'));
+            $orderCounts = $countOrders($ordered);
+            foreach ($countOrders($fallback) as $storeId => $count) {
+                $orderCounts[$storeId] = ($orderCounts[$storeId] ?? 0) + $count;
+            }
+        } else {
+            $orderCounts = DB::table('marketplace_order_settlements as ms')->whereIn('ms.store_id', $stores)
                 ->when($from, fn ($q) => $q->where('ms.settlement_time', '>=', $from))
                 ->when($to, fn ($q) => $q->where('ms.settlement_time', '<=', $to.' 23:59:59.999999'))
                 ->selectRaw('ms.store_id as store_id, COUNT(DISTINCT ms.order_id) as total')
                 ->groupBy('ms.store_id')->pluck('total', 'store_id');
+        }
         $expectedStores = $orderCounts->keys();
         $spendByStore = [];
         $coveredStores = collect();

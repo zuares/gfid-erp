@@ -4047,6 +4047,9 @@ class MarketplaceController extends Controller
                 && in_array($sortBy, ['settlement_time', 'ordered_at', 'buyer_payment_amount'], true)) {
                 return $this->paginateIncomeRows($query, $pendingOrdersQuery, $request, $sortBy, $sortDir);
             }
+            if ($summaryOnly && $allOrders) {
+                return $this->summarizeAllIncomeRows($query, $pendingOrdersQuery, $request);
+            }
 
             $pendingRows = $pendingOrdersQuery->get()->map(fn (MarketplaceOrder $order) => $this->pendingIncomeSettlement($order));
         }
@@ -4472,10 +4475,52 @@ class MarketplaceController extends Controller
         return response()->json(['paginator' => $ids, 'meta' => null]);
     }
 
+    private function summarizeAllIncomeRows($settlements, $pendingOrders, Request $request): JsonResponse
+    {
+        $totals = [];
+        $lastSyncedAt = null;
+        $summarizeBatch = function ($batch) use ($request, &$totals, &$lastSyncedAt): void {
+            $rows = $batch->reject(fn ($row) => $this->isBookingOnlySettlement($row))->values();
+            if ($rows->isEmpty()) {
+                return;
+            }
+            $payouts = $this->settlementPayoutLookup($rows->filter(fn ($row) => ! $row->settlement_time));
+            $meta = $this->originalAllOrdersMeta($rows, $request, $payouts, false);
+            foreach ($meta as $key => $value) {
+                if (is_int($value) || is_float($value)) {
+                    $totals[$key] = ($totals[$key] ?? 0) + $value;
+                }
+            }
+            if ($meta['estimate_last_synced_at'] && (! $lastSyncedAt || $meta['estimate_last_synced_at'] > $lastSyncedAt)) {
+                $lastSyncedAt = $meta['estimate_last_synced_at'];
+            }
+        };
+        (clone $settlements)->reorder()->chunkById(500, $summarizeBatch, 'marketplace_order_settlements.id', 'id');
+        (clone $pendingOrders)->reorder()->chunkById(500, function ($orders) use ($summarizeBatch): void {
+            $summarizeBatch($orders->map(fn (MarketplaceOrder $order) => $this->pendingIncomeSettlement($order)));
+        }, 'marketplace_orders.id', 'id');
+
+        $totals += $this->originalAllOrdersMeta(collect(), $request, [], false);
+        $gross = $totals['kpi_gross'];
+        $voucherToko = $totals['kpi_voucher_toko'];
+        $totals['kpi_gross_after_voucher'] = max($gross - $totals['kpi_voucher'], 0);
+        $totals['kpi_gross_after_voucher_toko'] = max($gross - $voucherToko, 0);
+        $totals['kpi_gross_profit'] = $totals['kpi_net'] - $totals['kpi_cogs'];
+        $totals['kpi_aov'] = $totals['kpi_count'] > 0 ? round($totals['kpi_buyer_paid'] / $totals['kpi_count']) : 0;
+        $totals['kpi_fee_pct'] = $totals['kpi_gross_after_voucher_toko'] > 0
+            ? round($totals['kpi_fees'] / $totals['kpi_gross_after_voucher_toko'] * 100, 1) : 0.0;
+        $totals['kpi_fee_pct_toko'] = $totals['kpi_fee_pct'];
+        $totals['estimate_last_synced_at'] = $lastSyncedAt;
+        $totals += app(MarketplaceIncomeAdSpendService::class)
+            ->originalAllOrdersProfitSummary($request, $totals['kpi_gross_profit']);
+
+        return response()->json(['paginator' => null, 'meta' => $totals]);
+    }
+
     /**
      * Keep the original Semua Order KPI calculation isolated from other tabs.
      */
-    private function originalAllOrdersMeta($metaRows, Request $request, array $payoutLookup): array
+    private function originalAllOrdersMeta($metaRows, Request $request, array $payoutLookup, bool $includeAds = true): array
     {
         $grossTotal = 0.0;
         $buyerPaidTotal = 0.0;
@@ -4672,7 +4717,7 @@ class MarketplaceController extends Controller
             'estimate_shopee_count' => $estimatedShopeeCount,
             'estimate_manual_count' => $estimatedManualCount,
             'estimate_last_synced_at' => $estimateLastSyncedAt?->toISOString(),
-            ...app(MarketplaceIncomeAdSpendService::class)->originalAllOrdersProfitSummary($request, $kpiNet - $kpiCogs),
+            ...($includeAds ? app(MarketplaceIncomeAdSpendService::class)->originalAllOrdersProfitSummary($request, $kpiNet - $kpiCogs) : []),
         ];
         return $meta;
     }

@@ -3075,6 +3075,49 @@
         loadIncomeDetail();
     };
 
+    const kpiIds = ['kpiCount', 'kpiCountSelesai', 'kpiCountBatal', 'kpiCountPenyesuaian', 'kpiGross', 'kpiGrossNetToko', 'kpiGrossBuyerPaid', 'kpiVoucher', 'kpiVoucherToko', 'kpiVoucherPlatform', 'kpiFeeTotal', 'kpiAovPembeli', 'kpiAffiliate', 'kpiMarketplace', 'kpiNetPayout', 'kpiCogs', 'kpiGrossProfit'];
+    let incomeSummaryAttempt = 0;
+
+    async function loadIncomeSummary(controller) {
+        const attempt = ++incomeSummaryAttempt;
+        const params = buildParams();
+        params.set('page', '1');
+        params.set('summary_only', '1');
+        params.set('include_meta', '1');
+        const note = $('kpiSummaryNote');
+        if (note) note.textContent = 'Memuat ringkasan…';
+        const startedAt = performance.now();
+        let summary;
+        try {
+            summary = await api('/api/marketplace/settlements?' + params.toString(), { signal: controller.signal });
+            if (controller !== incomeRequestController || attempt !== incomeSummaryAttempt) return;
+            if (!summary?.meta) throw new Error('Respons API tidak memiliki ringkasan.');
+        } catch (e) {
+            if (e.name === 'AbortError' || controller !== incomeRequestController || attempt !== incomeSummaryAttempt) return;
+            lastMeta = null;
+            console.error('API ringkasan penghasilan gagal', { status: e.status || null, duration_ms: Math.round(performance.now() - startedAt), error: e });
+            kpiIds.forEach(id => { if ($(id)) $(id).textContent = '—'; });
+            if (note) note.innerHTML = (e.status ? `API ringkasan gagal (HTTP ${e.status}). ` : 'API ringkasan gagal. ')
+                + '<button type="button" class="btn btn-sm btn-light border" onclick="retryIncomeSummary()">Coba lagi</button>';
+            return;
+        }
+        try {
+            if (controller !== incomeRequestController || attempt !== incomeSummaryAttempt) return;
+            renderKpi(summary.meta);
+            updateIncomeModeLabels(summary.meta);
+            lastMeta = summary.meta;
+        } catch (e) {
+            lastMeta = null;
+            console.error('Tampilan KPI penghasilan gagal', e);
+            if (note) note.innerHTML = 'Tampilan KPI gagal. <button type="button" class="btn btn-sm btn-light border" onclick="retryIncomeSummary()">Coba lagi</button>';
+        }
+    }
+
+    window.retryIncomeSummary = function () {
+        if (currentTab === 'produk' || !incomeRequestController) return;
+        loadIncomeSummary(incomeRequestController);
+    };
+
     window.loadIncomeDetail = async function () {
         incomeRequestController?.abort();
         const controller = new AbortController();
@@ -3090,7 +3133,6 @@
                 <div class="skeleton-box mb-2" style="height:60px; width:100%;"></div>
             </div>`;
 
-        const kpiIds = ['kpiCount', 'kpiCountSelesai', 'kpiCountBatal', 'kpiCountPenyesuaian', 'kpiGross', 'kpiGrossNetToko', 'kpiGrossBuyerPaid', 'kpiVoucher', 'kpiVoucherToko', 'kpiVoucherPlatform', 'kpiFeeTotal', 'kpiAovPembeli', 'kpiAffiliate', 'kpiMarketplace', 'kpiNetPayout', 'kpiCogs', 'kpiGrossProfit'];
         const needsMeta = currentPage === 1 || !lastMeta;
         if (needsMeta) {
             kpiIds.forEach(id => {
@@ -3135,31 +3177,7 @@
                 }
             }
             renderTable();
-            if (currentTab !== 'produk' && needsMeta) {
-                // Show the table first, even when the server has only one worker.
-                const summaryParams = new URLSearchParams(params);
-                summaryParams.set('page', '1');
-                // Use the regular response path for KPI compatibility.
-                summaryParams.set('per_page', '1');
-                summaryParams.set('include_meta', '1');
-                api('/api/marketplace/settlements?' + summaryParams.toString(), { signal: controller.signal })
-                    .then(summary => {
-                        if (controller !== incomeRequestController) return;
-                        if (!summary?.meta) throw new Error('Respons ringkasan tidak lengkap.');
-                        lastMeta = summary.meta;
-                        renderKpi(summary.meta);
-                        updateIncomeModeLabels(summary.meta);
-                    })
-                    .catch(e => {
-                        if (e.name === 'AbortError' || controller !== incomeRequestController) return;
-                        lastMeta = null;
-                        console.error('Gagal memuat ringkasan penghasilan', e);
-                        kpiIds.forEach(id => { if ($(id)) $(id).textContent = '—'; });
-                        if ($('kpiSummaryNote')) $('kpiSummaryNote').textContent = e.status
-                            ? `Ringkasan gagal dimuat (HTTP ${e.status}). Tekan Refresh untuk mencoba lagi.`
-                            : 'Ringkasan gagal ditampilkan. Tekan Refresh untuk mencoba lagi.';
-                    });
-            }
+            if (currentTab !== 'produk' && needsMeta) loadIncomeSummary(controller);
             setTimeout(() => {
                 const icons = document.querySelectorAll('th i.bi-arrow-up, th i.bi-arrow-down, th i.bi-arrow-down-up');
                 icons.forEach(el => { el.className = 'bi bi-arrow-down-up ms-1'; el.style.opacity = '0.4'; });
