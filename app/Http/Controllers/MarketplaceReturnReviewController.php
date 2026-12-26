@@ -39,7 +39,7 @@ class MarketplaceReturnReviewController extends Controller
         $itemColumns = 'id,marketplace_order_id,order_id,internal_item_id,item_id,qty,hpp_snapshot,hpp_total_snapshot,item_name,model_sku,item_sku';
         $query = MarketplaceOrder::query()
             ->select(['id', 'store_id', 'channel_order_id', 'external_order_id', 'order_status', 'status',
-                'ordered_at', 'order_date', 'shipped_at', 'delivery_failed', 'return_remainder_outcome'])
+                'ordered_at', 'order_date', 'shipped_at', 'shipping_awb_no', 'delivery_failed', 'return_remainder_outcome'])
             ->with([
                 'store:id,name',
                 'settlement:id,order_id,drc_adjustable_refund,reversal_amount,final_income,settlement_time,return_refund_status',
@@ -73,7 +73,8 @@ class MarketplaceReturnReviewController extends Controller
             ->when($filters['search'] ?? null, function ($q, $search): void {
                 $q->where(function ($q) use ($search): void {
                     $q->where('channel_order_id', 'like', '%'.$search.'%')
-                        ->orWhere('external_order_id', 'like', '%'.$search.'%');
+                        ->orWhere('external_order_id', 'like', '%'.$search.'%')
+                        ->orWhere('shipping_awb_no', 'like', '%'.$search.'%');
                 });
             })
             ->when($filters['date_from'] ?? null, fn ($q, $date) => $q->whereRaw('DATE(COALESCE(ordered_at, order_date)) >= ?', [$date]))

@@ -253,4 +253,18 @@ class MarketplaceReturnProfitTest extends TestCase
         $this->get($url)->assertOk()->assertDontSee('RET-1');
     }
 
+    public function test_review_can_search_by_tracking_number_and_show_tracking_action(): void
+    {
+        $f = $this->fixture();
+        $f['order']->update(['shipping_awb_no' => 'AWB-TEST-123']);
+        $owner = \App\Models\User::factory()->create(['role' => 'owner', 'employee_code' => 'RETURN-TRACK']);
+        $this->actingAs($owner)->get(route('marketplace.return-review', [
+            'search' => 'AWB-TEST-123', 'date_from' => '2026-11-10', 'date_to' => '2026-11-10',
+        ]))->assertOk()->assertSee('RET-1')->assertSee('Lacak paket')
+            ->assertSee('/api/marketplace/stores/'.$f['store']->id.'/orders/RET-1/tracking')
+            ->assertSee('id="rr-date-range"', false);
+        $this->get(route('marketplace.return-review', ['search' => 'AWB-OTHER']))
+            ->assertOk()->assertDontSee('RET-1');
+    }
+
 }
