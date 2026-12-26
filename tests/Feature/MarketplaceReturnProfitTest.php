@@ -1,0 +1,159 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Channel;
+use App\Models\Item;
+use App\Models\MarketplaceOrder;
+use App\Models\MarketplaceOrderItem;
+use App\Models\MarketplaceOrderSettlement;
+use App\Models\ShipmentReturn;
+use App\Models\ShipmentReturnLine;
+use App\Models\ShipmentReturnOrderScan;
+use App\Models\ShipmentReturnOrderScanItem;
+use App\Models\Store;
+use App\Services\Marketplace\MarketplaceAnalyticsSummaryService;
+use App\Services\Marketplace\MarketplaceReturnProfitService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class MarketplaceReturnProfitTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function fixture(): array
+    {
+        $channel = Channel::create(['code' => 'tiktok', 'name' => 'TikTok']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'RET', 'name' => 'Retur', 'is_active' => true, 'status' => 'active']);
+        $item = Item::create(['code' => 'RET-ITEM', 'name' => 'Item']);
+        $order = MarketplaceOrder::create([
+            'store_id' => $store->id, 'external_order_id' => 'RET-1', 'channel_order_id' => 'RET-1',
+            'order_status' => 'RETURNED', 'ordered_at' => '2026-11-10 10:00:00', 'order_date' => '2026-11-10',
+            'subtotal_items' => 200000, 'total_amount' => 200000,
+        ]);
+        $line = MarketplaceOrderItem::create([
+            'marketplace_order_id' => $order->id, 'order_id' => $order->id, 'internal_item_id' => $item->id,
+            'qty' => 2, 'hpp_snapshot' => 60000, 'hpp_total_snapshot' => 120000, 'data_status' => 'valid',
+        ]);
+        MarketplaceOrderSettlement::create([
+            'store_id' => $store->id, 'order_id' => $order->id, 'channel_order_id' => 'RET-1',
+            'buyer_payment_amount' => 200000, 'final_income' => 95000, 'drc_adjustable_refund' => 100000,
+            'return_refund_status' => 'refunded', 'settlement_time' => '2026-11-12 10:00:00',
+        ]);
+        $header = ShipmentReturn::create(['code' => 'RET-WH-1', 'store_id' => $store->id, 'date' => '2026-11-12', 'status' => 'posted']);
+        $receipt = ShipmentReturnLine::create(['shipment_return_id' => $header->id, 'item_id' => $item->id, 'qty' => 1, 'profit_disposition' => 'sellable']);
+        $scan = ShipmentReturnOrderScan::create(['shipment_return_id' => $header->id, 'order_number' => 'RET-1']);
+        ShipmentReturnOrderScanItem::create([
+            'shipment_return_order_scan_id' => $scan->id, 'item_id' => $item->id,
+            'shipment_return_line_id' => $receipt->id, 'qty_scanned' => 1,
+        ]);
+        return compact('store', 'order', 'line', 'receipt');
+    }
+
+    public function test_partial_return_recovers_only_reviewed_quantity_and_keeps_partial_payout(): void
+    {
+        $f = $this->fixture();
+        $service = app(MarketplaceReturnProfitService::class);
+        $rows = $service->dispositions([$f['order']]);
+        $result = $service->recovery([$f['line']], $rows[$f['order']->id], true);
+        $this->assertEquals(60000, $result['recovered']);
+        $this->assertEquals(60000, $result['pending']);
+
+        $request = \Illuminate\Http\Request::create('/', 'GET', [
+            'tab' => 'semua', 'store_id' => $f['store']->id,
+            'order_date_from' => '2026-11-10', 'order_date_to' => '2026-11-10',
+        ]);
+        $meta = app(\App\Http\Controllers\MarketplaceController::class)->settlements($request)->getData(true)['meta'];
+        $this->assertEquals(95000, $meta['kpi_net']);
+        $this->assertEquals(60000, $meta['kpi_cogs']);
+        $this->assertEquals(35000, $meta['kpi_gross_profit']);
+        $this->assertEquals(60000, $meta['kpi_return_cogs_pending_review']);
+        $product = app(\App\Http\Controllers\MarketplaceFinanceController::class)->incomeProducts($request)->getData(true)['meta'];
+        $this->assertEquals(60000, $product['total_cogs']);
+        $this->assertEquals(35000, $product['total_profit']);
+        $analytics = app(MarketplaceAnalyticsSummaryService::class)->summary([
+            'platform' => 'tiktok', 'store_id' => $f['store']->id,
+            'date_from' => '2026-11-10', 'date_to' => '2026-11-10',
+        ])['current']['profit_ledger'];
+        $this->assertEquals(60000, $analytics['cogs']);
+        $this->assertEquals(35000, $analytics['profit_before_ads']);
+        $this->assertEquals(60000, $analytics['return_cogs_pending_review']);
+    }
+
+    public function test_damaged_and_unreviewed_receipts_do_not_restore_full_cost(): void
+    {
+        $f = $this->fixture();
+        $service = app(MarketplaceReturnProfitService::class);
+        $f['receipt']->update(['profit_disposition' => 'damaged', 'recoverable_unit_cost' => 15000]);
+        $rows = $service->dispositions([$f['order']]);
+        $result = $service->recovery([$f['line']], $rows[$f['order']->id], true);
+        $this->assertEquals(15000, $result['recovered']);
+        $this->assertEquals(45000, $result['loss']);
+        $this->assertEquals(60000, $result['pending']);
+        $f['receipt']->update(['profit_disposition' => 'pending', 'recoverable_unit_cost' => null]);
+        $rows = $service->dispositions([$f['order']]);
+        $this->assertEquals(0, $service->recovery([$f['line']], $rows[$f['order']->id], true)['recovered']);
+    }
+
+    public function test_unconfirmed_return_does_not_use_old_positive_payout(): void
+    {
+        $f = $this->fixture();
+        MarketplaceOrderSettlement::where('order_id', $f['order']->id)->update([
+            'return_refund_status' => 'return_requested', 'drc_adjustable_refund' => 0, 'final_income' => 190000,
+        ]);
+        $request = \Illuminate\Http\Request::create('/', 'GET', ['tab' => 'semua', 'store_id' => $f['store']->id]);
+        $meta = app(\App\Http\Controllers\MarketplaceController::class)->settlements($request)->getData(true)['meta'];
+        $this->assertEquals(0, $meta['kpi_net']);
+        $this->assertEquals(60000, $meta['kpi_cogs']);
+    }
+    public function test_reviewed_lost_remainder_keeps_cost_without_pending_review(): void
+    {
+        $f = $this->fixture();
+        $service = app(MarketplaceReturnProfitService::class);
+        $request = \Illuminate\Http\Request::create('/', 'PATCH', ['outcome' => 'lost']);
+        app(\App\Http\Controllers\MarketplaceController::class)->reviewReturnRemainder($request, $f['order']);
+        $order = $f['order']->fresh();
+        $rows = $service->dispositions([$order]);
+        $result = $service->recovery([$f['line']], $rows[$order->id], true, $order->return_remainder_outcome);
+        $this->assertEquals(60000, $result['recovered']);
+        $this->assertEquals(0, $result['pending']);
+        $this->assertEquals(60000, $result['loss']);
+        $this->assertSame('lost', $order->return_remainder_outcome);
+        $summary = app(MarketplaceAnalyticsSummaryService::class)->summary([
+            'platform' => 'tiktok', 'store_id' => $f['store']->id,
+            'date_from' => '2026-11-10', 'date_to' => '2026-11-10',
+        ])['current']['profit_ledger'];
+        $this->assertEquals(60000, $summary['cogs']);
+        $this->assertEquals(0, $summary['return_cogs_pending_review']);
+    }
+
+    public function test_cancel_before_shipping_keeps_actual_fee_and_no_cogs(): void
+    {
+        $f = $this->fixture();
+        $f['receipt']->header()->update(['status' => 'draft']);
+        $f['order']->update(['order_status' => 'CANCELLED_BEFORE_SHIPPING']);
+        MarketplaceOrderSettlement::where('order_id', $f['order']->id)->update([
+            'return_refund_status' => 'none', 'drc_adjustable_refund' => 0, 'final_income' => -8000,
+        ]);
+        $request = \Illuminate\Http\Request::create('/', 'GET', ['tab' => 'semua', 'store_id' => $f['store']->id]);
+        $meta = app(\App\Http\Controllers\MarketplaceController::class)->settlements($request)->getData(true)['meta'];
+        $this->assertEquals(-8000, $meta['kpi_net']);
+        $this->assertEquals(0, $meta['kpi_cogs']);
+    }
+
+    public function test_failed_delivery_keeps_cost_until_goods_are_reviewed(): void
+    {
+        $f = $this->fixture();
+        $f['receipt']->header()->update(['status' => 'draft']);
+        $f['order']->update(['order_status' => 'SHIPPED', 'delivery_failed' => true]);
+        MarketplaceOrderSettlement::where('order_id', $f['order']->id)->update([
+            'return_refund_status' => 'return_requested', 'drc_adjustable_refund' => 0, 'final_income' => 190000,
+        ]);
+        $request = \Illuminate\Http\Request::create('/', 'GET', ['tab' => 'semua', 'store_id' => $f['store']->id]);
+        $meta = app(\App\Http\Controllers\MarketplaceController::class)->settlements($request)->getData(true)['meta'];
+        $this->assertEquals(0, $meta['kpi_net']);
+        $this->assertEquals(120000, $meta['kpi_cogs']);
+        $this->assertEquals(120000, $meta['kpi_return_cogs_pending_review']);
+    }
+
+}

@@ -122,9 +122,9 @@ class MarketplaceFinanceController extends Controller
         $settlementQuery = MarketplaceOrderSettlement::with([
             'store:id,name,channel_id',
             'store.channel:id,code,name',
-            'order:id,channel_order_id,booking_sn,order_status,ordered_at,subtotal_items,total_paid_customer',
+            'order:id,store_id,channel_order_id,external_order_id,return_remainder_outcome,booking_sn,order_status,ordered_at,shipped_at,delivery_failed,subtotal_items,total_paid_customer',
             'order.incomeEstimate:id,marketplace_order_id,estimated_escrow_amount,estimated_payout_at,income_status,status_description,synced_at',
-            'order.items:id,marketplace_order_id,hpp_snapshot,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id,price',
+            'order.items:id,marketplace_order_id,hpp_snapshot,hpp_total_snapshot,internal_item_id,item_id,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,price',
         ]);
 
         if ($request->filled('store_id')) {
@@ -165,6 +165,10 @@ class MarketplaceFinanceController extends Controller
 
         $settlements = $settlementQuery->get();
         $embeddedTikTokAds = 0.0;
+        $recoveredReturnCogs = 0.0;
+        $pendingReturnCogs = 0.0;
+        $returnCogsLoss = 0.0;
+        $returnProfit = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
         $tiktokStoreIds = array_fill_keys(app(MarketplaceIncomeAdSpendService::class)->tiktokStoreIds(), true);
 
         // Tab Produk harus tetap mencakup order pending yang belum sempat
@@ -220,6 +224,9 @@ class MarketplaceFinanceController extends Controller
         });
 
         $settlements = $settlements->concat($pendingSettlements);
+        $returnOrders = $settlements->pluck('order')->filter();
+        $dispositions = $returnProfit->dispositions($returnOrders);
+        $returnRequests = $returnProfit->returnOrders($returnOrders);
         $rows = [];
         $totalOrderCount = 0;
         $totalMapped = 0;
@@ -233,20 +240,32 @@ class MarketplaceFinanceController extends Controller
             if ($this->isBookingOnlyOrder($order)) continue;
             $totalOrderCount++;
             $isSettled = ! empty($settlement->settlement_time);
-            if ($isSettled) {
-                $totalSettledOrderCount++;
-            } else {
-                $totalUnsettledOrderCount++;
-            }
 
             $sellerDiscountOrder = (float) data_get($settlement->raw_json, 'seller_discount', 0);
             $grossOrder = (float) ($order->subtotal_items ?? $settlement->buyer_payment_amount ?? 0) - $sellerDiscountOrder;
             $finalIncome = (float) ($settlement->final_income ?? 0);
             $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($settlement);
-            $cogsOrder = (float) $order->items->sum(fn ($item) => (float) ($item->hpp_snapshot ?? 0) * (int) ($item->qty ?? 0));
             $status = strtoupper($order->order_status ?? '');
-            $isCancelledOrReturned = in_array($status, ['CANCELLED', 'BATAL', 'RETURNED', 'REFUND']);
-            $isReturning = in_array($status, ['TO_RETURN', 'RETURNING']);
+            $isCancelledOrReturned = in_array($status, ['CANCELLED', 'CANCELED', 'CANCELLED_BEFORE_SHIPPING', 'BATAL', 'RETURNED', 'REFUND', 'REFUNDED']);
+            $isReturning = $returnProfit->isReturn($status, $settlement->return_refund_status ?? null)
+                || $returnProfit->isFailedDelivery($status, (bool) $order->delivery_failed)
+                || abs((float) $settlement->drc_adjustable_refund) > 0
+                || isset($returnRequests[$order->id]) || ! empty($dispositions[$order->id])
+                || ($isCancelledOrReturned && (bool) $order->shipped_at);
+            if ($isReturning && ! $returnProfit->hasConfirmedAdjustment(
+                (float) $settlement->drc_adjustable_refund, (float) $settlement->reversal_amount, $finalIncome
+            )) {
+                $isSettled = false;
+            }
+            if ($isSettled) {
+                $totalSettledOrderCount++;
+            } else {
+                $totalUnsettledOrderCount++;
+            }
+            $recovery = $returnProfit->recovery($order->items, $dispositions[$order->id] ?? [], $isReturning, $order->return_remainder_outcome);
+            $recoveredReturnCogs += $recovery['recovered'];
+            $pendingReturnCogs += $recovery['pending'];
+            $returnCogsLoss += $recovery['loss'];
             $items = $order->items ?? collect();
             if ($items->isEmpty()) continue;
 
@@ -261,9 +280,12 @@ class MarketplaceFinanceController extends Controller
                 $grossAfterVoucherTokoOrder = max($grossOrder - $voucherTokoOrder, 0);
                 $lineGrossAfterSellerDiscount = $grossOrder * $share;
                 $lineSalesAfterVoucherToko = $grossAfterVoucherTokoOrder * $share;
-                $lineCogs = (float) ($item->hpp_snapshot ?? 0) * $qty;
+                $lineCogs = max(0, $returnProfit->itemCost($item) - ($recovery['by_item'][$item->id] ?? 0));
+                if ($isCancelledOrReturned && ! $isReturning && ! $order->shipped_at) {
+                    $lineCogs = 0;
+                }
                 $estimatedNetIncomeOrder = $finalIncome;
-                if ($isCancelledOrReturned || $isReturning) {
+                if (($isCancelledOrReturned || $isReturning) && ! $isSettled) {
                     $estimatedNetIncomeOrder = 0;
                 } elseif (! $isSettled && $estimatedEscrowAmount !== null) {
                     // Untuk pending, estimasi resmi Shopee mengalahkan fallback
@@ -410,6 +432,9 @@ class MarketplaceFinanceController extends Controller
                 'total_sales_after_voucher_toko' => $totalSalesAfterVoucherToko,
                 'total_buyer_paid' => $totalBuyerPaid,
                 'total_cogs' => $totalCogs,
+                'return_cogs_recovered' => $recoveredReturnCogs,
+                'return_cogs_loss' => $returnCogsLoss,
+                'return_cogs_pending_review' => $pendingReturnCogs,
                 'total_cogs_qty' => $totalCogsQty,
                 'total_income_cair' => $totalIncomeCair,
                 'total_income_belum_cair' => $totalIncomeBelumCair,

@@ -129,6 +129,7 @@ Route::middleware(['web', 'auth', 'access:sales'])
                 Route::post('{shipmentReturn}/scan-item', 'scanItem')->name('scan_item');
                 Route::post('{shipmentReturn}/submit', 'submit')->name('submit');
                 Route::post('{shipmentReturn}/receive', 'receive')->name('receive');
+                Route::patch('{shipmentReturn}/lines/{line}/profit-disposition', 'reviewProfitDisposition')->name('profit_disposition');
                 Route::post('{shipmentReturn}/cancel', 'cancel')->name('cancel');
                 Route::post('{shipmentReturn}/post', 'post')->name('post');
                 Route::post('{shipmentReturn}/sync-scans', 'syncScans')->name('sync_scans');

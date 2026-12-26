@@ -680,6 +680,9 @@
                     <input type="search" class="form-control sr-search" id="srItemSearch" placeholder="Cari kode atau nama item..." autocomplete="off">
                     <span class="sr-search-count" id="srItemSearchCount"></span>
                 </div>
+                @php
+                    $canReviewProfit = $status === 'posted' && \Illuminate\Support\Facades\Schema::hasColumn('shipment_return_lines', 'profit_disposition');
+                @endphp
                 <div class="sr-item-list" id="srItemList">
                     @forelse ($lines as $line)
                         <div class="sr-item-row" data-sr-search-row data-search="{{ strtolower(($line->item->code ?? '') . ' ' . ($line->item->name ?? '') . ' ' . ($line->remarks ?? '')) }}">
@@ -688,6 +691,23 @@
                                 <div class="sr-item-code">{{ $line->item->code ?? '-' }}</div>
                                 <div class="sr-item-name">{{ $line->item->name ?? '' }}</div>
                                 <div class="sr-scan-time">Scan: {{ optional($line->scanned_at)->format('d M Y H:i:s') ?: '-' }}</div>
+                                @if ($canReviewProfit)
+                                    <form method="POST" action="{{ route('sales.shipment_returns.profit_disposition', [$shipmentReturn, $line]) }}" class="d-flex flex-wrap gap-2 mt-2 align-items-center">
+                                        @csrf
+                                        @method('PATCH')
+                                        <label class="small">Kondisi untuk profit
+                                            <select name="profit_disposition" class="form-select form-select-sm">
+                                                @foreach (['pending' => 'Belum diperiksa', 'sellable' => 'Layak jual', 'damaged' => 'Rusak'] as $value => $label)
+                                                    <option value="{{ $value }}" @selected($line->profit_disposition === $value)>{{ $label }}</option>
+                                                @endforeach
+                                            </select>
+                                        </label>
+                                        <label class="small">Nilai pulih/unit jika rusak (Rp)
+                                            <input type="number" name="recoverable_unit_cost" min="0" step="0.0001" class="form-control form-control-sm" value="{{ $line->recoverable_unit_cost }}">
+                                        </label>
+                                        <button class="sr-btn" type="submit">Simpan kondisi</button>
+                                    </form>
+                                @endif
                             </div>
                             <div class="sr-item-qty">{{ number_format((int) $line->qty, 0, ',', '.') }}</div>
                         </div>

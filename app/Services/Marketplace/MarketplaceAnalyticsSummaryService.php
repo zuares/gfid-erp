@@ -3900,7 +3900,7 @@ class MarketplaceAnalyticsSummaryService
             'missing_marketplace_fee_count' => 0, 'net_payout_order_count' => 0,
             'cogs' => 0.0, 'cogs_settled' => 0.0, 'cogs_unsettled' => 0.0,
             'cash_net_sales' => 0.0, 'unsettled_net_sales' => 0.0,
-            'ad_cost' => 0.0, 'return_cogs_pending_review' => 0.0,
+            'ad_cost' => 0.0, 'return_cogs_pending_review' => 0.0, 'return_cogs_loss' => 0.0, 'return_cogs_recovered' => 0.0,
             'return_order_count' => 0, 'recorded_refund' => 0.0,
             'unresolved_return_count' => 0, 'missing_cogs_count' => 0, 'missing_payout_count' => 0,
             'estimated_cogs_count' => 0, 'estimated_payout_count' => 0,
@@ -3926,32 +3926,45 @@ class MarketplaceAnalyticsSummaryService
             $filters,
             'mo'
         )->select([
-            'mo.id', 'mo.store_id', 'mo.order_status', 'mo.status', 'mo.total_amount',
+            'mo.id', 'mo.store_id', 'mo.channel_order_id', 'mo.shipped_at', 'mo.delivery_failed', 'mo.return_remainder_outcome', 'mo.order_status', 'mo.status', 'mo.total_amount',
             'mo.total_paid_customer', 'mo.subtotal_items', 'mo.raw_json as order_raw_json',
             'ms.raw_json as settlement_raw_json', 'ms.buyer_payment_amount', 'ms.seller_voucher',
             'ms.final_income', 'ms.settlement_time', 'ms.drc_adjustable_refund',
-            'ms.return_refund_status', 'ie.estimated_escrow_amount',
+            'ms.return_refund_status', 'ms.reversal_amount', 'ie.estimated_escrow_amount',
         ])->addSelect(array_map(fn (string $field): string => 'ms.'.$field, array_merge(self::MARKETPLACE_FEE_FIELDS, self::AFFILIATE_FEE_FIELDS)))
             ->selectRaw('DATE(COALESCE(mo.ordered_at, mo.order_date)) AS order_day')
             ->selectRaw('CASE WHEN '.$this->returnRefundExistsSql().' THEN 1 ELSE 0 END AS has_return');
 
         $query->chunkById(250, function ($orders) use (&$days, $empty, $rates, $monthlyFeeEstimate, $salesDaily, &$settledFeeBasis, &$pendingSales): void {
             $costs = $this->profitLedgerCogs($orders);
+            $returns = app(MarketplaceReturnProfitService::class);
+            $dispositions = $returns->dispositions($orders);
             foreach ($orders as $order) {
                 $status = strtoupper((string) ($order->order_status ?: $order->status ?: ''));
-                $isReturn = (bool) $order->has_return
-                    || in_array($status, ['TO_RETURN', 'RETURNING', 'RETURNED', 'REFUND', 'REFUNDED'], true);
+                $isReturn = (bool) $order->has_return || ! empty($dispositions[$order->id])
+                    || $returns->isReturn($status, $order->return_refund_status ?? null)
+                    || $returns->isFailedDelivery($status, (bool) $order->delivery_failed)
+                    || (in_array($status, ['CANCELLED', 'CANCELED', 'BATAL'], true) && $order->shipped_at !== null);
                 if (in_array($status, ['UNPAID', 'INVOICE_PENDING'], true)) {
                     continue;
                 }
-                if (in_array($status, ['CANCELLED', 'CANCELED', 'CANCELLED_BEFORE_SHIPPING', 'BATAL', 'IN_CANCEL'], true)
-                    && (! $isReturn || $order->settlement_time === null)) {
+                $cancelled = in_array($status, ['CANCELLED', 'CANCELED', 'CANCELLED_BEFORE_SHIPPING', 'BATAL', 'IN_CANCEL'], true);
+                if ($cancelled && ! $isReturn && $order->settlement_time === null && $order->shipped_at === null) {
                     continue;
                 }
                 $date = (string) $order->order_day;
                 $days[$date] ??= $empty();
                 $day = &$days[$date];
                 $cost = $costs[$order->id]['amount'] ?? 0;
+                $recovery = $returns->recovery(
+                    $costs[$order->id]['items'] ?? [], $dispositions[$order->id] ?? [], $isReturn, $order->return_remainder_outcome
+                );
+                $day['return_cogs_recovered'] += $recovery['recovered'];
+                $day['return_cogs_loss'] += $recovery['loss'];
+                $cost = max(0, $cost - $recovery['recovered']);
+                if ($cancelled && ! $isReturn && $order->shipped_at === null) {
+                    $cost = 0;
+                }
                 if ($costs[$order->id]['missing'] ?? true) {
                     $day['missing_cogs_count']++;
                 }
@@ -3960,18 +3973,26 @@ class MarketplaceAnalyticsSummaryService
                 }
                 $day['cogs'] += $cost;
                 if ($isReturn) {
-                    $day['return_cogs_pending_review'] += $cost;
+                    // Missing item mappings or unreviewed goods remain in COGS.
+                    $day['return_cogs_pending_review'] += ($costs[$order->id]['items'] ?? collect())->isEmpty()
+                        ? $cost : $recovery['pending'];
                 }
 
                 $sales = $this->cashOrderGrossSales($order);
                 $refund = abs((float) ($order->drc_adjustable_refund ?? 0));
-                $netSales = max(0, $sales - ($isReturn ? $refund : 0));
+                $confirmed = $returns->hasConfirmedAdjustment(
+                    $refund, (float) ($order->reversal_amount ?? 0), (float) ($order->final_income ?? 0)
+                );
+                $netSales = $isReturn
+                    ? ($confirmed && $refund > 0 ? max(0, $sales - $refund) : 0)
+                    : ($cancelled ? 0 : $sales);
                 $day['net_sales'] += $netSales;
                 if ($isReturn) {
                     $day['return_order_count']++;
                     $day['recorded_refund'] += $refund;
                 }
-                $settled = $order->settlement_time !== null && $status !== 'TO_CONFIRM_RECEIVE';
+                $settled = $order->settlement_time !== null && $status !== 'TO_CONFIRM_RECEIVE'
+                    && (! $isReturn || $confirmed);
                 if ($salesDaily && $settled && ! $isReturn && $sales > 0 && (float) ($order->final_income ?? 0) === 0.0) {
                     // A zero payout on a normal positive sale does not establish
                     // a usable settlement amount. Keep it in the estimate path.
@@ -4161,7 +4182,7 @@ class MarketplaceAnalyticsSummaryService
                     });
             })
             ->selectRaw('COALESCE(oi.marketplace_order_id, oi.order_id) AS order_key')
-            ->addSelect('oi.data_status', 'oi.qty', 'oi.hpp_snapshot', 'oi.hpp_total_snapshot')
+            ->addSelect('oi.id', 'oi.internal_item_id', 'oi.item_id', 'oi.data_status', 'oi.qty', 'oi.hpp_snapshot', 'oi.hpp_total_snapshot')
             ->get()->groupBy('order_key');
         $result = [];
         $rawOrders = $orders->filter(fn ($order) => ! $items->has($order->id));
@@ -4211,6 +4232,7 @@ class MarketplaceAnalyticsSummaryService
                 'amount' => round($sum, 2),
                 'missing' => ! $known || $missing,
                 'estimated' => ! $items->has($order->id) && $known,
+                'items' => $items->get($order->id, collect())->filter(fn ($item) => $item->data_status === 'valid'),
             ];
         }
         return $result;

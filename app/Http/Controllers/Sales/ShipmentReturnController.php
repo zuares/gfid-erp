@@ -682,6 +682,30 @@ class ShipmentReturnController extends Controller
      * Marketplace/store tidak diperlukan di tahap ini. Yang menjadi sumber
      * kebenaran adalah dokumen retur dan item yang sudah direkam di dalamnya.
      */
+    public function reviewProfitDisposition(Request $request, ShipmentReturn $shipmentReturn, ShipmentReturnLine $line)
+    {
+        $data = $request->validate([
+            'profit_disposition' => ['required', 'in:pending,sellable,damaged'],
+            'recoverable_unit_cost' => ['nullable', 'required_if:profit_disposition,damaged', 'numeric', 'min:0', 'max:99999999999999'],
+        ]);
+
+        DB::transaction(function () use ($shipmentReturn, $line, $data): void {
+            $header = ShipmentReturn::query()->lockForUpdate()->findOrFail($shipmentReturn->id);
+            abort_unless($header->status === 'posted', 422, 'Retur harus sudah diterima.');
+            $record = ShipmentReturnLine::query()->where('shipment_return_id', $header->id)
+                ->lockForUpdate()->findOrFail($line->id);
+            $pending = $data['profit_disposition'] === 'pending';
+            $record->update([
+                'profit_disposition' => $data['profit_disposition'],
+                'recoverable_unit_cost' => $data['profit_disposition'] === 'damaged' ? $data['recoverable_unit_cost'] : null,
+                'profit_reviewed_at' => $pending ? null : now(),
+                'profit_reviewed_by' => $pending ? null : Auth::id(),
+            ]);
+        });
+
+        return back()->with('status', 'success')->with('message', 'Kondisi retur untuk laporan profit diperbarui.');
+    }
+
     public function receive(Request $request, ShipmentReturn $shipmentReturn)
     {
         $warehouse = Warehouse::where('code', 'WH-RTS')->first();

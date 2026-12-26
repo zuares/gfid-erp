@@ -19,6 +19,9 @@ class MarketplaceOrder extends Model
         'booking_sn',
         'group_shipment_id',
         'order_status',
+        'return_remainder_outcome',
+        'return_remainder_reviewed_at',
+        'return_remainder_reviewed_by',
         'buyer_username',
         'payment_method',
         'shipping_carrier',
@@ -78,6 +81,7 @@ class MarketplaceOrder extends Model
     protected $casts = [
         'total_amount'  => 'decimal:2',
         'ordered_at'    => 'datetime',
+        'return_remainder_reviewed_at' => 'datetime',
         'paid_at'       => 'datetime',
         'shipped_at'    => 'datetime',
         'delivered_at'  => 'datetime',

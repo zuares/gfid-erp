@@ -107,6 +107,8 @@ Route::middleware(['auth', 'access:marketplace'])->group(function () {
     Route::get('/marketplace/sku-mapping', [MarketplaceController::class, 'skuMapping'])->name('marketplace.sku-mapping');
     Route::get('/marketplace/sync', [MarketplaceController::class, 'sync'])->name('marketplace.sync');
     Route::get('/marketplace/settlement', [MarketplaceFinanceController::class, 'settlement'])->name('marketplace.settlement');
+    Route::patch('/marketplace/orders/{order}/return-profit-review', [MarketplaceController::class, 'reviewReturnRemainder'])
+        ->name('marketplace.orders.return-profit-review');
     Route::get('/marketplace/penghasilan', [MarketplaceFinanceController::class, 'incomeDetail'])->name('marketplace.income-detail');
     Route::get('/marketplace/escrow', [EscrowController::class, 'index'])->name('marketplace.escrow');
     Route::get('/marketplace/payout', [PayoutController::class, 'index'])->name('marketplace.payout');

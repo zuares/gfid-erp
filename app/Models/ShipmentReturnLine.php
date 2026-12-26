@@ -18,6 +18,10 @@ class ShipmentReturnLine extends Model
         'qty',
         'scanned_at',
         'remarks',
+        'profit_disposition',
+        'recoverable_unit_cost',
+        'profit_reviewed_at',
+        'profit_reviewed_by',
     ];
 
     /* ==========================
@@ -41,6 +45,8 @@ class ShipmentReturnLine extends Model
 
     protected $casts = [
         'scanned_at' => 'datetime',
+        'recoverable_unit_cost' => 'decimal:4',
+        'profit_reviewed_at' => 'datetime',
     ];
 
     public function shipmentLine()

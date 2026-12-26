@@ -3647,6 +3647,26 @@ class MarketplaceController extends Controller
         }
     }
 
+    public function reviewReturnRemainder(Request $request, \App\Models\MarketplaceOrder $order): JsonResponse
+    {
+        $data = $request->validate(['outcome' => ['required', 'in:pending,retained,lost,mixed']]);
+        $service = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
+        $settlement = $order->settlement;
+        $hasReturn = $service->isReturn((string) $order->order_status, $settlement?->return_refund_status)
+            || $service->isFailedDelivery((string) $order->order_status, (bool) $order->delivery_failed)
+            || abs((float) $settlement?->drc_adjustable_refund) > 0
+            || isset($service->returnOrders([$order])[$order->id])
+            || ! empty($service->dispositions([$order])[$order->id]);
+        abort_unless($hasReturn, 422, 'Order belum memiliki bukti retur atau refund.');
+        $pending = $data['outcome'] === 'pending';
+        $order->update([
+            'return_remainder_outcome' => $pending ? null : $data['outcome'],
+            'return_remainder_reviewed_at' => $pending ? null : now(),
+            'return_remainder_reviewed_by' => $pending ? null : auth()->id(),
+        ]);
+        return response()->json(['message' => 'Hasil pemeriksaan retur disimpan.']);
+    }
+
     public function settlements(Request $request): JsonResponse
     {
         $summaryOnly = $request->boolean('summary_only');
@@ -3655,9 +3675,9 @@ class MarketplaceController extends Controller
         $query = MarketplaceOrderSettlement::with([
             'store:id,name,channel_id',
             'store.channel:id,code,name',
-            'order:id,channel_order_id,external_order_id,booking_sn,order_status,ordered_at,order_date,subtotal_items,total_paid_customer,shipping_fee_customer,shipping_discount_platform,raw_json',
+            'order:id,store_id,channel_order_id,external_order_id,return_remainder_outcome,booking_sn,order_status,ordered_at,order_date,shipped_at,delivery_failed,subtotal_items,total_paid_customer,shipping_fee_customer,shipping_discount_platform,raw_json',
             'order.incomeEstimate:id,marketplace_order_id,estimated_escrow_amount,estimated_payout_at,income_status,payment_method,status_description,synced_at',
-            'order.items:id,marketplace_order_id,hpp_snapshot,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id',
+            'order.items:id,marketplace_order_id,hpp_snapshot,hpp_total_snapshot,qty,item_name,variant_name,model_sku,item_sku,image_url,mapping_status,internal_item_id,item_id',
         ]);
 
         $sortBy = $request->input('sort_by', 'settlement_time');
@@ -4111,7 +4131,7 @@ class MarketplaceController extends Controller
             if ($includeMissingOrders || $sortBy === 'final_income') {
                 $metaRows = $metaRowsForSettlement;
             } else {
-                $metaQuery->with('order.items:id,marketplace_order_id,hpp_snapshot,qty');
+                $metaQuery->with('order.items:id,marketplace_order_id,hpp_snapshot,hpp_total_snapshot,internal_item_id,item_id,qty');
                 $metaRows = $metaQuery->get([
                     'id',
                     'buyer_payment_amount',
@@ -4132,6 +4152,8 @@ class MarketplaceController extends Controller
                     'drc_adjustable_refund',
                     'escrow_tax',
                     'ad_cost',
+                    'return_refund_status',
+                    'reversal_amount',
                     'final_income',
                     'settlement_time',
                     'data_status',
@@ -4152,6 +4174,13 @@ class MarketplaceController extends Controller
             $voucherPlatformTotal = 0.0;
             $adCostTotal = 0.0;
             $embeddedTikTokAds = 0.0;
+            $recoveredReturnCogs = 0.0;
+            $pendingReturnCogs = 0.0;
+            $returnCogsLoss = 0.0;
+            $returnProfit = app(\App\Services\Marketplace\MarketplaceReturnProfitService::class);
+            $returnOrders = $metaRows->pluck('order')->filter();
+            $dispositions = $returnProfit->dispositions($returnOrders);
+            $returnRequests = $returnProfit->returnOrders($returnOrders);
             $tiktokStoreIds = array_fill_keys(app(MarketplaceIncomeAdSpendService::class)->tiktokStoreIds(), true);
             $countSelesai = 0;
             $countBatal = 0;
@@ -4210,18 +4239,30 @@ class MarketplaceController extends Controller
                     $countPenyesuaian++;
                 }
 
-                $cogs = $s->order ? $s->order->items->sum(function ($item) {
-                    return (float) $item->hpp_snapshot * (float) $item->qty;
-                }) : 0;
-                $isCancelledOrReturned = in_array($st, ['CANCELLED', 'CANCELED', 'BATAL', 'RETURNED', 'REFUND']);
-                $isReturning = in_array($st, ['TO_RETURN', 'RETURNING']);
+                $cogs = $s->order ? $s->order->items->sum(fn ($item) => $returnProfit->itemCost($item)) : 0;
+                $isCancelledOrReturned = in_array($st, ['CANCELLED', 'CANCELED', 'CANCELLED_BEFORE_SHIPPING', 'BATAL', 'RETURNED', 'REFUND', 'REFUNDED']);
+                $isReturning = $returnProfit->isReturn($st, $s->return_refund_status ?? null)
+                    || $returnProfit->isFailedDelivery($st, (bool) $s->order?->delivery_failed)
+                    || abs((float) $s->drc_adjustable_refund) > 0
+                    || isset($returnRequests[$s->order_id]) || ! empty($dispositions[$s->order_id])
+                    || ($isCancelledOrReturned && (bool) $s->order?->shipped_at);
                 $isFinalSettlement = (bool) $s->settlement_time;
+                if ($isReturning && ! $returnProfit->hasConfirmedAdjustment(
+                    (float) $s->drc_adjustable_refund, (float) $s->reversal_amount, (float) $s->final_income
+                )) {
+                    $isFinalSettlement = false;
+                }
 
                 if (! $isFinalSettlement && ! $isCancelledOrReturned) {
                     $countUnsettled++;
                 }
 
-                if ($isCancelledOrReturned) {
+                $recovery = $returnProfit->recovery($s->order?->items ?? [], $dispositions[$s->order_id] ?? [], $isReturning, $s->order?->return_remainder_outcome);
+                $recoveredReturnCogs += $recovery['recovered'];
+                $pendingReturnCogs += $recovery['pending'];
+                $returnCogsLoss += $recovery['loss'];
+                $cogs = max(0, $cogs - $recovery['recovered']);
+                if ($isCancelledOrReturned && ! $isReturning && ! $s->order?->shipped_at) {
                     $cogs = 0;
                 }
                 $kpiCogs += $cogs;
@@ -4229,8 +4270,8 @@ class MarketplaceController extends Controller
                 $estimatedEscrowAmount = $this->settlementEstimatedEscrowAmount($s);
                 $payoutAmount = $this->settlementPayoutAmount($s, $payoutLookup);
 
-                if ($isCancelledOrReturned || $isReturning) {
-                    // Jika batal/return atau sedang dikembalikan, maka tidak ada pendapatan dan potongan.
+                if (($isCancelledOrReturned || $isReturning) && ! $isFinalSettlement) {
+                    // Do not use a stale payout while a return is still open.
                 } elseif (! $isFinalSettlement && $payoutAmount !== null) {
                     $grossAfterVT = max($grossAmount - $voucherTokoAmount, 0);
                     $affiliateCommission = (float) (
@@ -4330,6 +4371,9 @@ class MarketplaceController extends Controller
                 'kpi_gross_after_voucher_toko' => $grossAfterVoucherToko,
                 'kpi_net' => $kpiNet,
                 'kpi_cogs' => $kpiCogs,
+                'kpi_return_cogs_recovered' => $recoveredReturnCogs,
+                'kpi_return_cogs_loss' => $returnCogsLoss,
+                'kpi_return_cogs_pending_review' => $pendingReturnCogs,
                 'kpi_gross_profit' => $kpiNet - $kpiCogs,
                 'kpi_aov' => $metaRows->count() > 0 ? round($buyerPaidTotal / $metaRows->count()) : 0,
                 'kpi_fees' => $sellerFeeTotal,
@@ -4579,6 +4623,11 @@ class MarketplaceController extends Controller
             'shipping_insurance_fee' => (float) $s->shipping_insurance_fee,
             'activity_fee' => (float) $s->activity_fee,
             'drc_adjustable_refund' => (float) $s->drc_adjustable_refund,
+            'return_profit_review_available' => app(\App\Services\Marketplace\MarketplaceReturnProfitService::class)
+                ->isReturn((string) $s->order?->order_status, $s->return_refund_status ?? null)
+                || app(\App\Services\Marketplace\MarketplaceReturnProfitService::class)->isFailedDelivery(
+                    (string) $s->order?->order_status, (bool) $s->order?->delivery_failed
+                ) || abs((float) $s->drc_adjustable_refund) > 0 || filled($s->order?->return_remainder_outcome),
             'escrow_tax' => (float) $s->escrow_tax,
             'ad_cost' => (float) $s->ad_cost,
             'cogs' => (float) $cogs,

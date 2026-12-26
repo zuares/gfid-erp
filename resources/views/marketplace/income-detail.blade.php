@@ -1854,7 +1854,28 @@
                     : 'Belum ada data iklan pada periode ini',
                 color: '#b45309',
             };
-            grid.innerHTML = [...items.slice(0, 4), adsCard, ...items.slice(4)].map(item => `
+            grid.innerHTML = [...items.slice(0, 4), adsCard, ...items.slice(4),
+                ...(Number(meta.kpi_return_cogs_recovered ?? meta.return_cogs_recovered ?? 0) > 0 ? [{
+                    label: 'HPP retur dipulihkan',
+                    value: fmtRp(meta.kpi_return_cogs_recovered ?? meta.return_cogs_recovered),
+                    pct: 'Terverifikasi',
+                    sub: 'Berdasarkan penerimaan dan kondisi retur gudang',
+                    color: '#15803d',
+                }] : []),
+                ...(Number(meta.kpi_return_cogs_loss ?? meta.return_cogs_loss ?? 0) > 0 ? [{
+                    label: 'Kerugian HPP retur',
+                    value: fmtRp(meta.kpi_return_cogs_loss ?? meta.return_cogs_loss),
+                    pct: 'Termasuk HPP',
+                    sub: 'Barang hilang atau penurunan nilai barang rusak',
+                    color: '#b91c1c',
+                }] : []),
+                ...(Number(meta.kpi_return_cogs_pending_review ?? meta.return_cogs_pending_review ?? 0) > 0 ? [{
+                    label: 'HPP retur perlu ditinjau',
+                    value: fmtRp(meta.kpi_return_cogs_pending_review ?? meta.return_cogs_pending_review),
+                    pct: 'Sementara',
+                    sub: 'Masih dibebankan sampai kondisi barang ditinjau',
+                    color: '#b45309',
+                }] : [])].map(item => `
                 <div class="income-kpi" style="min-height:unset; padding:.9rem .95rem .85rem;">
                     <div class="kpi-head" style="margin-bottom:.45rem;">
                         <div class="income-kpi-label">${esc(item.label || '-')}</div>
@@ -2440,6 +2461,39 @@
         body.innerHTML = s.is_booking_only
             ? '<div style="padding:1.5rem;text-align:center;color:#a16207;"><i class="bi bi-lightning-charge-fill" style="font-size:1.4rem;"></i><div style="font-weight:800;margin-top:.5rem;">Belum ada data penghasilan</div><div style="font-size:.75rem;color:#64748b;margin-top:.25rem;">Booking belum terhubung ke No. Pesanan dan belum memiliki settlement Shopee.</div></div>'
             : renderBreakdownModalContent(s);
+
+        if (s.return_profit_review_available && s.order?.id) {
+            const form = document.createElement('form');
+            form.className = 'p-3 border-top';
+            form.innerHTML = '<label class="form-label fw-bold">Pemeriksaan sisa barang retur</label>' +
+                '<p class="small text-muted">Pilih setelah memastikan barang yang tidak tercatat sebagai retur gudang tetap di pembeli atau hilang. Barang yang diterima tetap ditinjau di retur gudang.</p>' +
+                '<select class="form-select mb-2" name="outcome"><option value="pending">Belum diperiksa</option>' +
+                '<option value="retained">Tetap di pembeli</option><option value="lost">Hilang</option>' +
+                '<option value="mixed">Campuran</option></select><button class="btn btn-primary btn-sm" type="submit">Simpan pemeriksaan</button>' +
+                '<div class="small mt-2" role="status"></div>';
+            form.elements.outcome.value = s.order.return_remainder_outcome || 'pending';
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                const message = form.querySelector('[role="status"]');
+                const button = form.querySelector('button');
+                button.disabled = true;
+                try {
+                    const response = await fetch(@json(url('/marketplace/orders')) + '/' + Number(s.order.id) + '/return-profit-review', {
+                        method: 'PATCH',
+                        headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': @json(csrf_token())},
+                        body: JSON.stringify({outcome: form.elements.outcome.value})
+                    });
+                    if (!response.ok) throw new Error('Gagal menyimpan pemeriksaan.');
+                    s.order.return_remainder_outcome = form.elements.outcome.value === 'pending' ? null : form.elements.outcome.value;
+                    message.textContent = 'Pemeriksaan disimpan. Muat ulang laporan untuk memperbarui profit.';
+                } catch (error) {
+                    message.textContent = error.message;
+                } finally {
+                    button.disabled = false;
+                }
+            });
+            body.appendChild(form);
+        }
 
         const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('incomeBreakdownModal'));
         modal.show();
