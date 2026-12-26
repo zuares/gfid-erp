@@ -1366,6 +1366,7 @@
 (function () {
     const scanUrl = @json(route('sales.shipment_returns.scan_item', $shipmentReturn));
     const scanOrderUrl = @json(route('sales.shipment_returns.scan_order', $shipmentReturn));
+    const reviewPreviewUrl = @json(route('sales.shipment_returns.review_preview', $shipmentReturn));
     const bulkOrdersUrl = @json(route('sales.shipment_returns.bulk_orders', $shipmentReturn));
     const clearOrdersUrl = @json(route('sales.shipment_returns.clear_orders', $shipmentReturn));
     const csrf = @json(csrf_token());
@@ -1409,6 +1410,9 @@
     let scrollTarget = null;
     let lastScannedLineId = null;
     let orderScanSequence = 0;
+    let reviewSequence = 0;
+    let reviewTimer = null;
+    let reviews = {};
     let audioCtx = null;
     let camera = null;
     let cameraLoading = false;
@@ -1419,6 +1423,52 @@
     let nativeCameraDetecting = false;
 
     function normalize(value) { return String(value || '').trim().toUpperCase(); }
+    function reviewHeaderHtml(code) {
+        const review = reviews[normalize(code)];
+        if (!review) return '<span>Menunggu pemeriksaan toko dan item</span>';
+        const store = review.store ? [review.store.name, review.store.code].filter(Boolean).join(' · ') : 'Toko belum ditemukan';
+        return `<span>Toko: ${esc(store)}</span> · <span>${esc(review.status)}</span>`;
+    }
+    function reviewItemHtml(code, itemId) {
+        const item = reviews[normalize(code)]?.items.find(row => String(row.item_id) === String(itemId));
+        if (!item) return '';
+        return `<div class="item-name">Qty order: ${esc(item.expected ?? '—')} · ${esc(item.status)}</div>`;
+    }
+    function reviewMissingHtml(code) {
+        const items = (reviews[normalize(code)]?.items || []).filter(item => item.scanned === 0);
+        if (!items.length) return '';
+        return '<div class="sr-item-entry"><div class="sr-order-info">Item belum tercatat</div>'
+            + items.map(item => `<div class="item-name">${esc(item.code)} · ${esc(item.name)} · Qty ${esc(item.expected)} · ${esc(item.status)}</div>`).join('')
+            + '</div>';
+    }
+    function refreshReview() {
+        const sequence = ++reviewSequence;
+        clearTimeout(reviewTimer);
+        reviewTimer = setTimeout(async () => {
+            try {
+                const response = await fetch(reviewPreviewUrl, { headers: { 'Accept': 'application/json' }, cache: 'no-store' });
+                if (!response.ok) throw new Error('Pemeriksaan gagal');
+                const payload = await response.json();
+                if (sequence !== reviewSequence) return;
+                reviews = Object.fromEntries((payload.comparisons || []).map(row => [normalize(row.number), row]));
+            } catch (error) {
+                if (sequence !== reviewSequence) return;
+                reviews = {};
+                ordersWrap.querySelectorAll('.sr-review-summary').forEach(el => { el.textContent = 'Pemeriksaan belum tersedia. Coba scan ulang.'; });
+                return;
+            }
+            ordersWrap.querySelectorAll('.sr-order[data-order-code]').forEach(card => {
+                const code = card.dataset.orderCode;
+                const summary = card.querySelector('.sr-review-summary');
+                if (summary) summary.innerHTML = reviewHeaderHtml(code);
+                card.querySelectorAll('[data-review-item]').forEach(el => {
+                    el.innerHTML = reviewItemHtml(code, el.dataset.reviewItem);
+                });
+                const missing = card.querySelector('.sr-review-missing');
+                if (missing) missing.innerHTML = reviewMissingHtml(code);
+            });
+        }, 120);
+    }
     function updateDetectedStore(store) {
         if (!detectedStoreLabel || store === undefined) return;
         detectedStoreLabel.textContent = store
@@ -1922,9 +1972,9 @@
                 <div class="sr-order ${expanded ? 'sr-order-active' : 'sr-order-collapsed'} ${empty ? 'sr-order-empty' : ''}" data-order-code="${esc(order.code)}">
                     <button type="button" class="sr-order-head sr-order-toggle" data-toggle-order="${esc(order.code)}" aria-expanded="${expanded ? 'true' : 'false'}">
                         <div>
-                            <div class="sr-order-no">No Order</div>
+                            <div class="sr-order-no">Order / resi</div>
                             <div class="sr-order-code">${esc(order.code)}</div>
-                            <div class="sr-order-info">${esc(order.info || 'Manual')} · Scan: ${esc(formatScanTime(order.scanned_at))}</div>
+                            <div class="sr-order-info sr-review-summary">${reviewHeaderHtml(order.code)}</div>
                         </div>
                         <div class="sr-order-head-right">
                             <span class="sr-order-count">${empty ? 'Kosong' : `${items.length} item`}</span>
@@ -1962,6 +2012,7 @@
                                                 <div class="item-code">${esc(item.code)}</div>
                                                 <div class="item-name">${esc(item.name)}</div>
                                                 <div class="item-name">Scan: ${esc(formatScanTime(item.scanned_at))}</div>
+                                                <div data-review-item="${esc(item.item_id)}">${reviewItemHtml(order.code, item.item_id)}</div>
                                             </td>
                                             <td class="text-end">
                                                 <input type="number" class="form-control form-control-sm qty-edit-input sr-qty-input" min="0" value="${item.qty}" data-line-id="${item.line_id}" aria-label="Qty ${esc(item.code)}">
@@ -1974,6 +2025,7 @@
                                 </tbody>
                             </table>
                         ` : '<div class="sr-empty">Scan item untuk pesanan ini.</div>'}
+                        <div class="sr-review-missing">${reviewMissingHtml(order.code)}</div>
                     </div>
                 </div>
             `;
@@ -2062,6 +2114,7 @@
                     updateLineInState(lineId, qty);
                     if (!options.silent) toast('ok', 'Qty diperbarui');
                 }
+                refreshReview();
                 if (!options.silent) {
                     render();
                     focusScan({ preventScroll: true });
@@ -2193,6 +2246,7 @@
         }).then(payload => {
             if (requestSequence !== orderScanSequence) return;
             updateDetectedStore(payload.store);
+            refreshReview();
             const orderCode = normalize(payload.order?.code || code);
             const order = ensureOrder(orderCode, { label: payload.order?.label || 'Pencatatan order', scannedAt: payload.order?.scanned_at || null });
             scrollTarget = { orderCode: order.code, lineId: null };
@@ -2258,6 +2312,7 @@
                 playTone('item');
                 toast('ok', `+1 ${payload.line.item_code}`);
                 render();
+                refreshReview();
             })
             .catch(error => {
                 const message = error.message || 'Gagal scan item';
@@ -2302,6 +2357,7 @@
                 playTone('order');
                 toast('ok', payload.message || 'Order ditambahkan');
                 setMode(createdOrders.length ? 'item' : 'order');
+                refreshReview();
             })
             .catch(error => {
                 alertError(error.message || 'Gagal tambah order', 'errorNetwork');
@@ -2386,6 +2442,7 @@
     scrollTarget = null;
     lastScannedLineId = null;
     render();
+    refreshReview();
     orderSearch?.addEventListener('input', function () {
         state.search = this.value;
         render();
@@ -2414,6 +2471,7 @@
                 scrollTarget = { orderCode: order.code, lineId: null };
                 setMode('item');
                 toast('ok', payload.message);
+                refreshReview();
                 setTimeout(() => ordersWrap.querySelector('.sr-order-active [data-add-item] input[name="scan_code"]')?.focus(), 80);
             } catch (error) {
                 showEntryError(addOrderForm, error.message || 'Order gagal disimpan.');
@@ -2452,6 +2510,7 @@
                 }
                 render();
                 toast('ok', `+${qty} ${payload.line.item_code}`);
+                refreshReview();
                 if (current === orderCode) {
                     setTimeout(() => ordersWrap.querySelector('.sr-order-active [data-add-item] input[name="scan_code"]')?.focus({ preventScroll: true }), 80);
                 }

@@ -94,6 +94,7 @@ class ShipmentReturnReviewComparison
                     default => 'Sesuai',
                 };
                 $items[] = [
+                    'item_id' => $id,
                     'code' => $scanned[$id]['code'] ?? $catalog->get($id)?->code ?? '#'.$id,
                     'name' => $scanned[$id]['name'] ?? $catalog->get($id)?->name ?? '',
                     'expected' => $target, 'scanned' => $actual, 'status' => $itemStatus,
@@ -112,6 +113,11 @@ class ShipmentReturnReviewComparison
             $results[] = [
                 'number' => $number,
                 'order_number' => $order?->channel_order_id ?: $order?->external_order_id,
+                'store' => $order?->store ? [
+                    'id' => $order->store->id,
+                    'code' => $order->store->code,
+                    'name' => $order->store->name,
+                ] : null,
                 'status' => $status,
                 'items' => $items,
             ];

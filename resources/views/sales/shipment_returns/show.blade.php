@@ -656,6 +656,9 @@
                         <div class="sr-order-head">
                             <div>
                                 <strong>{{ $comparison['number'] }}</strong>
+                                <div class="sr-order-info">
+                                    {{ $comparison['store'] ? 'Toko: '.$comparison['store']['name'].' ('.$comparison['store']['code'].')' : 'Toko belum ditemukan' }}
+                                </div>
                                 @if ($comparison['order_number'] && strtoupper(trim($comparison['order_number'])) !== (string) $comparison['number'])
                                     <div class="sr-order-info">Order {{ $comparison['order_number'] }}</div>
                                 @endif
@@ -669,9 +672,10 @@
                                     <div class="sr-item-code">{{ $item['code'] }}</div>
                                     <div class="sr-item-name">{{ $item['name'] }}</div>
                                     <div class="sr-item-name">
-                                        Scan {{ $item['scanned'] }} · Order {{ $item['expected'] ?? '—' }} · {{ $item['status'] }}
+                                        Qty scan {{ $item['scanned'] }} · Qty order {{ $item['expected'] ?? '—' }}
                                     </div>
                                 </div>
+                                <span class="sr-status {{ $item['status'] === 'Sesuai' ? 'sr-status-posted' : 'sr-status-submitted' }}">{{ $item['status'] }}</span>
                             </div>
                         @endforeach
                     </div>

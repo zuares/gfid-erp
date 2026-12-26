@@ -46,11 +46,18 @@ class ShipmentReturnReviewComparisonTest extends TestCase
         $this->assertSame('Belum discan', $items['B']['status']);
         $this->assertSame('Item di luar order', $items['C']['status']);
         $this->assertSame('Perlu diperiksa', $results['RET-1']['status']);
+        $this->assertSame('Store 1', $results['RET-1']['store']['name']);
+        $this->assertSame('S1', $results['RET-1']['store']['code']);
         $this->assertSame('Tidak ditemukan di peninjauan return', $results['OTHER']['status']);
         $this->assertSame('Tidak ditemukan di peninjauan return', $results['DONE']['status']);
         $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'RET-CHECK']);
         $this->actingAs($user)->get(route('sales.shipment_returns.show', $return))
-            ->assertOk()->assertSee('Pemeriksaan peninjauan return')->assertSee('Qty kurang');
+            ->assertOk()->assertSee('Pemeriksaan peninjauan return')->assertSee('Store 1')->assertSee('Qty kurang');
+        $this->getJson(route('sales.shipment_returns.review_preview', $return))
+            ->assertOk()->assertJsonFragment(['name' => 'Store 1'])
+            ->assertJsonFragment(['item_id' => $a->id, 'status' => 'Qty kurang'])
+            ->assertJsonFragment(['item_id' => $b->id, 'status' => 'Belum discan'])
+            ->assertJsonFragment(['item_id' => $c->id, 'status' => 'Item di luar order']);
         $this->assertSame('draft', $return->fresh()->status);
 
         ShipmentReturnLine::where('shipment_return_id', $return->id)->where('item_id', $c->id)->delete();

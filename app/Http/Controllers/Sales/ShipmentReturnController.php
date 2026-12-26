@@ -114,6 +114,15 @@ class ShipmentReturnController extends Controller
         ]);
     }
 
+    public function reviewPreview(ShipmentReturn $shipmentReturn, ShipmentReturnReviewComparison $comparison)
+    {
+        $storeId = $shipmentReturn->store_id ?: $this->storeResolver->detect($shipmentReturn)?->id;
+
+        return response()->json([
+            'comparisons' => $comparison->compare($shipmentReturn, $storeId),
+        ])->header('Cache-Control', 'no-store');
+    }
+
     /**
      * Catat nomor order hasil scan tanpa mencoba resolve ke marketplace/shipment.
      */

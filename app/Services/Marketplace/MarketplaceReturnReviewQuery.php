@@ -34,7 +34,7 @@ class MarketplaceReturnReviewQuery
                 'ordered_at', 'order_date', 'shipped_at', 'shipping_awb_no', 'delivery_failed', 'return_remainder_outcome'])
             ->selectRaw("CASE WHEN {$failedDelivery} THEN 1 ELSE 0 END AS review_failed_delivery")
             ->with([
-                'store:id,name',
+                'store:id,code,name',
                 'settlement:id,order_id,drc_adjustable_refund,reversal_amount,final_income,settlement_time,return_refund_status',
                 'items:'.$itemColumns,
                 'legacyItems:'.$itemColumns,
