@@ -1881,7 +1881,18 @@
                     : 'Belum ada data iklan pada periode ini',
                 color: '#b45309',
             };
-            if (options.profitFlow) {
+            const adsEstimate = Boolean(meta.kpi_profit_after_ads_is_estimate);
+            const estimateDescription = {
+                order_share: 'Alokasi berdasarkan jumlah order',
+                order_share_and_average: 'Alokasi order dan rata-rata biaya toko yang tersedia',
+                historical_order_average: 'Rata-rata biaya per order dari 30 hari sebelumnya',
+            }[meta.kpi_ads_estimate_method] || 'Estimasi biaya iklan';
+            if (adsEstimate) {
+                adsCard.label = 'Biaya iklan estimasi';
+                adsCard.value = fmtRp(meta.kpi_ads_applied_with_tax);
+                adsCard.pct = 'Termasuk PPN';
+                adsCard.sub = estimateDescription;
+            } else if (options.profitFlow) {
                 adsCard.label = 'Biaya iklan termasuk PPN';
                 adsCard.value = meta.kpi_ads_total_with_tax == null ? '—' : fmtRp(meta.kpi_ads_total_with_tax);
                 adsCard.pct = 'Estimasi PPN';
@@ -1927,7 +1938,9 @@
         const net = toNum(meta.kpi_net);
         const cogs = toNum(meta.kpi_cogs);
         const hasAdsProfit = meta.kpi_profit_after_ads !== null && meta.kpi_profit_after_ads !== undefined;
-        const profitLabel = (hasAdsProfit ? 'Profit Setelah Iklan' : 'Profit Sebelum Iklan') + (provisional ? ' (Sementara)' : '');
+        const adsProfitEstimated = Boolean(meta.kpi_profit_after_ads_is_estimate);
+        const profitLabel = (hasAdsProfit ? 'Profit Setelah Iklan' : 'Profit Sebelum Iklan')
+            + (hasAdsProfit && adsProfitEstimated ? ' (Estimasi)' : '') + (provisional ? ' (Sementara)' : '');
         const grossProfit = toNum(meta.kpi_profit_after_ads ?? meta.kpi_profit_before_ads ?? meta.kpi_gross_profit);
         const margin = gross > 0 ? (grossProfit / gross) * 100 : 0;
         const hideLegacy = () => {
@@ -1951,7 +1964,7 @@
                     { label: 'Order Cair', value: Number(meta.kpi_count || 0).toLocaleString('id-ID'), pct: labelPct(meta.kpi_count, meta.kpi_count || 1), sub: 'Order yang sudah settled' },
                     { label: 'Gross', value: fmtRp(meta.kpi_gross || 0), pct: labelPct(gross, gross || 1), sub: 'Nilai penjualan utama' },
                     { label: 'Net', value: fmtRp(meta.kpi_net || 0), pct: labelPct(net, gross || 1), sub: 'Dana yang masuk' },
-                    { label: profitLabel, value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: (returnCount ? 'Sementara · ' : '') + (hasAdsProfit ? 'Net − COGS − iklan dan PPN' : 'Net − COGS'), color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
+                    { label: profitLabel, value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: (returnCount ? 'Sementara · ' : '') + (hasAdsProfit ? (adsProfitEstimated ? 'Net − HPP − estimasi iklan dan PPN' : 'Net − COGS − iklan dan PPN') : 'Net − COGS'), color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
                     { label: 'AOV', value: fmtRp(meta.kpi_aov), pct: '-', sub: 'Rata-rata per order' },
                     { label: 'Voucher', value: fmtRp(voucher, '-'), pct: labelPct(voucher, gross || 1), sub: 'Total diskon' },
                     { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
@@ -2112,7 +2125,7 @@
                     { label: 'Fee', value: amount(fees, '-'), pct: labelPct(fees, feeBase), sub: 'Persentase dari gross setelah voucher toko' },
                     { label: 'COGS', value: fmtRp(cogsValue, '-'), pct: labelPct(cogsValue, grossValue || 1), sub: 'Modal barang' },
                     { label: 'Pending', value: unsettled.toLocaleString('id-ID'), pct: labelPct(unsettled, totalBase), sub: 'Belum cair' },
-                    { label: profitLabel, value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: hasAdsProfit ? 'Dikurangi iklan toko semua status dan PPN' : 'Net − COGS', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
+                    { label: profitLabel, value: fmtRp(grossProfit), pct: `${margin.toFixed(1)}%`, sub: hasAdsProfit ? (adsProfitEstimated ? 'Dikurangi estimasi iklan dan PPN' : 'Dikurangi iklan toko semua status dan PPN') : 'Net − COGS', color: grossProfit < 0 ? '#dc2626' : '#16a34a' },
                 ]);
                 setHtml('kpiSummaryNote', view.note);
                 setText('kpiCount', view.leftValue.toLocaleString('id-ID'));
@@ -2218,6 +2231,7 @@
                     filtered_scope: 'Iklan toko tidak dapat dialokasikan ke filter ini',
                     no_ads_data: 'Data iklan belum tersedia',
                     missing_store_data: 'Data iklan beberapa toko belum tersedia',
+                    no_estimation_basis: 'Belum ada data iklan atau riwayat biaya per order untuk estimasi',
                 }[meta.kpi_profit_after_ads_reason] || 'Data iklan belum tersedia';
                 const profitSuffix = provisional ? ' (Sementara)' : '';
                 renderInsightGrid([
@@ -2231,7 +2245,7 @@
                     { label: 'HPP dibebankan', value: fmtRp(cogs, '-'), pct: labelPct(cogs, gross || 1), sub: 'Setelah pemulihan HPP retur' },
                     { label: 'Profit sebelum iklan' + profitSuffix, value: fmtRp(beforeAds), pct: profitPct(beforeAds) + ' gross', sub: 'Net sebelum iklan − HPP', color: beforeAds < 0 ? '#dc2626' : '#16a34a' },
                     { ads: true },
-                    { label: 'Profit setelah iklan' + profitSuffix, value: afterAds === null ? '—' : fmtRp(afterAds), pct: afterAds === null ? 'Belum tersedia' : profitPct(afterAds) + ' gross', sub: afterAds === null ? unavailableReason : 'Profit sebelum iklan − biaya iklan termasuk estimasi PPN', color: afterAds === null ? '#64748b' : (afterAds < 0 ? '#dc2626' : '#16a34a') },
+                    { label: 'Profit setelah iklan' + (adsProfitEstimated ? ' (Estimasi)' : '') + profitSuffix, value: afterAds === null ? '—' : fmtRp(afterAds), pct: afterAds === null ? 'Belum tersedia' : profitPct(afterAds) + ' gross', sub: afterAds === null ? unavailableReason : (adsProfitEstimated ? 'Dikurangi estimasi iklan termasuk PPN' : 'Profit sebelum iklan − biaya iklan termasuk estimasi PPN'), color: afterAds === null ? '#64748b' : (afterAds < 0 ? '#dc2626' : '#16a34a') },
                     { section: '3. Statistik order' },
                     { label: 'Total Order', value: totalOrder.toLocaleString('id-ID'), pct: `${completionRate.toFixed(1)}% selesai`, sub: 'Semua order pada filter ini' },
                     { label: 'Selesai', value: completed.toLocaleString('id-ID'), pct: labelPct(completed, totalOrder || 1), sub: 'Status selesai, termasuk yang belum cair' },
@@ -2242,7 +2256,7 @@
                 setHtml('kpiSummaryNote', `Semua order: <b>${totalOrder.toLocaleString('id-ID')}</b> order. Selesai dan belum cair dapat mencakup order yang sama. <br>
                     Net payout ${fmtRp(net)}${adsAddback ? ' + koreksi iklan TikTok ' + fmtRp(adsAddback) : ''} = net sebelum iklan <b>${fmtRp(netBeforeAds)}</b>.
                     Dikurangi HPP ${fmtRp(cogs)} = profit sebelum iklan <b>${fmtRp(beforeAds)}</b>.
-                    ${afterAds === null ? 'Profit setelah iklan belum tersedia. ' + unavailableReason + '.' : 'Dikurangi iklan termasuk estimasi PPN ' + fmtRp(toNum(meta.kpi_ads_total_with_tax)) + ' = profit setelah iklan <b>' + fmtRp(afterAds) + '</b>.'}
+                    ${afterAds === null ? 'Profit setelah iklan belum tersedia. ' + unavailableReason + '.' : 'Dikurangi iklan termasuk estimasi PPN ' + fmtRp(toNum(meta.kpi_ads_applied_with_tax ?? meta.kpi_ads_total_with_tax)) + (adsProfitEstimated ? ' (estimasi)' : '') + ' = profit setelah iklan <b>' + fmtRp(afterAds) + '</b>.'}
                     ${provisional ? ' Nilai masih sementara karena ada order atau retur yang belum final.' : ''}`);
                 setText('kpiCount', totalOrder.toLocaleString('id-ID'));
                 setText('kpiCountSelesai', completed.toLocaleString('id-ID'));

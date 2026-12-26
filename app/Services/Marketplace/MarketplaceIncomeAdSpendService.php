@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Schema;
 
 class MarketplaceIncomeAdSpendService
 {
-    public function summary(Request $request): array
+    public function summary(Request $request, bool $includeBreakdown = false): array
     {
         $useOrderDates = $request->filled('order_date_from') || $request->filled('order_date_to');
         $from = $request->input($useOrderDates ? 'order_date_from' : 'settlement_date_from');
@@ -93,15 +93,18 @@ class MarketplaceIncomeAdSpendService
 
         // A store with orders but no advertising source has unknown spend.
         // A recorded daily zero is valid evidence of zero spend.
-        $expectedStores = ($useOrderDates || (! $from && ! $to))
+        $orderCounts = ($useOrderDates || (! $from && ! $to))
             ? DB::table('marketplace_orders as mo')->whereIn('mo.store_id', $stores)
                 ->when($from, fn ($q) => $q->whereRaw('COALESCE(mo.ordered_at, mo.order_date) >= ?', [$from]))
                 ->when($to, fn ($q) => $q->whereRaw('COALESCE(mo.ordered_at, mo.order_date) <= ?', [$to.' 23:59:59.999999']))
-                ->distinct()->pluck('mo.store_id')
+                ->selectRaw('mo.store_id as store_id, COUNT(*) as total')->groupBy('mo.store_id')->pluck('total', 'store_id')
             : DB::table('marketplace_order_settlements as ms')->whereIn('ms.store_id', $stores)
                 ->when($from, fn ($q) => $q->where('ms.settlement_time', '>=', $from))
                 ->when($to, fn ($q) => $q->where('ms.settlement_time', '<=', $to.' 23:59:59.999999'))
-                ->distinct()->pluck('ms.store_id');
+                ->selectRaw('ms.store_id as store_id, COUNT(DISTINCT ms.order_id) as total')
+                ->groupBy('ms.store_id')->pluck('total', 'store_id');
+        $expectedStores = $orderCounts->keys();
+        $spendByStore = [];
         $coveredStores = collect();
         $spend = 0.0;
         $hasData = false;
@@ -113,23 +116,31 @@ class MarketplaceIncomeAdSpendService
             $dailyKnown = is_numeric($daily->get($key)->spend ?? null);
             if ($dailySpend > 0 || ($dailyKnown && $settlementSpend <= 0 && $walletSpend == 0)) {
                 $spend += $dailySpend;
+                $spendByStore[$storeId] = ($spendByStore[$storeId] ?? 0) + $dailySpend;
                 $hasData = true;
                 $coveredStores->push($storeId);
             } elseif ($settlementSpend > 0 || $walletSpend != 0) {
                 // Finance and wallet amounts already include tax.
-                $spend += ($settlementSpend > 0 ? $settlementSpend : $walletSpend) / (1 + $rate);
+                $netSpend = ($settlementSpend > 0 ? $settlementSpend : $walletSpend) / (1 + $rate);
+                $spend += $netSpend;
+                $spendByStore[$storeId] = ($spendByStore[$storeId] ?? 0) + $netSpend;
                 $hasData = true;
                 $coveredStores->push($storeId);
             }
         }
 
-        return [
+        $result = [
             'kpi_ads_spend' => round($spend, 2),
             'kpi_ads_has_data' => $hasData,
             'kpi_ads_missing_store_count' => $expectedStores->map(fn ($id) => (int) $id)->diff($coveredStores)->count(),
             'kpi_ads_vat_percent' => $rate * 100,
             'kpi_ads_date_basis' => $useOrderDates ? 'order' : (($from || $to) ? 'settlement' : 'all'),
         ];
+        if ($includeBreakdown) {
+            $result['spend_by_store'] = $spendByStore;
+            $result['order_counts_by_store'] = $orderCounts->map(fn ($n) => (int) $n)->all();
+        }
+        return $result;
     }
 
     public function tiktokStoreIds(): array
@@ -138,9 +149,47 @@ class MarketplaceIncomeAdSpendService
             ->pluck('id')->map(fn ($id) => (int) $id)->all();
     }
 
-    public function profitSummary(Request $request, float $profitBeforeAds, float $embeddedAds = 0): array
+    public function selectedOrderCounts(iterable $settlements): array
     {
-        $ads = $this->summary($request);
+        return collect($settlements)->filter(fn ($s) => $s->order_id !== null)
+            ->unique('order_id')->groupBy('store_id')->map->count()->all();
+    }
+
+    /**
+     * Fallback only when the selected period has no usable cost per order.
+     * Use recorded Ads Daily spend and orders in the preceding 30 days.
+     */
+    private function historicalCostPerOrder(Request $request, array $storeIds): ?float
+    {
+        if (! $storeIds) {
+            return null;
+        }
+        $anchor = $request->input('order_date_from') ?: $request->input('settlement_date_from')
+            ?: $request->input('order_date_to') ?: $request->input('settlement_date_to') ?: now()->toDateString();
+        $end = \Carbon\CarbonImmutable::parse($anchor)->startOfDay();
+        $start = $end->subDays(30);
+        $spend = MarketplaceAdsDaily::query()->whereIn('store_id', $storeIds)
+            ->where('date', '>=', $start->toDateString())->where('date', '<', $end->toDateString())
+            ->whereNotNull('spend')->selectRaw('store_id, SUM(spend) as spend')
+            ->groupBy('store_id')->pluck('spend', 'store_id');
+        if ($spend->isEmpty()) {
+            return null;
+        }
+        $orders = DB::table('marketplace_orders')->whereIn('store_id', $spend->keys())
+            ->whereRaw('COALESCE(ordered_at, order_date) >= ?', [$start->toDateTimeString()])
+            ->whereRaw('COALESCE(ordered_at, order_date) < ?', [$end->toDateTimeString()])
+            ->selectRaw('store_id, COUNT(*) as total')->groupBy('store_id')->pluck('total', 'store_id');
+        $matchedSpend = $spend->only($orders->keys())->sum();
+        return $orders->sum() > 0 ? (float) $matchedSpend / $orders->sum() : null;
+    }
+
+    public function profitSummary(
+        Request $request, float $profitBeforeAds, float $embeddedAds = 0, ?array $selectedOrderCounts = null
+    ): array {
+        $ads = $this->summary($request, true);
+        $spendByStore = $ads['spend_by_store'];
+        $orderCounts = $ads['order_counts_by_store'];
+        unset($ads['spend_by_store'], $ads['order_counts_by_store']);
         // TikTok final income already deducts GMV Max. Add it back before
         // subtracting the chosen advertising source once.
         $profitBeforeAds = round($profitBeforeAds + $embeddedAds, 2);
@@ -159,17 +208,65 @@ class MarketplaceIncomeAdSpendService
             || (($request->filled('order_date_from') || $request->filled('order_date_to'))
                 && ($request->filled('settlement_date_from') || $request->filled('settlement_date_to')));
 
-        $afterAdsReason = $partialScope ? 'filtered_scope'
-            : ($adsTotal === null ? 'no_ads_data'
-                : ($ads['kpi_ads_missing_store_count'] > 0 ? 'missing_store_data' : null));
+        $missingStores = array_diff_key($orderCounts, $spendByStore);
+        $needsEstimate = $partialScope || count($missingStores) > 0;
+        $appliedSpend = $adsTotal;
+        $estimateMethod = null;
+        $afterAdsReason = null;
+
+        if ($needsEstimate) {
+            // Allocate each store's spend by its share of orders in the
+            // advertising period. Missing stores use the observed cost/order.
+            $knownOrders = 0;
+            $knownSpend = 0.0;
+            foreach ($orderCounts as $storeId => $count) {
+                if (array_key_exists($storeId, $spendByStore) && $count > 0) {
+                    $knownOrders += $count;
+                    $knownSpend += $spendByStore[$storeId];
+                }
+            }
+            $historical = $knownOrders === 0
+                ? $this->historicalCostPerOrder($request, array_keys($orderCounts)) : null;
+            if (($knownOrders === 0 && $historical === null) || ($partialScope && $selectedOrderCounts === null)) {
+                $appliedSpend = null;
+                $afterAdsReason = 'no_estimation_basis';
+            } else {
+                $average = $knownOrders > 0 ? $knownSpend / $knownOrders : $historical;
+                $estimatedNet = $partialScope ? 0.0 : (float) $ads['kpi_ads_spend'];
+                $counts = $partialScope ? $selectedOrderCounts : $missingStores;
+                foreach ($counts as $storeId => $selectedCount) {
+                    $totalCount = $orderCounts[$storeId] ?? 0;
+                    if ($selectedCount <= 0) {
+                        continue;
+                    }
+                    if ($totalCount <= 0 || $selectedCount > $totalCount) {
+                        $afterAdsReason = 'no_estimation_basis';
+                        break;
+                    }
+                    $storeSpend = $spendByStore[$storeId] ?? ($average * $totalCount);
+                    $estimatedNet += $storeSpend * ($selectedCount / $totalCount);
+                }
+                $appliedSpend = $afterAdsReason ? null : round($estimatedNet * (1 + $rate), 2);
+                $estimateMethod = $knownOrders === 0 ? 'historical_order_average'
+                    : (count($missingStores) ? 'order_share_and_average' : 'order_share');
+            }
+        }
+        if ($appliedSpend === null && $afterAdsReason === null) {
+            $afterAdsReason = 'no_estimation_basis';
+        }
 
         return $ads + [
             'kpi_ads_total_with_tax' => $adsTotal,
-            'kpi_ads_scope' => $partialScope ? 'store_info_only' : 'applied',
+            'kpi_ads_applied_with_tax' => $appliedSpend,
+            'kpi_profit_after_ads_is_estimate' => $needsEstimate && $appliedSpend !== null,
+            'kpi_ads_estimate_method' => $estimateMethod,
+            'kpi_ads_scope' => $partialScope
+                ? ($appliedSpend !== null ? 'allocated_estimate' : 'store_info_only')
+                : ($needsEstimate && $appliedSpend !== null ? 'estimated' : 'applied'),
             'kpi_ads_embedded_addback' => round($embeddedAds, 2),
             'kpi_profit_before_ads' => $profitBeforeAds,
             'kpi_profit_after_ads_reason' => $afterAdsReason,
-            'kpi_profit_after_ads' => $afterAdsReason !== null ? null : round($profitBeforeAds - $adsTotal, 2),
+            'kpi_profit_after_ads' => $appliedSpend === null ? null : round($profitBeforeAds - $appliedSpend, 2),
         ];
     }
 }

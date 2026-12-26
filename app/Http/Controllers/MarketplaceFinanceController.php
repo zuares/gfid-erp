@@ -493,7 +493,12 @@ class MarketplaceFinanceController extends Controller
                 'top_profit_list' => $topProfitList,
                 'top_qty_list' => $topQtyList,
                 'top_margin_list' => $topMarginList,
-                ...app(MarketplaceIncomeAdSpendService::class)->profitSummary($request, $totalProfit, $embeddedTikTokAds),
+                ...app(MarketplaceIncomeAdSpendService::class)->profitSummary(
+                    $request, $totalProfit, $embeddedTikTokAds,
+                    app(MarketplaceIncomeAdSpendService::class)->selectedOrderCounts(
+                        $settlements->reject(fn ($s) => $incomeCalculator->isBookingOnlySettlement($s))
+                    )
+                ),
             ],
         ]);
     }
