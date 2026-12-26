@@ -13,6 +13,7 @@ use App\Models\MarketplaceReturnItem;
 use App\Models\MarketplaceOrder;
 use App\Models\Item;
 use App\Services\Channels\ChannelManager;
+use App\Services\Marketplace\MarketplaceReturnTrackingNumber;
 use Illuminate\Support\Facades\Log;
 
 class SyncMarketplaceReturns implements ShouldQueue
@@ -98,21 +99,36 @@ class SyncMarketplaceReturns implements ShouldQueue
                         // Lengkapi hanya retur fisik yang belum punya resi, agar
                         // tab Retur dapat menampilkan nomor resi pengembalian.
                         if ($return
-                            && $return->needs_logistics
+                            && ($return->needs_logistics || ($return->return_solution !== null && (int) $return->return_solution === 0))
                             && blank($return->tracking_number)
                             && method_exists($driver, 'getReturnDetail')) {
                             try {
                                 $detailResult = $driver->getReturnDetail($this->store, $return->return_sn);
                                 if (empty($detailResult['error']) && is_array($detailResult['response'] ?? null)) {
                                     $detail = $detailResult['response'];
+                                    if (is_array($detail['return'] ?? null)) {
+                                        $detail = array_merge($detail, $detail['return']);
+                                    }
                                     $detail['return_sn'] = $detail['return_sn'] ?? $return->return_sn;
                                     $detail['order_sn'] = $detail['order_sn'] ?? $return->order_sn;
                                     $detail['needs_logistics'] = $detail['needs_logistics'] ?? $return->needs_logistics;
-                                    $detail['tracking_number'] = $detail['tracking_number'] ?? $return->tracking_number;
+                                    $detail['tracking_number'] = MarketplaceReturnTrackingNumber::fromPayload($detail) ?? $return->tracking_number;
                                     $this->processReturn($detail, false);
                                 }
                             } catch (\Throwable $e) {
                                 Log::warning("Failed to fetch return tracking number {$return->return_sn}: " . $e->getMessage());
+                            }
+
+                            if (blank($return->fresh()?->tracking_number) && method_exists($driver, 'getReverseTrackingInfo')) {
+                                try {
+                                    $trackingResult = $driver->getReverseTrackingInfo($this->store, $return->return_sn);
+                                    $tracking = MarketplaceReturnTrackingNumber::fromPayload($trackingResult['response'] ?? []);
+                                    if ($tracking !== null) {
+                                        $return->update(['tracking_number' => $tracking]);
+                                    }
+                                } catch (\Throwable $e) {
+                                    Log::warning("Failed to fetch reverse tracking for {$return->return_sn}: " . $e->getMessage());
+                                }
                             }
                         }
                     }
@@ -167,6 +183,7 @@ class SyncMarketplaceReturns implements ShouldQueue
     {
         $returnSn = $data['return_sn'] ?? null;
         if (!$returnSn) return null;
+        $trackingNumber = MarketplaceReturnTrackingNumber::fromPayload($data);
 
         $returnObj = MarketplaceReturn::updateOrCreate(
             [
@@ -181,7 +198,7 @@ class SyncMarketplaceReturns implements ShouldQueue
                 'return_solution' => $data['return_solution'] ?? null,
                 'amount_before_discount' => $data['amount_before_discount'] ?? 0,
                 'needs_logistics' => $data['needs_logistics'] ?? false,
-                'tracking_number' => $data['tracking_number'] ?? null,
+                ...($trackingNumber !== null ? ['tracking_number' => $trackingNumber] : []),
                 'create_time' => $data['create_time'] ?? null,
                 'update_time' => $data['update_time'] ?? null,
             ]

@@ -61,6 +61,6 @@ class ShipmentReturnReviewComparisonTest extends TestCase
 
         $return->update(['store_id' => null]);
         $results = collect(app(ShipmentReturnReviewComparison::class)->compare($return->fresh()))->keyBy('number');
-        $this->assertSame('Toko belum dipilih', $results['RET-1']['status']);
+        $this->assertSame('Toko belum ditemukan dari order / resi', $results['RET-1']['status']);
     }
 }

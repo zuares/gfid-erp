@@ -9,19 +9,10 @@ class MarketplaceReturnWarehouseReceiptService
     /** Match scanned items to the displayed orders within the same store. */
     public function forReviewRows(array $rows): array
     {
-        $lookup = [];
         $expected = [];
         $totalExpected = [];
-        $stores = [];
-        $numbers = [];
         foreach ($rows as $row) {
             $order = $row['order'];
-            $stores[] = $order->store_id;
-            foreach (array_unique(array_filter([$order->channel_order_id, $order->external_order_id])) as $number) {
-                $number = mb_strtoupper(trim($number));
-                $numbers[] = $number;
-                $lookup[$order->store_id.'|'.$number][] = (int) $order->id;
-            }
             foreach ($row['items'] as $item) {
                 $totalExpected[$order->id] = ($totalExpected[$order->id] ?? 0) + max(0, (int) $item->qty);
                 $itemId = (int) ($item->internal_item_id ?: $item->item_id);
@@ -30,6 +21,10 @@ class MarketplaceReturnWarehouseReceiptService
                 }
             }
         }
+        $orders = collect($rows)->pluck('order');
+        $lookup = array_map(fn ($id) => [$id], MarketplaceReturnOrderLookup::aliasesForOrders($orders));
+        $numbers = MarketplaceReturnOrderLookup::aliasNumbers($lookup);
+        $stores = $orders->pluck('store_id')->unique()->all();
         if (! $numbers || ! $expected) {
             return [];
         }

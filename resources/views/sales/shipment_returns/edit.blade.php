@@ -1326,8 +1326,8 @@
             @if ($shipmentReturn->status === 'draft')
                 <div class="sr-panel-body">
                     <form class="sr-entry-form" id="addOrderForm">
-                        <label class="sr-entry-field" for="addOrderNumber">Nomor order
-                            <input class="form-control" id="addOrderNumber" name="order_number" maxlength="100" placeholder="Ketik atau scan nomor order" autocomplete="off" required>
+                        <label class="sr-entry-field" for="addOrderNumber">Order / resi pengembalian
+                            <input class="form-control" id="addOrderNumber" name="order_number" maxlength="100" placeholder="Ketik atau scan order / resi retur" autocomplete="off" required>
                         </label>
                         <button type="submit" class="sr-btn sr-btn-primary">Tambah order</button>
                     </form>
@@ -1420,9 +1420,10 @@
 
     function normalize(value) { return String(value || '').trim().toUpperCase(); }
     function updateDetectedStore(store) {
-        if (store && detectedStoreLabel) {
-            detectedStoreLabel.textContent = [store.code, store.name].filter(Boolean).join(' - ');
-        }
+        if (!detectedStoreLabel || store === undefined) return;
+        detectedStoreLabel.textContent = store
+            ? [store.code, store.name].filter(Boolean).join(' - ')
+            : 'Toko belum ditemukan dari order / resi';
     }
     async function postEntry(url, data) {
         const response = await fetch(url, {
@@ -1724,11 +1725,11 @@
     }
     function setMode(mode) {
         state.mode = mode;
-        if (modeBadge) modeBadge.textContent = mode === 'order' ? 'SCAN ORDER' : 'SCAN ITEM';
+        if (modeBadge) modeBadge.textContent = mode === 'order' ? 'SCAN ORDER / RESI' : 'SCAN ITEM';
         if (cameraTitle) cameraTitle.innerHTML = '<i class="bi bi-upc-scan" aria-hidden="true"></i> Arahkan barcode ' + (mode === 'order' ? 'order' : 'item') + ' ke kamera';
         if (cameraPanel && !cameraPanel.hidden) closeCamera();
         if (scanInput) {
-            scanInput.placeholder = mode === 'order' ? 'Scan nomor pesanan' : 'Scan kode item retur';
+            scanInput.placeholder = mode === 'order' ? 'Scan order / resi pengembalian' : 'Scan kode item retur';
             scanInput.value = '';
             setTimeout(() => focusScan({ preventScroll: !!scrollTarget }), 30);
         }

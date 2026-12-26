@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 class ShipmentReturnStoreResolver
 {
-    public function __construct(private MarketplaceReturnReviewQuery $reviewQuery) {}
+    public function __construct(private MarketplaceReturnOrderLookup $lookup) {}
 
     /** Resolve only when every recorded order points to one common store. */
     public function detect(ShipmentReturn $return): ?Store
@@ -23,22 +23,13 @@ class ShipmentReturnStoreResolver
             return null;
         }
 
-        $orders = $this->reviewQuery->query()->withoutEagerLoads()
-            ->select(['id', 'store_id', 'channel_order_id', 'external_order_id'])
-            ->where(function ($query) use ($numbers) {
-                $query->whereIn(DB::raw('UPPER(TRIM(channel_order_id))'), $numbers)
-                    ->orWhereIn(DB::raw('UPPER(TRIM(external_order_id))'), $numbers);
-            })->get();
-        $storesByNumber = [];
-        foreach ($orders as $order) {
-            foreach ([$order->channel_order_id, $order->external_order_id] as $number) {
-                $key = mb_strtoupper(trim((string) $number));
-                $storesByNumber[$key][(int) $order->store_id] = true;
-            }
-        }
+        $matches = $this->lookup->find($numbers);
         $common = null;
         foreach ($numbers as $number) {
-            $candidates = array_keys($storesByNumber[$number] ?? []);
+            $candidates = array_values(array_unique(array_map(
+                fn ($order) => (int) $order->store_id,
+                $matches[$number] ?? []
+            )));
             $common = $common === null ? $candidates : array_values(array_intersect($common, $candidates));
             if (! $common) {
                 return null;

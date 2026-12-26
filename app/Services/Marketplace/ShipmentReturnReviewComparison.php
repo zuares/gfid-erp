@@ -2,13 +2,12 @@
 
 namespace App\Services\Marketplace;
 
-use App\Models\ShipmentReturn;
 use App\Models\Item;
-use Illuminate\Support\Facades\DB;
+use App\Models\ShipmentReturn;
 
 class ShipmentReturnReviewComparison
 {
-    public function __construct(private MarketplaceReturnReviewQuery $reviewQuery) {}
+    public function __construct(private MarketplaceReturnOrderLookup $lookup) {}
 
     /** Compare the recorded warehouse lines with orders eligible for return review. */
     public function compare(ShipmentReturn $return, ?int $storeId = null): array
@@ -47,20 +46,11 @@ class ShipmentReturnReviewComparison
         $matches = [];
         $catalog = collect();
         if ($storeId && $numbers) {
-            $orders = $this->reviewQuery->query()
-                ->where('store_id', $storeId)
-                ->where(function ($query) use ($numbers) {
-                    $query->whereIn(DB::raw('UPPER(TRIM(channel_order_id))'), $numbers)
-                        ->orWhereIn(DB::raw('UPPER(TRIM(external_order_id))'), $numbers);
-                })->get();
+            $matches = $this->lookup->find($numbers, $storeId, true);
+            $orders = collect($matches)->flatMap(fn ($matches) => array_values($matches))->unique('id');
             $catalog = Item::query()->whereIn('id', $orders->flatMap(fn ($order) => $order->allItems())
                 ->map(fn ($item) => $item->internal_item_id ?: $item->item_id)->filter()->unique())
                 ->get(['id', 'code', 'name'])->keyBy('id');
-            foreach ($orders as $order) {
-                foreach (array_unique([$normalize($order->channel_order_id), $normalize($order->external_order_id)]) as $number) {
-                    $matches[$number][$order->id] = $order;
-                }
-            }
         }
 
         $results = [];
@@ -68,7 +58,7 @@ class ShipmentReturnReviewComparison
             $orders = $matches[$number] ?? [];
             $order = count($orders) === 1 ? reset($orders) : null;
             $status = match (true) {
-                ! $storeId => 'Toko belum dipilih',
+                ! $storeId => 'Toko belum ditemukan dari order / resi',
                 $number === 'MANUAL' => 'Tanpa nomor order',
                 count($orders) > 1 => 'Nomor order ambigu',
                 ! $order => 'Tidak ditemukan di peninjauan return',
@@ -119,7 +109,12 @@ class ShipmentReturnReviewComparison
             if ($order && ! $items) {
                 $status = 'Item marketplace belum tersedia';
             }
-            $results[] = ['number' => $number, 'status' => $status, 'items' => $items];
+            $results[] = [
+                'number' => $number,
+                'order_number' => $order?->channel_order_id ?: $order?->external_order_id,
+                'status' => $status,
+                'items' => $items,
+            ];
         }
 
         return $results;

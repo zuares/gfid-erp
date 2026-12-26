@@ -130,9 +130,10 @@ class MarketplaceReturnProfitService
             }
             return $result;
         }
-        $lookup = [];
-        foreach ($orders as $order) {
-            $lookup[$order->store_id.'|'.$order->channel_order_id] = (int) $order->id;
+        $lookup = MarketplaceReturnOrderLookup::aliasesForOrders($orders);
+        $numbers = MarketplaceReturnOrderLookup::aliasNumbers($lookup);
+        if (! $numbers) {
+            return [];
         }
         $rows = DB::table('shipment_return_order_scan_items as si')
             ->join('shipment_return_order_scans as sc', 'sc.id', '=', 'si.shipment_return_order_scan_id')
@@ -142,13 +143,13 @@ class MarketplaceReturnProfitService
             ->whereColumn('si.item_id', 'l.item_id')
             ->where('r.status', 'posted')
             ->whereIn('r.store_id', $orders->pluck('store_id')->unique())
-            ->whereIn('sc.order_number', $orders->pluck('channel_order_id')->unique())
+            ->whereIn(DB::raw('UPPER(TRIM(sc.order_number))'), $numbers)
             ->select('r.store_id', 'sc.order_number', 'l.id', 'l.item_id', 'l.qty', 'si.qty_scanned',
                 'l.profit_disposition', 'l.recoverable_unit_cost', 'r.id as return_id')->orderBy('l.id')->get();
         $result = [];
         $seen = [];
         foreach ($rows as $row) {
-            $orderId = $lookup[$row->store_id.'|'.$row->order_number] ?? null;
+            $orderId = $lookup[$row->store_id.'|'.MarketplaceReturnOrderLookup::normalize($row->order_number)] ?? null;
             if (! $orderId || isset($seen[$row->id])) {
                 continue;
             }

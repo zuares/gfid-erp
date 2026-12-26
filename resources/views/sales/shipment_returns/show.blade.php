@@ -557,7 +557,7 @@
                                     @endif
                                 @endif
                             @else
-                                Toko belum ditemukan dari nomor order
+                                Toko belum ditemukan dari order / resi. Pastikan retur marketplace sudah disinkronkan.
                             @endif
                         </div>
                     </div>
@@ -654,7 +654,12 @@
                 @forelse ($reviewComparison as $comparison)
                     <div class="sr-order mb-2">
                         <div class="sr-order-head">
-                            <strong>{{ $comparison['number'] }}</strong>
+                            <div>
+                                <strong>{{ $comparison['number'] }}</strong>
+                                @if ($comparison['order_number'] && strtoupper(trim($comparison['order_number'])) !== (string) $comparison['number'])
+                                    <div class="sr-order-info">Order {{ $comparison['order_number'] }}</div>
+                                @endif
+                            </div>
                             <span class="sr-status {{ $comparison['status'] === 'Sesuai' ? 'sr-status-posted' : 'sr-status-submitted' }}">{{ $comparison['status'] }}</span>
                         </div>
                         @foreach ($comparison['items'] as $item)

@@ -3,20 +3,74 @@
 namespace Tests\Feature\Sales;
 
 use App\Models\Channel;
+use App\Jobs\SyncMarketplaceReturns;
 use App\Models\Item;
 use App\Models\MarketplaceOrder;
+use App\Models\MarketplaceOrderItem;
+use App\Models\MarketplaceReturn;
 use App\Models\ShipmentReturn;
 use App\Models\ShipmentReturnLine;
 use App\Models\ShipmentReturnOrderScan;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\Marketplace\ShipmentReturnStoreResolver;
+use App\Services\Marketplace\ShipmentReturnReviewComparison;
+use App\Services\Marketplace\MarketplaceReturnProfitService;
+use App\Services\Marketplace\MarketplaceReturnWarehouseReceiptService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ShipmentReturnStoreResolverTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_return_sync_preserves_tracking_when_list_payload_omits_it(): void
+    {
+        [$store] = $this->stores();
+        $job = new class($store) extends SyncMarketplaceReturns {
+            public function saveReturn(array $data): MarketplaceReturn
+            {
+                return $this->processReturn($data, false);
+            }
+        };
+        $job->saveReturn(['return_sn' => 'SN-TRACK', 'order_sn' => 'ORDER-X', 'return_tracking_number' => 'TRACK-X']);
+        $return = $job->saveReturn(['return_sn' => 'SN-TRACK', 'order_sn' => 'ORDER-X', 'tracking_number' => '']);
+        $this->assertSame('TRACK-X', $return->tracking_number);
+    }
+
+    public function test_return_tracking_and_return_number_resolve_to_the_order_and_store(): void
+    {
+        [$store] = $this->stores();
+        $order = $this->order($store, 'ORDER-1');
+        $item = Item::create(['code' => 'TRACK-A', 'name' => 'Item A', 'type' => 'finished_good']);
+        $orderItem = MarketplaceOrderItem::create([
+            'marketplace_order_id' => $order->id, 'order_id' => $order->id,
+            'internal_item_id' => $item->id, 'qty' => 2,
+        ]);
+        MarketplaceReturn::create([
+            'store_id' => $store->id, 'order_sn' => 'ORDER-1', 'return_sn' => 'RET-SN-1',
+            'tracking_number' => 'ID267761321142U', 'status' => 'REQUESTED',
+        ]);
+        $return = ShipmentReturn::create(['code' => 'RET-TRACK', 'date' => now()->toDateString(), 'status' => 'draft']);
+        $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'RET-TRACK']);
+        $this->actingAs($user)->postJson(route('sales.shipment_returns.scan_order', $return), [
+            'order_number' => 'ID267761321142U',
+        ])->assertOk()->assertJsonPath('store.code', 'JJJ');
+        $this->postJson(route('sales.shipment_returns.scan_item', $return), [
+            'order_number' => 'ID267761321142U', 'scan_code' => 'TRACK-A', 'qty' => 2,
+        ])->assertOk();
+        $comparison = app(ShipmentReturnReviewComparison::class)->compare($return->fresh());
+        $this->assertSame('ORDER-1', $comparison[0]['order_number']);
+        $this->assertSame('Sesuai', $comparison[0]['status']);
+        $rows = [['order' => $order, 'items' => collect([$orderItem])]];
+        $this->assertSame(2, app(MarketplaceReturnWarehouseReceiptService::class)->forReviewRows($rows)[$order->id]['received_qty']);
+        $return->update(['status' => 'posted']);
+        $this->assertSame(2, app(MarketplaceReturnProfitService::class)->dispositions([$order])[$order->id][$item->id][0]['qty']);
+
+        $other = ShipmentReturn::create(['code' => 'RET-SN', 'date' => now()->toDateString(), 'status' => 'draft']);
+        ShipmentReturnOrderScan::create(['shipment_return_id' => $other->id, 'order_number' => 'RET-SN-1']);
+        $this->assertSame($store->id, app(ShipmentReturnStoreResolver::class)->assign($other)->id);
+    }
 
     public function test_scanning_an_order_finds_and_saves_its_store(): void
     {
@@ -65,9 +119,9 @@ class ShipmentReturnStoreResolverTest extends TestCase
         ];
     }
 
-    private function order(Store $store, string $number): void
+    private function order(Store $store, string $number): MarketplaceOrder
     {
-        MarketplaceOrder::create([
+        return MarketplaceOrder::create([
             'store_id' => $store->id, 'channel_order_id' => $number, 'external_order_id' => $number,
             'order_status' => 'TO_RETURN', 'order_date' => now()->toDateString(),
         ]);
