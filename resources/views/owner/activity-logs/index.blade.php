@@ -142,7 +142,12 @@
                         </td>
                         <td>
                             @if($log->action === 'visit')
-                                <div>Membuka <strong>{{ $pageLabel }}</strong>@if($seconds !== null) selama {{ $seconds }} detik@endif</div>
+                                <div>
+                                    Membuka <strong>{{ $pageLabel }}</strong>
+                                    @if($seconds !== null)
+                                        selama {{ $seconds }} detik
+                                    @endif
+                                </div>
                             @elseif($log->action === 'click')
                                 <div>Mengklik <strong>{{ $guide->clickLabel($log->target_element) }}</strong> di <strong>{{ $pageLabel }}</strong></div>
                             @else

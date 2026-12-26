@@ -74,4 +74,14 @@ class OwnerActivityLogGuideTest extends TestCase
         $this->assertSame('admin', $data['shortcutRole']);
     }
 
+    public function test_activity_log_blade_compiles_to_valid_php(): void
+    {
+        $source = file_get_contents(resource_path('views/owner/activity-logs/index.blade.php'));
+        $compiled = app('blade.compiler')->compileString($source);
+
+        // Parsing catches unmatched Blade directives that view:cache alone misses.
+        $tokens = token_get_all($compiled, TOKEN_PARSE);
+        $this->assertNotEmpty($tokens);
+    }
+
 }
