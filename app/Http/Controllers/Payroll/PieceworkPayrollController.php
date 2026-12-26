@@ -81,6 +81,12 @@ class PieceworkPayrollController extends Controller
             ? (string) $request->input('to')
             : '';
 
+        if ($filterFrom === '' && $filterTo === '') {
+            $today = now();
+            $filterFrom = $today->copy()->subDay()->toDateString();
+            $filterTo = $today->toDateString();
+        }
+
         if (! in_array($module, $allowedModules, true)) {
             $module = 'all';
         }
