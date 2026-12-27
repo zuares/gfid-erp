@@ -21,10 +21,6 @@ use App\Http\Controllers\Storefront\EventTrackController;
 Route::middleware(['track.storefront'])->group(function () {
 
     Route::get('/', function () {
-        if (auth()->check()) {
-            return redirect()->route('dashboard');
-        }
-
         $products   = storefrontProducts();
         $channels   = storefrontChannels();
         $categories = \App\Models\StorefrontProductCategory::where('is_active', true)
