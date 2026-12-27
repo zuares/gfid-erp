@@ -10,6 +10,15 @@ class LoginController extends Controller
 {
     public function showLoginForm()
     {
+        if (Auth::check()) {
+            $user = Auth::user();
+            $landingRoute = $user && $user->canAccessModule('dashboard')
+                ? 'dashboard'
+                : ($user?->preferredLandingRouteName() ?? 'dashboard');
+
+            return redirect()->to(route($landingRoute, [], false));
+        }
+
         return view('auth.login'); // bikin blade sendiri
     }
 
