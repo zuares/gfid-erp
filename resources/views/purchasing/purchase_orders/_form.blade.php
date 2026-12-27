@@ -268,6 +268,7 @@
         }
 
         .po-supplier-card { position: relative; z-index: 20; overflow: visible; }
+        .po-supplier-body { padding: 1.1rem 1.25rem .9rem; }
         .po-supplier-picker { position: relative; }
         .po-supplier-picker .po-supplier-select { display: none; }
         .po-supplier-search { min-height: 42px; padding-right: 2.4rem; }
@@ -557,56 +558,6 @@
 
         .po-add-label-short {
             display: none;
-        }
-
-        .po-add-line-btn {
-            background: #2563eb !important;
-            border-color: #2563eb !important;
-            border-radius: 8px !important;
-            color: #fff !important;
-            -webkit-text-fill-color: #fff;
-        }
-
-        .po-add-line-btn,
-        .po-add-line-btn i,
-        .po-add-line-btn span {
-            color: #fff !important;
-            -webkit-text-fill-color: #fff !important;
-        }
-
-        .po-add-line-btn:hover,
-        .po-add-line-btn:focus-visible {
-            background: #1d4ed8 !important;
-            border-color: #1d4ed8 !important;
-            color: #fff !important;
-            -webkit-text-fill-color: #fff;
-        }
-
-        .po-submit-btn {
-            background: #2563eb !important;
-            border-color: #2563eb !important;
-            border-radius: 8px !important;
-            color: #fff !important;
-            -webkit-text-fill-color: #fff;
-        }
-
-        .po-submit-btn,
-        .po-submit-btn i,
-        .po-submit-btn span {
-            color: #fff !important;
-            -webkit-text-fill-color: #fff !important;
-        }
-
-        .po-submit-btn:hover,
-        .po-submit-btn:focus-visible {
-            background: #1d4ed8 !important;
-            border-color: #1d4ed8 !important;
-            color: #fff !important;
-            -webkit-text-fill-color: #fff;
-        }
-
-        .po-cancel-btn {
-            border-radius: 8px !important;
         }
 
         .po-reset-btn {
@@ -1046,7 +997,6 @@
             .po-reset-btn {
                 min-height: 34px;
                 padding: .3rem .55rem;
-                border-radius: 8px !important;
                 font-size: .7rem;
             }
 
@@ -1063,7 +1013,6 @@
                 width: auto;
                 min-height: 36px;
                 padding: .4rem .75rem;
-                border-radius: 8px !important;
                 font-size: .78rem;
             }
 
@@ -1338,14 +1287,14 @@
     <div class="shp-table-head">
         <div class="shp-table-title">Informasi PO</div>
     </div>
-    <div style="padding:1.1rem 1.25rem .9rem;">
+    <div class="po-supplier-body">
 
         <div class="po-focal-fields">
             <div>
                 <div class="po-field-heading">
                     <label for="po-supplier-search" class="po-label mb-0">Supplier</label>
                     @if ($canCreateSupplier)
-                        <x-gf.button variant="ghost" size="small"
+                        <x-gf.button variant="ghost" size="small" class="po-quiet-action"
                             id="po-supplier-add" data-bs-toggle="modal" data-bs-target="#po-supplier-modal"
                             aria-haspopup="dialog" aria-controls="po-supplier-modal">
                             <i class="bi bi-plus-lg" aria-hidden="true"></i>
@@ -1399,21 +1348,21 @@
     <div class="shp-table-head po-lines-head">
         <div>
             <div class="shp-table-title">Detail Barang</div>
-            <span class="text-muted" style="font-size: .75rem;">Isi item, qty, dan harga yang ingin dibeli.</span>
+            <span class="gf-subtext">Isi item, qty, dan harga yang ingin dibeli.</span>
         </div>
         <div class="po-lines-head-actions">
             @if ($canCreateItem)
-                <x-gf.button :href="route('master.items.create')" variant="ghost" size="small"
+                <x-gf.button :href="route('master.items.create')" variant="ghost" size="small" class="po-quiet-action"
                     target="_blank" rel="noopener noreferrer"
                     title="Buka form Master Item di tab baru" aria-label="Tambah item baru di Master Item (buka di tab baru)">
                     <i class="bi bi-plus-lg" aria-hidden="true"></i>Tambah item baru
                 </x-gf.button>
             @endif
-            <button type="button" id="btn-reset-empty-lines" class="btn-shp-outline po-reset-btn"
+            <x-gf.button variant="ghost" size="small" id="btn-reset-empty-lines" class="po-reset-btn"
                 title="Hapus baris item yang masih kosong">
-                <i class="bi bi-eraser"></i>
+                <i class="bi bi-eraser" aria-hidden="true"></i>
                 <span>Reset Kosong</span>
-            </button>
+            </x-gf.button>
         </div>
     </div>
 
@@ -1683,15 +1632,15 @@
     </div>
 
     <div class="po-lines-footer">
-        <button type="button" id="btn-add-line" class="btn-shp-submit po-add-line-btn" title="Tambah barang baru">
-            <i class="bi bi-plus-lg me-1"></i>
+        <x-gf.button variant="ghost" id="btn-add-line" class="po-add-line-btn" title="Tambah barang baru">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>
             <span class="po-add-label-full">Tambah Barang</span>
             <span class="po-add-label-short">Tambah</span>
-        </button>
+        </x-gf.button>
         <div class="po-lines-summary">
-            <span class="mono po-total-live" id="po-live-lines" style="color:var(--primary); font-size:1.05rem;">0</span> item
+            <span class="mono po-total-live" id="po-live-lines">0</span> item
             <span class="mx-2">·</span>
-            <span class="mono po-total-live" id="po-live-qty" style="color:var(--primary); font-size:1.05rem;">0</span> qty beli
+            <span class="mono po-total-live" id="po-live-qty">0</span> qty beli
         </div>
     </div>
 
