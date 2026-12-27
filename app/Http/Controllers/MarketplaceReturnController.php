@@ -38,7 +38,7 @@ class MarketplaceReturnController extends Controller
         // Toko aktif yang sudah terkoneksi (punya access_token) untuk Shopee & TikTok.
         $stores = Store::with('channel')
             ->where('is_active', true)
-            ->whereHas('channel', fn ($q) => $q->whereIn('code', ['SHOPEE', 'SHP', 'shopee', 'TIKTOK', 'ttk', 'tkt', 'tiktok']))
+            ->whereHas('channel', fn ($q) => $q->whereIn('code', ['SHOPEE', 'SHP', 'shopee', 'TIKTOK', 'TT', 'tt', 'ttk', 'tkt', 'tiktok']))
             ->get()
             ->filter(fn ($s) => ! blank($s->credential('access_token')))
             ->values();
@@ -465,7 +465,7 @@ class MarketplaceReturnController extends Controller
         $from = $request->query('create_time_from');
         $to   = $request->query('create_time_to');
 
-        $stores = Store::whereHas('channel', fn ($q) => $q->whereIn('code', ['SHOPEE', 'SHP', 'shopee', 'TIKTOK', 'ttk', 'tkt', 'tiktok']))
+        $stores = Store::whereHas('channel', fn ($q) => $q->whereIn('code', ['SHOPEE', 'SHP', 'shopee', 'TIKTOK', 'TT', 'tt', 'ttk', 'tkt', 'tiktok']))
             ->where('is_active', true)
             ->get()
             ->filter(fn ($s) => ! blank($s->credential('access_token')));
@@ -664,13 +664,34 @@ class MarketplaceReturnController extends Controller
         try {
             $createTimeFrom = $request->query('create_time_from');
             $createTimeTo = $request->query('create_time_to');
-            
-            // Sync secara synchronous agar UI mendapat data terbaru setelah refresh
-            dispatch_sync(new \App\Jobs\SyncMarketplaceReturns($store, $createTimeFrom ? (int)$createTimeFrom : null, $createTimeTo ? (int)$createTimeTo : null));
-            
-            return response()->json(['success' => true]);
-        } catch (\Exception $e) {
-            return response()->json(['error' => $e->getMessage()], 500);
+            $store->loadMissing('channel');
+            $driver = $this->manager->driver($store);
+            if (! method_exists($driver, 'getReturnList')) {
+                return response()->json(['success' => false, 'message' => 'Kanal toko ini belum mendukung sinkron retur.'], 422);
+            }
+
+            dispatch_sync(new \App\Jobs\SyncMarketplaceReturns(
+                $store,
+                $createTimeFrom ? (int) $createTimeFrom : null,
+                $createTimeTo ? (int) $createTimeTo : null
+            ));
+
+            $savedQuery = MarketplaceReturn::query()->where('store_id', $store->id);
+            if ($createTimeFrom && $createTimeTo) {
+                $savedQuery->whereBetween('create_time', [(int) $createTimeFrom, (int) $createTimeTo]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'store' => $store->name,
+                'channel' => strtoupper((string) $store->channel?->code),
+                'stored_returns' => $savedQuery->count(),
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Sinkron retur gagal: '.$e->getMessage(),
+            ], 502);
         }
     }
 

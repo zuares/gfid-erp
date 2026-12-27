@@ -106,7 +106,7 @@
             <select id="storeSelect" class="form-select form-select-sm border bg-light rounded fw-medium px-3 shadow-sm" style="width: 150px; outline:none; box-shadow:none;">
                 <option value="all">Semua Toko</option>
                 @foreach($stores as $store)
-                    <option value="{{ $store->id }}">{{ $store->name }}</option>
+                    <option value="{{ $store->id }}" data-channel="{{ strtoupper($store->channel?->code ?? '') }}">{{ $store->name }}</option>
                 @endforeach
             </select>
 
@@ -116,14 +116,15 @@
                 <i class="bi bi-arrow-clockwise"></i>
             </button>
 
-            <button class="btn btn-sm btn-success fw-medium rounded px-3 shadow-sm" id="btnSyncShopee" title="Tarik data terbaru dari Shopee lalu simpan ke database">
-                <i class="bi bi-cloud-arrow-down me-1"></i> Sinkron Shopee
+            <button class="btn btn-sm btn-success fw-medium rounded px-3 shadow-sm" id="btnSyncReturns" title="Tarik retur dari kanal toko yang dipilih lalu simpan ke database">
+                <i class="bi bi-cloud-arrow-down me-1"></i> <span id="btnSyncReturnsLabel">Sinkron Semua Toko</span>
             </button>
 
             <button class="btn btn-sm btn-outline-primary fw-medium rounded px-3 shadow-sm" id="btnSyncHistorical" onclick="triggerHistoricalBackfill()" disabled>
                 <i class="bi bi-cloud-download me-1"></i> Tarik Histori
             </button>
         </div>
+        <small id="returnSyncStatus" class="text-muted d-block text-end mt-1" role="status" aria-live="polite"></small>
     </div>
 
     <!-- KPI Section -->
@@ -321,28 +322,41 @@
     }
 
     const btnSyncHistorical = document.getElementById('btnSyncHistorical');
+    const btnSyncReturns = document.getElementById('btnSyncReturns');
+    const btnSyncReturnsLabel = document.getElementById('btnSyncReturnsLabel');
+    const returnSyncStatus = document.getElementById('returnSyncStatus');
+
+    const updateSyncButtonLabel = () => {
+        const selected = storeSelect.selectedOptions[0];
+        const channel = String(selected?.dataset.channel || '').toUpperCase();
+        const channelName = ['TIKTOK', 'TTK', 'TKT', 'TT'].includes(channel)
+            ? 'TikTok Shop'
+            : ['SHOPEE', 'SHP'].includes(channel) ? 'Shopee' : 'retur';
+        btnSyncReturnsLabel.textContent = selectedStoreId === 'all'
+            ? 'Sinkron Semua Toko'
+            : `Sinkron ${channelName}`;
+    };
+    updateSyncButtonLabel();
 
     storeSelect.addEventListener('change', function() {
         selectedStoreId = this.value;
+        updateSyncButtonLabel();
         btnSyncHistorical.disabled = !selectedStoreId || selectedStoreId === 'all';
         currentPage = 0;
         fetchReturns(true, false);
     });
 
-    // Refresh = muat ulang dari DATABASE saja (instan, tanpa panggil Shopee).
+    // Refresh hanya memuat ulang data lokal tanpa memanggil API kanal.
     btnRefresh.addEventListener('click', function() {
         currentPage = 0;
         fetchReturns(true, false);
     });
 
-    // Sinkron Shopee = tarik data terbaru dari Shopee → simpan ke DB → muat ulang.
-    const btnSyncShopee = document.getElementById('btnSyncShopee');
-    if (btnSyncShopee) {
-        btnSyncShopee.addEventListener('click', function() {
-            currentPage = 0;
-            fetchReturns(true, true);
-        });
-    }
+    // Sinkron retur memakai adapter kanal dari toko terpilih.
+    btnSyncReturns.addEventListener('click', function() {
+        currentPage = 0;
+        fetchReturns(true, true);
+    });
 
     let searchTimeout = null;
     const searchInput = document.getElementById('searchInput');
@@ -383,7 +397,7 @@
         if (isLoading) return;
         isLoading = true;
         btnRefresh.disabled = true;
-        const _btnSync = document.getElementById('btnSyncShopee');
+        const _btnSync = document.getElementById('btnSyncReturns');
         if (_btnSync) _btnSync.disabled = true;
 
         if (reset) {
@@ -414,16 +428,30 @@
 
             // Update teks loading jika manual refresh
             if (reset && forceSync) {
-                tbody.innerHTML = `<tr><td colspan="9" class="text-center py-5"><div class="spinner-border text-primary" role="status"></div><div class="mt-2 text-muted">Menarik data langsung dari server Shopee...</div></td></tr>`;
+                const selectedName = selectedStoreId === 'all' ? 'semua toko' : (STORE_NAMES[selectedStoreId] || 'toko terpilih');
+                tbody.innerHTML = `<tr><td colspan="9" class="text-center py-5"><div class="spinner-border text-primary" role="status"></div><div class="mt-2 text-muted">Menyinkronkan retur ${selectedName}...</div></td></tr>`;
+                returnSyncStatus.textContent = 'Menghubungi kanal marketplace…';
+                returnSyncStatus.classList.remove('text-danger', 'text-success');
             }
 
             // Sinkronisasi paksa jika tombol Refresh ditekan
             if (forceSync) {
-                const syncPromises = storesToFetch.map(sId => 
-                    api(`/api/marketplace/stores/${sId}/returns/sync?create_time_from=${tsFrom}&create_time_to=${tsTo}`, { method: 'POST' })
-                    .catch(e => console.warn('Gagal sync toko', sId, e))
-                );
-                await Promise.all(syncPromises);
+                const syncResults = await Promise.all(storesToFetch.map(async sId => {
+                    try {
+                        const result = await api(`/api/marketplace/stores/${sId}/returns/sync?create_time_from=${tsFrom}&create_time_to=${tsTo}`, { method: 'POST' });
+                        if (result?.success === false) throw new Error(result.message || 'Sinkron gagal');
+                        return { store: STORE_NAMES[sId] || `Toko ${sId}`, result };
+                    } catch (error) {
+                        return { store: STORE_NAMES[sId] || `Toko ${sId}`, error: error.message };
+                    }
+                }));
+                const failed = syncResults.filter(result => result.error);
+                const found = syncResults.reduce((sum, result) => sum + (Number(result.result?.stored_returns) || 0), 0);
+                returnSyncStatus.textContent = failed.length
+                    ? `Sinkron gagal untuk ${failed.map(result => result.store).join(', ')}: ${failed.map(result => result.error).join(' · ')}`
+                    : `Sinkron selesai untuk ${syncResults.length} toko · ${found} retur tersimpan dalam rentang ini`;
+                returnSyncStatus.classList.toggle('text-danger', failed.length > 0);
+                returnSyncStatus.classList.toggle('text-success', failed.length === 0);
                 shouldSync = false; // Hindari sinkronisasi berulang yang tidak perlu
             }
 
@@ -481,7 +509,7 @@
         } finally {
             isLoading = false;
             btnRefresh.disabled = false;
-            const _btnSyncDone = document.getElementById('btnSyncShopee');
+            const _btnSyncDone = document.getElementById('btnSyncReturns');
             if (_btnSyncDone) _btnSyncDone.disabled = false;
             updateLastSyncTime();
         }

@@ -15,6 +15,7 @@ use App\Models\Item;
 use App\Services\Channels\ChannelManager;
 use App\Services\Marketplace\MarketplaceReturnTrackingNumber;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 
 class SyncMarketplaceReturns implements ShouldQueue
 {
@@ -84,8 +85,7 @@ class SyncMarketplaceReturns implements ShouldQueue
                         : $driver->getReturnList($this->store, $pageNo, $pageSize, $tsFrom, $tsTo);
 
                     if (isset($result['error']) && !empty($result['error'])) {
-                        Log::error("SyncMarketplaceReturns Error for Store {$this->store->id}: " . ($result['message'] ?? $result['error']));
-                        break;
+                        throw new RuntimeException((string) ($result['message'] ?? $result['error']));
                     }
 
                     $returns = $result['response']['return'] ?? [];
@@ -174,8 +174,9 @@ class SyncMarketplaceReturns implements ShouldQueue
                 }
             }
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error("Exception in SyncMarketplaceReturns for Store {$this->store->id}: " . $e->getMessage());
+            throw $e;
         }
     }
 
