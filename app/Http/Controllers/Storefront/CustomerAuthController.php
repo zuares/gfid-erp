@@ -7,6 +7,7 @@ use App\Models\StorefrontCustomer;
 use App\Services\WaNotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 
 class CustomerAuthController extends Controller
 {
@@ -49,6 +50,10 @@ class CustomerAuthController extends Controller
                 ->with('register_info', 'Nomor ini belum terdaftar. Daftar dulu yuk!');
         }
 
+        if (!$this->canSendOtp($phone)) {
+            return back()->with('login_error', 'Terlalu banyak permintaan kode. Coba lagi dalam 10 menit.');
+        }
+
         // Kirim OTP
         $otp = $customer->generateOtp();
         $sent = app(WaNotificationService::class)->sendOtp($phone, $otp, $customer->name);
@@ -85,15 +90,37 @@ class CustomerAuthController extends Controller
             return redirect()->route('storefront.login');
         }
 
-        $code     = preg_replace('/\D/', '', $request->input('otp', ''));
+        $rawCode = $request->input('otp');
+        if (!is_string($rawCode) || !preg_match('/^\d{6}$/', $rawCode)) {
+            return back()->with('verify_error', 'Kode OTP harus terdiri dari 6 angka.');
+        }
+        $code = $rawCode;
+        $attemptKey = 'storefront-otp:' . hash('sha256', (string) $phone);
+
+        if (RateLimiter::tooManyAttempts($attemptKey, 5)) {
+            $minutes = max(1, (int) ceil(RateLimiter::availableIn($attemptKey) / 60));
+
+            return back()->with('verify_error', "Terlalu banyak percobaan. Coba lagi dalam {$minutes} menit.");
+        }
+
         $customer = StorefrontCustomer::where('phone', $phone)->first();
 
         if (!$customer || !$customer->verifyOtp($code)) {
+            RateLimiter::hit($attemptKey, 600);
+
+            if (RateLimiter::tooManyAttempts($attemptKey, 5)) {
+                $minutes = max(1, (int) ceil(RateLimiter::availableIn($attemptKey) / 60));
+
+                return back()->with('verify_error', "Terlalu banyak percobaan. Coba lagi dalam {$minutes} menit.");
+            }
+
             return back()->with('verify_error', 'Kode OTP salah atau sudah kadaluarsa.');
         }
 
+        RateLimiter::clear($attemptKey);
         $isNewReg = session()->pull('otp_is_new_registration', false);
 
+        $request->session()->regenerate();
         session()->forget('otp_phone');
         session(['storefront_customer_id' => $customer->id]);
 
@@ -123,6 +150,10 @@ class CustomerAuthController extends Controller
         $customer = $phone ? StorefrontCustomer::where('phone', $phone)->first() : null;
 
         if ($customer) {
+            if (!$this->canSendOtp($phone)) {
+                return back()->with('verify_error', 'Terlalu banyak permintaan kode. Coba lagi dalam 10 menit.');
+            }
+
             $otp = $customer->generateOtp();
             $sent = app(WaNotificationService::class)->sendOtp($phone, $otp, $customer->name);
             if (! $sent) {
@@ -170,6 +201,10 @@ class CustomerAuthController extends Controller
             return back()->withInput()->with('register_error', 'Email sudah digunakan akun lain.');
         }
 
+        if (!$this->canSendOtp($phone)) {
+            return back()->withInput()->with('register_error', 'Terlalu banyak permintaan kode. Coba lagi dalam 10 menit.');
+        }
+
         // Buat akun
         $customer = StorefrontCustomer::create([
             'name'  => $name,
@@ -200,7 +235,22 @@ class CustomerAuthController extends Controller
     public function logout(Request $request)
     {
         session()->forget(['storefront_customer_id', 'customer_phone', 'otp_phone']);
+        $request->session()->regenerate();
+
         return redirect()->route('storefront.home');
+    }
+
+    private function canSendOtp(string $phone): bool
+    {
+        $key = 'storefront-otp-send:' . hash('sha256', $phone);
+
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            return false;
+        }
+
+        RateLimiter::hit($key, 600);
+
+        return true;
     }
 
     // ── GET /user ─────────────────────────────────────────────────────────────

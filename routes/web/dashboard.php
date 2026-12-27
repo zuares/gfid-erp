@@ -65,12 +65,12 @@ Route::middleware(['track.storefront'])->group(function () {
 
     // ── Customer Auth ─────────────────────────────────────────────────────────
     Route::get('/login',         [CustomerAuthController::class, 'loginPage'])->name('storefront.login');
-    Route::post('/login',        [CustomerAuthController::class, 'loginSubmit'])->name('storefront.login.post');
+    Route::post('/login',        [CustomerAuthController::class, 'loginSubmit'])->middleware('throttle:5,1')->name('storefront.login.post');
     Route::get('/login/verify',  [CustomerAuthController::class, 'verifyPage'])->name('storefront.login.verify');
-    Route::post('/login/verify', [CustomerAuthController::class, 'verifySubmit'])->name('storefront.login.verify.post');
-    Route::post('/login/resend', [CustomerAuthController::class, 'resendOtp'])->name('storefront.login.resend');
+    Route::post('/login/verify', [CustomerAuthController::class, 'verifySubmit'])->middleware('throttle:5,1')->name('storefront.login.verify.post');
+    Route::post('/login/resend', [CustomerAuthController::class, 'resendOtp'])->middleware('throttle:3,1')->name('storefront.login.resend');
     Route::get('/register',      [CustomerAuthController::class, 'registerPage'])->name('storefront.register');
-    Route::post('/register',     [CustomerAuthController::class, 'registerSubmit'])->name('storefront.register.post');
+    Route::post('/register',     [CustomerAuthController::class, 'registerSubmit'])->middleware('throttle:5,1')->name('storefront.register.post');
     Route::post('/logout',       [CustomerAuthController::class, 'logout'])->name('storefront.logout');
 
     // ── Customer Dashboard ───────────────────────────────────────────────────
