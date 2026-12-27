@@ -35,7 +35,7 @@
   .btn-ship-primary:hover{ background:var(--shp-accent-2)!important; border-color:var(--shp-accent-2)!important; color:#fff!important; }
   .btn-ship-outline{ color:#475569!important; background:transparent!important; border:1px solid rgba(148,163,184,.35)!important; }
   .btn-ship-outline:hover{ background:rgba(148,163,184,.08)!important; color:#111827!important; }
-  .grn-action-menu .dropdown-menu { min-width: 170px; border-radius: 10px; padding: .35rem 0; }
+  .grn-action-menu .dropdown-menu { min-width: 210px; border-radius: 10px; padding: .35rem 0; }
   .grn-action-menu .dropdown-item { padding: .55rem .75rem; font-size: .8rem; }
 
   /* Cards */
@@ -106,15 +106,6 @@
     margin-bottom:.3rem;
   }
   .summary-col-value { font-size:.95rem; font-weight:600; }
-
-  /* Return button */
-  .btn-return {
-    border:1px solid rgba(245,158,11,.4);
-    background:rgba(245,158,11,.1);
-    color:#92400e;
-  }
-  [data-theme="dark"] .btn-return { color:#fbbf24; background:rgba(245,158,11,.14); }
-  .btn-return:hover { filter:brightness(1.03); }
 
   /* Detail table */
   .grn-detail-wrapper { overflow-x:auto; }
@@ -275,58 +266,11 @@
           <i class="bi bi-arrow-left me-1"></i>Kembali
         </a>
 
-        @if ($canCreateSupplierInvoice)
-          <a href="{{ route('purchasing.supplier_invoices.create', ['purchase_order_id' => $receipt->order->id]) }}"
-             class="btn btn-primary btn-pill btn-sm"
-             title="Buat draft invoice dari GRN Posted">
-            <i class="bi bi-receipt me-1"></i>Buat Invoice Supplier
+        @if ($canManage)
+          <a href="{{ route('purchasing.purchase_orders.create', ['supplier_id' => $receipt->supplier_id]) }}"
+             class="btn btn-ship-primary btn-pill btn-sm">
+            <i class="bi bi-plus-lg me-1"></i>PO Baru
           </a>
-        @endif
-
-        @if ($isDraft && $canManage)
-          <a href="{{ route('purchasing.purchase_receipts.edit', $receipt->id) }}"
-             class="btn btn-ship-outline btn-pill btn-sm">
-            <i class="bi bi-pencil me-1"></i>Edit
-          </a>
-
-          @if ($isAdmin && !$grnHasPrice)
-            <button type="button" class="btn btn-success btn-pill btn-sm disabled"
-                    title="Harga belum diisi di PO. Hubungi owner."
-                    style="opacity:.5;cursor:not-allowed;">
-              <i class="bi bi-check-lg me-1"></i>Post GRN
-            </button>
-          @else
-            <form action="{{ route('purchasing.purchase_receipts.post', $receipt->id) }}" method="POST"
-                  onsubmit="if(confirm('Post GRN ini?\n\n• Stok akan bertambah\n• Jurnal akan tercatat')){ this.querySelector('button[type=submit]').disabled = true; return true; } return false;" class="d-inline">
-              @csrf
-              <button type="submit" class="btn btn-success btn-pill btn-sm">
-                <i class="bi bi-check-lg me-1"></i>Post GRN
-              </button>
-            </form>
-          @endif
-        @endif
-
-        @if ($isPosted && $canManage)
-          @if ($primaryDraftReturn && $returnShowRouteName)
-            <a href="{{ route($returnShowRouteName, $primaryDraftReturn->id) }}"
-               class="btn btn-return btn-pill btn-sm"
-               onclick="return confirm('Sudah ada RETURN draft untuk GRN ini. Buka draft return?');">
-              <i class="bi bi-arrow-return-left me-1"></i>Lanjut Return
-            </a>
-          @elseif ($primaryAnyReturn && $returnShowRouteName)
-            <a href="{{ route($returnShowRouteName, $primaryAnyReturn->id) }}"
-               class="btn btn-outline-secondary btn-sm">
-              <i class="bi bi-eye me-1"></i>Lihat Return
-            </a>
-          @elseif ($returnCreateRouteName)
-            <form action="{{ route($returnCreateRouteName, $receipt->id) }}" method="POST"
-                  onsubmit="return confirm('Buat draft RETURN dari GRN ini?');">
-              @csrf
-              <button type="submit" class="btn btn-return btn-pill btn-sm">
-                <i class="bi bi-arrow-return-left me-1"></i>Return
-              </button>
-            </form>
-          @endif
         @endif
 
         @if (($isDraft && $canManage) || $isPosted)
@@ -335,6 +279,63 @@
               <i class="bi bi-three-dots-vertical me-1"></i><span class="d-none d-md-inline">Lainnya</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0">
+              @if ($isDraft && $canManage)
+                <li>
+                  <a href="{{ route('purchasing.purchase_receipts.edit', $receipt->id) }}" class="dropdown-item">
+                    <i class="bi bi-pencil me-2"></i>Edit GRN
+                  </a>
+                </li>
+                <li>
+                  @if ($isAdmin && !$grnHasPrice)
+                    <button type="button" class="dropdown-item disabled" disabled
+                            title="Harga belum diisi di PO. Hubungi owner.">
+                      <i class="bi bi-check-lg me-2"></i>Post GRN
+                    </button>
+                  @else
+                    <form action="{{ route('purchasing.purchase_receipts.post', $receipt->id) }}" method="POST"
+                          onsubmit="if(confirm('Post GRN ini?\n\n• Stok akan bertambah\n• Jurnal akan tercatat')){ this.querySelector('button[type=submit]').disabled = true; return true; } return false;">
+                      @csrf
+                      <button type="submit" class="dropdown-item text-success">
+                        <i class="bi bi-check-lg me-2"></i>Post GRN
+                      </button>
+                    </form>
+                  @endif
+                </li>
+              @endif
+              @if ($canCreateSupplierInvoice)
+                <li>
+                  <a href="{{ route('purchasing.supplier_invoices.create', ['purchase_order_id' => $receipt->order->id]) }}"
+                     class="dropdown-item" title="Buat draft invoice dari GRN Posted">
+                    <i class="bi bi-receipt me-2"></i>Buat Invoice Supplier
+                  </a>
+                </li>
+              @endif
+              @if ($isPosted && $canManage)
+                @if ($primaryDraftReturn && $returnShowRouteName)
+                  <li>
+                    <a href="{{ route($returnShowRouteName, $primaryDraftReturn->id) }}" class="dropdown-item"
+                       onclick="return confirm('Sudah ada RETURN draft untuk GRN ini. Buka draft return?');">
+                      <i class="bi bi-arrow-return-left me-2"></i>Lanjut Return
+                    </a>
+                  </li>
+                @elseif ($primaryAnyReturn && $returnShowRouteName)
+                  <li>
+                    <a href="{{ route($returnShowRouteName, $primaryAnyReturn->id) }}" class="dropdown-item">
+                      <i class="bi bi-eye me-2"></i>Lihat Return
+                    </a>
+                  </li>
+                @elseif ($returnCreateRouteName)
+                  <li>
+                    <form action="{{ route($returnCreateRouteName, $receipt->id) }}" method="POST"
+                          onsubmit="return confirm('Buat draft RETURN dari GRN ini?');">
+                      @csrf
+                      <button type="submit" class="dropdown-item">
+                        <i class="bi bi-arrow-return-left me-2"></i>Return
+                      </button>
+                    </form>
+                  </li>
+                @endif
+              @endif
               @if ($canPayReceipt)
                 <li>
                   <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalGrnPayment">
