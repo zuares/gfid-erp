@@ -55,7 +55,7 @@
     .return-type-group .btn{ min-height:var(--gf-touch-target,44px); }
     .return-actions{ display:flex; align-items:center; gap:.5rem; }
     .return-actions .btn{ min-height:var(--gf-touch-target,44px); }
-    @media (min-width:768px){
+    @media (min-width:1100px){
         .returns-controls{ grid-template-columns:minmax(140px,.75fr) minmax(180px,1fr) auto auto; }
         .return-type-group{ grid-column:3; grid-row:1; }
         .return-actions{ grid-column:4; grid-row:1; }
@@ -308,12 +308,15 @@
     let currentReturnSn = '';
     let currentPage = 0;
     let isLoading = false;
+    let requestSequence = 0;
     let allReturnsData = [];
 
     // Peta id → nama toko, untuk kolom "Toko" di tabel.
     const STORE_NAMES = {};
+    const STORE_PLATFORMS = {};
     @foreach($stores as $s)
     STORE_NAMES[{{ $s->id }}] = @json($s->name);
+    STORE_PLATFORMS[{{ $s->id }}] = @json(in_array(strtolower((string) ($s->channel?->code ?? '')), ['tiktok', 'tt', 'ttk', 'tkt'], true) ? 'TikTok Shop' : 'Shopee');
     @endforeach
 
     const storeSelect = document.getElementById('storeSelect');
@@ -417,7 +420,7 @@
     }
 
     async function fetchReturns(reset = false) {
-        if (isLoading) return;
+        const requestId = ++requestSequence;
         isLoading = true;
         btnRefresh.disabled = true;
 
@@ -441,6 +444,7 @@
             
             // Note: Tidak ada lagi error batasan 15 hari dari flatpickr 
             // Karena UI sekarang bebas menarik range manapun dari Database lokal!
+            let storesToFetch;
             if (selectedStoreId === 'all') {
                 storesToFetch = [...storeSelect.options]
                     .filter(option => option.value !== 'all')
@@ -449,6 +453,7 @@
 
             let newReturns = [];
             let hasMore = false;
+            const failedStores = [];
             
             const returnType = document.querySelector('input[name="returnType"]:checked')?.value || 'return';
             const searchQuery = document.getElementById('searchInput').value.trim();
@@ -465,10 +470,14 @@
                     }
                     return res;
                 })
-                .catch(e => { console.warn('Gagal fetch data lokal', sId, e); return null; })
+                .catch(e => { failedStores.push(sId); console.warn('Gagal fetch data lokal', sId, e); return null; })
             );
 
             const results = await Promise.all(promises);
+            if (requestId !== requestSequence) return;
+            if (failedStores.length === storesToFetch.length && storesToFetch.length > 0) {
+                throw new Error('Data toko tidak dapat dimuat. Coba muat ulang.');
+            }
             results.forEach(res => {
                 if (res && res.return) {
                     newReturns = newReturns.concat(res.return);
@@ -491,17 +500,24 @@
             allReturnsData.sort((a, b) => b.create_time - a.create_time);
 
             renderTable(hasMore);
+            document.getElementById('returnSyncStatus').textContent = failedStores.length
+                ? `${failedStores.length} toko gagal dimuat. Coba muat ulang.`
+                : 'Sinkron otomatis aktif · data disimpan ke database';
 
         } catch (e) {
+            if (requestId !== requestSequence) return;
+            document.getElementById('returnSyncStatus').textContent = e.message;
             if (reset) {
                 tbody.innerHTML = `<tr><td colspan="9" class="text-center py-5 text-danger"><i class="bi bi-exclamation-triangle fs-3 d-block mb-2"></i>Gagal mengambil data retur: ${e.message}</td></tr>`;
             } else {
                 alert('Gagal mengambil data lebih lanjut: ' + e.message);
             }
         } finally {
-            isLoading = false;
-            btnRefresh.disabled = false;
-            updateLastSyncTime();
+            if (requestId === requestSequence) {
+                isLoading = false;
+                btnRefresh.disabled = false;
+                updateLastSyncTime();
+            }
         }
     }
 
@@ -518,12 +534,15 @@
         let totalPending = 0;
         let totalCompleted = 0;
         let totalValue = 0;
+        const completedStatuses = ['COMPLETED', 'CLOSED', 'REFUND_PAID', 'RETURN_OR_REFUND_REQUEST_COMPLETE', 'REPLACEMENT_REQUEST_COMPLETE', 'EXCHANGE_REQUEST_COMPLETE'];
+        const cancelledStatuses = ['CANCELLED', 'CANCELED', 'RETURN_OR_REFUND_REQUEST_CANCEL', 'REPLACEMENT_REQUEST_CANCEL', 'EXCHANGE_REQUEST_CANCEL'];
         
         allReturnsData.forEach(r => {
-            if (r.status === 'WAITING_SELLER_RECEIVE' || r.status === 'SELLER_DISPUTE' || r.status === 'PROCESSING') {
+            const status = String(r.status || '').toUpperCase();
+            if (status && !completedStatuses.includes(status) && !cancelledStatuses.includes(status) && !status.includes('REJECT')) {
                 totalPending++;
             }
-            if (r.status === 'COMPLETED' || r.status === 'REFUND_PAID') {
+            if (completedStatuses.includes(status)) {
                 totalCompleted++;
             }
             totalValue += Number(r.amount_before_discount || 0);
@@ -535,7 +554,7 @@
         document.getElementById('kpiValue').innerText = 'Rp ' + totalValue.toLocaleString('id-ID');
 
         if (allReturnsData.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center py-5 text-muted">Saat ini tidak ada data retur. Semua aman! 🎉</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center py-5 text-muted">Tidak ada data retur pada rentang tanggal dan toko ini.</td></tr>';
             return;
         }
 
@@ -570,15 +589,18 @@
             }
 
             let cleanStatus = '';
-            if (r.status === 'COMPLETED' || r.status === 'REFUND_PAID') {
+            const status = String(r.status || '').toUpperCase();
+            if (completedStatuses.includes(status)) {
                 const recvDate = r.update_time ? new Date(r.update_time * 1000).toLocaleString('id-ID', {day:'numeric', month:'short', year:'numeric'}) : '';
                 cleanStatus = `<div class="badge bg-success-subtle text-success border border-success-subtle mb-1 d-block"><i class="bi bi-check-circle me-1"></i>Selesai / Diterima</div><div class="small text-muted text-center">${recvDate}</div>`;
-            } else if (r.status === 'WAITING_SELLER_RECEIVE' || r.status === 'SELLER_DISPUTE') {
+            } else if (status === 'WAITING_SELLER_RECEIVE' || status === 'SELLER_DISPUTE') {
                 cleanStatus = `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle"><i class="bi bi-truck me-1"></i>Masih Di Jalan</span>`;
-            } else if (r.status === 'CANCELLED' || r.status === 'CLOSED') {
+            } else if (cancelledStatuses.includes(status)) {
                 cleanStatus = `<span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle"><i class="bi bi-x-circle me-1"></i>Dibatalkan</span>`;
+            } else if (status.includes('REJECT')) {
+                cleanStatus = `<span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle"><i class="bi bi-x-circle me-1"></i>Ditolak</span>`;
             } else {
-                cleanStatus = `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"><i class="bi bi-hourglass-split me-1"></i>Proses Shopee</span>`;
+                cleanStatus = `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"><i class="bi bi-hourglass-split me-1"></i>Diproses ${STORE_PLATFORMS[r.store_id] || 'marketplace'}</span>`;
             }
 
             let btnHtml = `<button class="btn btn-sm btn-outline-primary fw-bold shadow-sm d-block w-100 mb-1" onclick="openDetailModal('${r.return_sn}', '${r.store_id}')"><i class="bi bi-info-circle me-1"></i>Detail</button>`;

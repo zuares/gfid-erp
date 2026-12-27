@@ -55,6 +55,17 @@ return [
             'after_commit' => false,
         ],
 
+        // Return sync can fetch multiple pages and refresh active return details.
+        // Isolate it from the default 90-second queue and financial workloads.
+        'marketplace_returns' => [
+            'driver' => 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => env('DB_MARKETPLACE_RETURNS_QUEUE', 'marketplace-returns'),
+            'retry_after' => (int) env('DB_MARKETPLACE_RETURNS_RETRY_AFTER', 2100),
+            'after_commit' => false,
+        ],
+
         'beanstalkd' => [
             'driver' => 'beanstalkd',
             'host' => env('BEANSTALKD_QUEUE_HOST', 'localhost'),

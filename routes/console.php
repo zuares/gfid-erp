@@ -322,6 +322,22 @@ Schedule::call(fn () => Artisan::call('queue:work', ['--queue' => 'default,label
     ->name('queue-work')
     ->withoutOverlapping(5);
 
+// Retur berjalan terpisah karena satu sync dapat mengambil banyak halaman dan
+// detail aktif. Retry window lebih panjang dari job timeout agar job tidak
+// diambil worker kedua sebelum proses pertama selesai.
+Schedule::call(fn () => Artisan::call('queue:work', [
+    'connection' => 'marketplace_returns',
+    '--queue' => 'marketplace-returns',
+    '--stop-when-empty' => true,
+    '--max-time' => 280,
+    '--timeout' => 1800,
+    '--tries' => 3,
+    '--sleep' => 1,
+]))
+    ->everyMinute()
+    ->name('queue-work-marketplace-returns')
+    ->withoutOverlapping(35);
+
 // Antrean 'ads' khusus sinkronisasi Shopee Ads. Job ini sengaja dipisah dari
 // default/labels karena satu rentang tanggal dapat melakukan banyak panggilan
 // API dan memiliki timeout job sampai 30 menit.

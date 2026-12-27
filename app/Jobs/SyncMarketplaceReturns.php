@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -17,7 +18,7 @@ use App\Services\Marketplace\MarketplaceReturnTrackingNumber;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
-class SyncMarketplaceReturns implements ShouldQueue
+class SyncMarketplaceReturns implements ShouldQueue, ShouldBeUnique
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
@@ -25,13 +26,48 @@ class SyncMarketplaceReturns implements ShouldQueue
     public $createTimeFrom;
     public $createTimeTo;
     public $fullSync;
+    public $timeout = 1800;
+    public $tries = 3;
+    public $uniqueFor = 3600;
+
+    private const TERMINAL_RETURN_STATUSES = [
+        'COMPLETED',
+        'CLOSED',
+        'CANCELLED',
+        'CANCELED',
+        'REFUND_PAID',
+        'REFUND_OR_RETURN_REQUEST_REJECT',
+        'RETURN_OR_REFUND_REQUEST_REJECT',
+        'RETURN_OR_REFUND_REQUEST_CANCEL',
+        'RETURN_OR_REFUND_REQUEST_COMPLETE',
+        'REJECT_RECEIVE_PACKAGE',
+        'REPLACEMENT_REQUEST_REJECT',
+        'REPLACEMENT_REQUEST_REFUND_SUCCESS',
+        'REPLACEMENT_REQUEST_CANCEL',
+        'REPLACEMENT_REQUEST_COMPLETE',
+        'EXCHANGE_REQUEST_REFUND_SUCCESS',
+        'EXCHANGE_REQUEST_CANCEL',
+        'EXCHANGE_REQUEST_COMPLETE',
+    ];
 
     public function __construct(Store $store, ?int $createTimeFrom = null, ?int $createTimeTo = null, bool $fullSync = false)
     {
+        $this->onConnection('marketplace_returns');
+        $this->onQueue('marketplace-returns');
         $this->store = $store;
         $this->createTimeFrom = $createTimeFrom;
         $this->createTimeTo = $createTimeTo;
         $this->fullSync = $fullSync;
+    }
+
+    public function uniqueId(): string
+    {
+        return implode(':', [
+            (int) $this->store->getKey(),
+            $this->fullSync ? 'full' : 'range',
+            $this->createTimeFrom ?? 'recent',
+            $this->createTimeTo ?? 'latest',
+        ]);
     }
 
     public function handle(ChannelManager $manager): void
@@ -149,7 +185,10 @@ class SyncMarketplaceReturns implements ShouldQueue
             // Cari retur di DB lokal yang statusnya masih belum selesai, tapi umurnya lebih tua
             // dari batas bawah sync. Kita fetch ulang per return_sn untuk update status terakhirnya.
             $query = MarketplaceReturn::where('store_id', $this->store->id)
-                ->whereNotIn('status', ['COMPLETED', 'CLOSED', 'CANCELLED', 'REFUND_PAID']);
+                ->whereRaw(
+                    'UPPER(TRIM(COALESCE(status, ?))) NOT IN ('.implode(',', array_fill(0, count(self::TERMINAL_RETURN_STATUSES), '?')).')',
+                    array_merge([''], self::TERMINAL_RETURN_STATUSES)
+                );
 
             if ($syncFloor !== null) {
                 $query->where('create_time', '<', $syncFloor);
@@ -186,23 +225,25 @@ class SyncMarketplaceReturns implements ShouldQueue
         if (!$returnSn) return null;
         $trackingNumber = MarketplaceReturnTrackingNumber::fromPayload($data);
 
+        // Detail API can omit fields present in the list response. Do not erase
+        // stored amount, order number, or timestamps during a status refresh.
+        $attributes = [];
+        foreach (['order_sn', 'status', 'reason', 'reason_text_code', 'return_solution',
+            'amount_before_discount', 'needs_logistics', 'create_time', 'update_time'] as $field) {
+            if (array_key_exists($field, $data) && $data[$field] !== null) {
+                $attributes[$field] = $data[$field];
+            }
+        }
+        if ($trackingNumber !== null) {
+            $attributes['tracking_number'] = $trackingNumber;
+        }
+
         $returnObj = MarketplaceReturn::updateOrCreate(
             [
                 'store_id' => $this->store->id,
                 'return_sn' => $returnSn,
             ],
-            [
-                'order_sn' => $data['order_sn'] ?? '',
-                'status' => $data['status'] ?? null,
-                'reason' => $data['reason'] ?? null,
-                'reason_text_code' => $data['reason_text_code'] ?? null,
-                'return_solution' => $data['return_solution'] ?? null,
-                'amount_before_discount' => $data['amount_before_discount'] ?? 0,
-                'needs_logistics' => $data['needs_logistics'] ?? false,
-                ...($trackingNumber !== null ? ['tracking_number' => $trackingNumber] : []),
-                'create_time' => $data['create_time'] ?? null,
-                'update_time' => $data['update_time'] ?? null,
-            ]
+            $attributes
         );
 
         $this->syncLinkedOrderStatus($returnObj);

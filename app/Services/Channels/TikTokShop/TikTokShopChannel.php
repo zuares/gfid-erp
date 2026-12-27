@@ -884,7 +884,7 @@ class TikTokShopChannel implements MarketplaceChannel
         // Tangani error izin/scope (105005) atau error API lainnya secara anggun
         if (! empty($result['error']) || ((int) ($result['code'] ?? 0) !== 0)) {
             $code = $result['code'] ?? -1;
-            $isScopeError = (string) $code === '105005'
+            $isScopeError = in_array((string) $code, ['105005', '25020005'], true)
                 || str_contains(strtolower((string) ($result['message'] ?? '')), 'access denied')
                 || str_contains(strtolower((string) ($result['message'] ?? '')), 'scope');
 
@@ -939,11 +939,6 @@ class TikTokShopChannel implements MarketplaceChannel
                 ];
             }, $rawItems);
 
-            $refundAmount = $r['refund_total'] ?? $r['refund_amount'] ?? 0;
-            if (is_array($refundAmount)) {
-                $refundAmount = $refundAmount['amount'] ?? $refundAmount['value'] ?? $refundAmount['currency_amount'] ?? 0;
-            }
-
             return [
                 'return_sn' => (string) ($r['return_id'] ?? $r['id'] ?? ''),
                 'order_sn' => (string) ($r['order_id'] ?? ''),
@@ -951,7 +946,7 @@ class TikTokShopChannel implements MarketplaceChannel
                 'reason' => $r['return_reason_text'] ?? $r['return_reason'] ?? $r['reason'] ?? null,
                 'reason_text_code' => $r['return_reason'] ?? null,
                 'return_solution' => $isRefundOnly ? 1 : 0,
-                'amount_before_discount' => (float) $refundAmount,
+                'amount_before_discount' => $this->returnRefundAmount($r),
                 'needs_logistics' => ! $isRefundOnly,
                 // TikTok memakai return_tracking_number untuk resi yang
                 // dikirim pembeli kembali ke seller. tracking_number tetap
@@ -1028,7 +1023,7 @@ class TikTokShopChannel implements MarketplaceChannel
                 'reason' => $r['return_reason_text'] ?? $r['return_reason'] ?? $r['reason'] ?? null,
                 'reason_text_code' => $r['return_reason'] ?? null,
                 'return_solution' => $isRefundOnly ? 1 : 0,
-                'amount_before_discount' => (float) ($r['refund_total'] ?? $r['refund_amount'] ?? 0),
+                'amount_before_discount' => $this->returnRefundAmount($r),
                 'needs_logistics' => ! $isRefundOnly,
                 'tracking_number' => $r['return_tracking_number']
                     ?? $r['tracking_number']
@@ -1040,6 +1035,16 @@ class TikTokShopChannel implements MarketplaceChannel
                 'raw' => $r,
             ],
         ];
+    }
+
+    private function returnRefundAmount(array $return): ?float
+    {
+        $amount = $return['refund_total'] ?? $return['refund_amount'] ?? null;
+        if (is_array($amount)) {
+            $amount = $amount['amount'] ?? $amount['value'] ?? $amount['currency_amount'] ?? null;
+        }
+
+        return is_numeric($amount) ? (float) $amount : null;
     }
 
     /**

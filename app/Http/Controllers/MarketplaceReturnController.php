@@ -43,7 +43,7 @@ class MarketplaceReturnController extends Controller
             ->where('is_active', true)
             ->whereHas('channel', fn ($q) => $q->whereIn('code', ['SHOPEE', 'SHP', 'shopee', 'TIKTOK', 'TT', 'tt', 'ttk', 'tkt', 'tiktok']))
             ->get()
-            ->filter(fn ($s) => ! blank($s->credential('access_token')))
+            ->filter(fn ($store) => $this->hasReadableAccessToken($store))
             ->values();
 
         // Keep the local return tables fresh without making the user click Sync.
@@ -98,7 +98,7 @@ class MarketplaceReturnController extends Controller
             ->whereHas('channel', fn ($q) => $q->whereIn('code', ['SHOPEE', 'SHP', 'shopee', 'TIKTOK', 'ttk', 'tkt', 'tiktok']))
             ->when($selectedStoreId, fn ($q) => $q->where('id', $selectedStoreId))
             ->get()
-            ->filter(fn ($s) => ! blank($s->credential('access_token')))
+            ->filter(fn ($store) => $this->hasReadableAccessToken($store))
             ->values();
 
         // Shopee membatasi rentang create_time maksimal 15 hari per panggilan,
@@ -503,7 +503,7 @@ class MarketplaceReturnController extends Controller
         $stores = Store::whereHas('channel', fn ($q) => $q->whereIn('code', ['SHOPEE', 'SHP', 'shopee', 'TIKTOK', 'TT', 'tt', 'ttk', 'tkt', 'tiktok']))
             ->where('is_active', true)
             ->get()
-            ->filter(fn ($s) => ! blank($s->credential('access_token')));
+            ->filter(fn ($store) => $this->hasReadableAccessToken($store));
 
         $synced = 0;
         $errors = [];
@@ -727,6 +727,20 @@ class MarketplaceReturnController extends Controller
                 'success' => false,
                 'message' => 'Sinkron retur gagal: '.$e->getMessage(),
             ], 502);
+        }
+    }
+
+    private function hasReadableAccessToken(Store $store): bool
+    {
+        try {
+            return filled($store->credential('access_token'));
+        } catch (\Throwable $e) {
+            Log::warning('Skipping marketplace store with unreadable access credentials.', [
+                'store_id' => $store->id,
+                'exception' => get_class($e),
+            ]);
+
+            return false;
         }
     }
 

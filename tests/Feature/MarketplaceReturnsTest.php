@@ -8,6 +8,7 @@ use App\Models\MarketplaceOrder;
 use App\Models\MarketplaceReturn;
 use App\Models\MarketplaceReturnItem;
 use App\Models\Store;
+use App\Jobs\SyncMarketplaceReturns;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -113,7 +114,7 @@ class MarketplaceReturnsTest extends TestCase
         ]);
 
         Http::fake([
-            'https://open-api.tiktokglobalshop.com/return_refund/202602/returns/TTK-RETURN-001*' => Http::response([
+            'https://open-api.tiktokglobalshop.com/return_refund/202610/returns/TTK-RETURN-001*' => Http::response([
                 'code' => 0,
                 'data' => [
                     'return_id' => 'TTK-RETURN-001',
@@ -230,5 +231,32 @@ class MarketplaceReturnsTest extends TestCase
         $this->getJson('/api/marketplace/stores/'.$this->store->id.'/returns/UNKNOWN-RETURN/detail')
             ->assertNotFound()
             ->assertJsonPath('error', 'Detail retur tidak ditemukan untuk toko ini.');
+    }
+
+    public function test_status_only_return_refresh_preserves_stored_amount_and_dates(): void
+    {
+        $return = MarketplaceReturn::create([
+            'store_id' => $this->store->id,
+            'return_sn' => 'TTK-PARTIAL-001',
+            'order_sn' => 'TTK-ORDER-001',
+            'status' => 'RETURN_REQUEST_PENDING',
+            'amount_before_discount' => 125000,
+            'create_time' => 1793000000,
+            'update_time' => 1793000100,
+        ]);
+
+        $job = new SyncMarketplaceReturns($this->store);
+        (new \ReflectionMethod($job, 'processReturn'))->invoke($job, [
+            'return_sn' => 'TTK-PARTIAL-001',
+            'status' => 'RETURN_OR_REFUND_REQUEST_COMPLETE',
+            'amount_before_discount' => null,
+        ], false);
+
+        $return->refresh();
+        $this->assertSame('RETURN_OR_REFUND_REQUEST_COMPLETE', $return->status);
+        $this->assertSame('TTK-ORDER-001', $return->order_sn);
+        $this->assertEquals(125000, $return->amount_before_discount);
+        $this->assertSame(1793000000, $return->create_time);
+        $this->assertSame(1793000100, $return->update_time);
     }
 }
