@@ -4,111 +4,53 @@
 @section('title', 'GRN ' . $receipt->code)
 
 @push('head')
+<link rel="stylesheet" href="{{ asset('css/gf-blade-ui.css') }}">
 <style>
-  :root{
-    --shp-accent:#334155;
-    --shp-accent-2:#1f2937;
-    --shp-border:rgba(148,163,184,.18);
-    --shp-muted:#64748b;
-  }
-  .page-wrap { max-width:1040px; margin-inline:auto; padding:.75rem .75rem 4rem; }
+  .grn-page { max-width:var(--gf-content-max,1280px); margin-inline:auto; padding:var(--gf-space-section,24px) .75rem 4rem; }
 
-  .mono {
+  .grn-page .mono {
     font-variant-numeric: tabular-nums;
     font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono";
   }
 
-  /* Sticky topbar (selaras shipment) */
-  .ship-topbar{
+  .grn-header{
     position:sticky; top:0; z-index:300;
     display:flex; justify-content:space-between; align-items:center;
-    gap:.6rem; flex-wrap:wrap;
-    padding:.55rem .75rem; margin-inline:-.75rem; margin-bottom:.85rem;
-    background:var(--card,#fff); border-bottom:1px solid var(--shp-border);
+    gap:.75rem; flex-wrap:wrap;
+    padding:.75rem; margin-inline:-.75rem; margin-bottom:var(--gf-space-section,24px);
+    background:var(--gf-color-surface,var(--card)); border-bottom:1px solid var(--gf-color-line,var(--line));
   }
-  body[data-theme="dark"] .ship-topbar{ background:var(--card,#0f172a); }
-  .title{ font-weight:750; font-size:1.05rem; margin:0; line-height:1.1; }
-  .topbar-code{ color:var(--shp-muted); font-size:.78rem; margin-top:.2rem; }
+  .grn-title { margin:0; color:var(--gf-color-content,var(--text)); font-size:clamp(1.2rem,2vw,1.5rem); font-weight:750; line-height:1.2; }
+  .grn-code { color:var(--gf-color-muted,var(--muted)); font-size:.8rem; margin-top:.2rem; }
+  .grn-actions { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
+  .grn-action-menu .dropdown-menu { min-width:210px; border-radius:var(--gf-radius-control,10px); padding:.35rem 0; }
+  .grn-action-menu .dropdown-item { min-height:var(--gf-touch-target,44px); display:flex; align-items:center; padding:.55rem .75rem; font-size:.85rem; }
+  .grn-action-menu .dropdown-item:focus-visible { outline:2px solid var(--gf-color-brand); outline-offset:-2px; }
 
-  .btn-pill{ border-radius:7px; padding-inline:.78rem; box-shadow:none!important; font-weight:600; }
-  .btn-ship-primary{ background:var(--shp-accent)!important; border-color:var(--shp-accent)!important; color:#fff!important; }
-  .btn-ship-primary:hover{ background:var(--shp-accent-2)!important; border-color:var(--shp-accent-2)!important; color:#fff!important; }
-  .btn-ship-outline{ color:#475569!important; background:transparent!important; border:1px solid rgba(148,163,184,.35)!important; }
-  .btn-ship-outline:hover{ background:rgba(148,163,184,.08)!important; color:#111827!important; }
-  .grn-action-menu .dropdown-menu { min-width: 210px; border-radius: 10px; padding: .35rem 0; }
-  .grn-action-menu .dropdown-item { padding: .55rem .75rem; font-size: .8rem; }
-
-  /* Cards */
-  .card-info {
-    background: var(--card);
-    border-radius: 8px;
-    border: 1px solid var(--shp-border);
-    padding: 1.1rem 1.2rem;
-  }
-  .card-section {
-    background: var(--card);
-    border-radius: 8px;
-    border: 1px solid var(--shp-border);
-    overflow: hidden;
-  }
-  .card-section-header {
-    padding: .6rem 1rem;
-    border-bottom: 1px solid var(--shp-border);
-    font-size: .72rem;
-    text-transform: uppercase;
-    letter-spacing: .07em;
-    color: var(--muted);
-    font-weight: 600;
-  }
-
-  /* Dot status badges (selaras shipment) */
-  .badge-status {
-    border-radius: 7px;
-    font-size: .68rem;
-    padding: .16rem .48rem;
-    border: 1px solid transparent;
-    white-space: nowrap;
-    display:inline-flex; align-items:center; gap:.35rem;
-  }
-  .badge-status::before{ content:''; width:7px; height:7px; border-radius:999px; display:inline-block; }
-  .badge-draft   { background:rgba(148,163,184,.10);color:#475569;border-color:rgba(148,163,184,.30); }
-  .badge-draft::before{ background:rgba(100,116,139,.95); }
-  .badge-posted  { background:rgba(34,197,94,.10);color:#166534;border-color:rgba(34,197,94,.30); }
-  .badge-posted::before{ background:rgba(34,197,94,.95); }
-  .badge-closed  { background:rgba(15,23,42,.08);color:#334155;border-color:rgba(15,23,42,.22); }
-  .badge-closed::before{ background:rgba(51,65,85,.95); }
-  body[data-theme="dark"] .badge-posted { color:#dcfce7;border-color:rgba(34,197,94,.55); }
-  [data-theme="dark"] .badge-closed { color:#cbd5e1;border-color:rgba(203,213,225,.3); }
+  .grn-section-title { margin:0; font-size:1rem; font-weight:700; }
+  .grn-data-panel { overflow:hidden; }
 
   /* Info label/value */
-  .info-label {
+  .grn-page .info-label {
     font-size:.72rem;
     text-transform:uppercase;
     letter-spacing:.06em;
-    color:var(--muted);
+    color:var(--gf-color-muted,var(--muted));
     font-weight:600;
     margin-bottom:.2rem;
   }
-  .info-value { font-size:.88rem; }
 
-  /* Summary row (like PO 4-col) */
-  .summary-col {
-    padding: .85rem 1rem;
-    border-right: 1px solid var(--line);
-  }
-  .summary-col:last-child { border-right: none; }
-  .summary-col-label {
-    font-size:.7rem;
-    text-transform:uppercase;
-    letter-spacing:.06em;
-    color:var(--muted);
-    font-weight:600;
-    margin-bottom:.3rem;
-  }
-  .summary-col-value { font-size:.95rem; font-weight:600; }
+  .grn-overview-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:1rem; margin:0; }
+  .grn-overview-grid dt { color:var(--gf-color-muted,var(--muted)); font-size:.75rem; font-weight:650; }
+  .grn-overview-grid dd { margin:.25rem 0 0; font-size:.95rem; font-weight:650; overflow-wrap:anywhere; }
+  .grn-qc-state { margin-top:1rem; padding:1rem; border:1px solid var(--gf-color-line,var(--line)); border-radius:var(--gf-radius-control,10px); }
+  .grn-qc-state--success { border-color:color-mix(in srgb,var(--gf-color-success) 35%,var(--gf-color-line)); background:color-mix(in srgb,var(--gf-color-success) 6%,var(--gf-color-surface)); }
+  .grn-qc-state--warning { border-color:color-mix(in srgb,var(--gf-color-warning) 35%,var(--gf-color-line)); background:color-mix(in srgb,var(--gf-color-warning) 6%,var(--gf-color-surface)); }
 
   /* Detail table */
   .grn-detail-wrapper { overflow-x:auto; }
+  .grn-detail-wrapper table { min-width:760px; }
+  .grn-detail-wrapper:focus-visible { outline:2px solid var(--gf-color-brand); outline-offset:-2px; }
   @media (min-width:992px){
     .grn-detail-wrapper { max-height:55vh; overflow-y:auto; }
     .grn-detail-wrapper::-webkit-scrollbar { width:5px; }
@@ -135,35 +77,26 @@
     padding:.5rem .75rem;
     font-size:.83rem;
   }
-  .lot-badge  { border-radius:999px; font-size:.72rem; }
-  .lot-extra  { font-size:.72rem; }
-  .th-full    { display:inline; }
-  .th-abbr    { display:none; }
-  .val-full   { display:inline; }
-  .val-mobile { display:none; }
-
-  /* Return list */
-  .ret-pill {
-    border-radius:999px;
-    padding:.15rem .55rem;
-    border:1px solid var(--line);
-    font-size:.72rem;
-    background:color-mix(in srgb,var(--card) 88%,var(--bg) 12%);
-  }
+  .grn-page .lot-extra  { font-size:.72rem; }
+  .grn-page .th-full    { display:inline; }
+  .grn-page .th-abbr    { display:none; }
+  .grn-page .val-full   { display:inline; }
+  .grn-page .val-mobile { display:none; }
 
   @media (max-width:767.98px){
-    .page-wrap { padding-inline:.75rem; }
-    .summary-col { border-right:none; border-bottom:1px solid var(--line); }
-    .summary-col:last-child { border-bottom:none; }
+    .grn-page { padding-inline:.75rem; }
+    .grn-header { align-items:flex-start; }
+    .grn-actions { width:100%; }
+    .grn-overview-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .grn-detail-wrapper table thead th { font-size:.67rem; }
     .grn-detail-wrapper table tbody td { font-size:.76rem; }
-    .th-full { display:none; }
-    .th-abbr { display:inline; }
-    .val-full { display:none; }
-    .val-mobile { display:inline; }
-    .cell-item-name { display:none; }
-    .cell-item-code { font-size:.8rem; color:var(--text); font-weight:600; }
-    .lot-extra { display:none; }
+    .grn-page .th-full { display:none; }
+    .grn-page .th-abbr { display:inline; }
+    .grn-page .val-full { display:none; }
+    .grn-page .val-mobile { display:inline; }
+    .grn-page .cell-item-name { display:none; }
+    .grn-page .cell-item-code { font-size:.8rem; color:var(--gf-color-content,var(--text)); font-weight:600; }
+    .grn-page .lot-extra { display:none; }
   }
 </style>
 @endpush
@@ -236,48 +169,50 @@
   // Return yang “utama” untuk CTA:
   $primaryDraftReturn = $draftReturns->sortByDesc('id')->first();
   $primaryAnyReturn = $activeReturns->sortByDesc('id')->first(); // hanya non-voided
+  $hasDocumentDetails = ($receipt->purchase_order_id && $receipt->purchaseOrder)
+      || ($receipt->is_replacement && $receipt->purchase_return_id && $receipt->returnOrigin)
+      || filled($receipt->surat_jalan_no)
+      || filled($receipt->notes)
+      || ($isPosted && $hasAnyReturn);
 @endphp
 
-<div class="page-wrap py-4">
+<div class="page-wrap grn-page">
 
-    {{-- HEADER (sticky topbar selaras shipment) --}}
-    <div class="ship-topbar">
+    <header class="grn-header">
       {{-- Kiri --}}
       <div style="min-width:0;">
         <div class="d-flex align-items-center gap-2 flex-wrap">
-          <span class="title">Goods Receipt</span>
+          <h1 class="grn-title">Penerimaan Barang</h1>
           @if ($isPosted)
-            <span class="badge-status badge-posted">Posted</span>
+            <x-gf.badge tone="success">Posted</x-gf.badge>
           @elseif ($isDraft)
-            <span class="badge-status badge-draft">Draft</span>
+            <x-gf.badge>Draft</x-gf.badge>
           @else
-            <span class="badge-status badge-closed">{{ ucfirst($receipt->status) }}</span>
+            <x-gf.badge>{{ ucfirst($receipt->status) }}</x-gf.badge>
           @endif
           @if($receipt->is_replacement)
-            <span class="badge-status badge-closed"><i class="bi bi-arrow-repeat"></i> Replacement</span>
+            <x-gf.badge>Pengganti</x-gf.badge>
           @endif
         </div>
-        <div class="topbar-code mono">{{ $receipt->code }}</div>
+        <div class="grn-code mono">{{ $receipt->code }}</div>
       </div>
 
-      {{-- Kanan: semua aksi sejajar --}}
-      <div class="d-flex align-items-center gap-2 flex-wrap">
-        <a href="{{ route('purchasing.purchase_receipts.index') }}" class="btn btn-ship-outline btn-pill btn-sm">
-          <i class="bi bi-arrow-left me-1"></i>Kembali
-        </a>
+      <div class="grn-actions">
+        <x-gf.button variant="ghost" size="small" :href="route('purchasing.purchase_receipts.index')">
+          <i class="bi bi-arrow-left" aria-hidden="true"></i>Kembali
+        </x-gf.button>
 
         @if ($canManage)
-          <a href="{{ route('purchasing.purchase_orders.create', ['supplier_id' => $receipt->supplier_id]) }}"
-             class="btn btn-ship-primary btn-pill btn-sm">
-            <i class="bi bi-plus-lg me-1"></i>PO Baru
-          </a>
+          <x-gf.button size="small" :href="route('purchasing.purchase_orders.create', ['supplier_id' => $receipt->supplier_id])">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>PO Baru
+          </x-gf.button>
         @endif
 
         @if (($isDraft && $canManage) || $isPosted)
           <div class="dropdown grn-action-menu d-inline-block">
-            <button class="btn btn-ship-outline btn-pill btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Aksi lainnya">
-              <i class="bi bi-three-dots-vertical me-1"></i><span class="d-none d-md-inline">Lainnya</span>
-            </button>
+            <x-gf.button variant="ghost" size="small" class="dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+              <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>Lainnya
+            </x-gf.button>
             <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0">
               @if ($isDraft && $canManage)
                 <li>
@@ -386,113 +321,58 @@
           </div>
         @endif
       </div>
-    </div>
+    </header>
 
     {{-- ALERTS --}}
     @if (session('success'))
-      <div class="alert alert-success py-2 mb-3">{{ session('success') }}</div>
+      <div class="alert alert-success py-2 mb-3" role="status">{{ session('success') }}</div>
     @endif
     @if (session('error'))
-      <div class="alert alert-danger py-2 mb-3">{{ session('error') }}</div>
+      <div class="alert alert-danger py-2 mb-3" role="alert">{{ session('error') }}</div>
     @endif
 
-    @if ($isDraft)
-      <div class="alert alert-info d-flex align-items-start gap-2 py-2 mb-3" style="font-size:.84rem;">
-        <i class="bi bi-info-circle mt-1" aria-hidden="true"></i>
-        <div>
-          <strong>Draft GRN belum berdampak ke akuntansi.</strong>
-          Stok dan jurnal hutang belum berubah. Setelah qty, reject, gudang, dan harga diverifikasi, gunakan <b>Post GRN</b> untuk mencatat penerimaan.
-        </div>
-      </div>
-    @elseif ($isPosted)
-      <div class="alert alert-success d-flex align-items-start gap-2 py-2 mb-3" style="font-size:.84rem;">
-        <i class="bi bi-check-circle mt-1" aria-hidden="true"></i>
-        <div>
-          <strong>GRN sudah Posted.</strong>
-          Stok dan jurnal hutang sudah tercatat. Pembayaran supplier tetap dilakukan terpisah melalui tahap <b>Bayar</b> atau <b>Offset DP</b>.
-        </div>
-      </div>
-    @endif
-
-    {{-- WARNING admin: belum bisa post, tanpa menyebut harga --}}
     @if ($isDraft && $isAdmin && !$grnHasPrice)
-      <div class="alert mb-3 d-flex align-items-start gap-2"
-           style="background:var(--bs-warning-bg-subtle,#fff3cd);border:1px solid var(--bs-warning-border-subtle,#ffc107);border-radius:10px;padding:.75rem 1rem;">
-        <span style="font-size:1.15rem;line-height:1.3;">⚠️</span>
-        <div style="font-size:.875rem;">
-          <strong>GRN ini belum bisa di-post.</strong>
-          Hubungi owner untuk menyelesaikan dokumen ini.
-        </div>
+      <div class="alert alert-warning py-2 mb-3" role="alert">
+        <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Belum bisa post. Hubungi owner.
+      </div>
+    @elseif ($isDraft && $isOwner && (float)($receipt->grand_total ?? 0) <= 0)
+      <div class="alert alert-warning py-2 mb-3" role="alert">
+        <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Harga belum diisi. Lengkapi di GRN atau PO sebelum posting.
+      </div>
+    @elseif ($isDraft)
+      <div class="alert alert-info py-2 mb-3" role="status">
+        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>Stok dan jurnal tercatat setelah GRN di-post.
       </div>
     @endif
 
-    {{-- WARNING owner: grand_total = 0 pada draft GRN --}}
-    @if ($isDraft && $isOwner && (float)($receipt->grand_total ?? 0) <= 0)
-      <div class="alert mb-3 d-flex align-items-start gap-2"
-           style="background:var(--bs-warning-bg-subtle,#fff3cd);border:1px solid var(--bs-warning-border-subtle,#ffc107);border-radius:10px;padding:.75rem 1rem;">
-        <span style="font-size:1.15rem;line-height:1.3;">⚠️</span>
-        <div style="font-size:.875rem;">
-          <strong>Harga belum diisi.</strong>
-          Grand total GRN ini masih Rp 0. Silakan edit GRN atau isi harga di PO terkait sebelum melakukan posting.
+    <x-gf.panel class="mb-3" aria-label="Ringkasan penerimaan">
+      <dl class="grn-overview-grid">
+        <div>
+          <dt>Supplier</dt>
+          <dd>{{ $receipt->supplier->name ?? '—' }}</dd>
         </div>
-      </div>
-    @endif
-
-    {{-- SUMMARY ROW (4-col like PO show) --}}
-    <div class="card-info mb-3">
-      <div class="row g-0">
-        <div class="col-6 col-md-3 summary-col">
-          <div class="summary-col-label">Status</div>
-          <div class="summary-col-value">
-            @if ($isPosted)
-              <span class="badge-status badge-posted">Posted</span>
-            @elseif ($isDraft)
-              <span class="badge-status badge-draft">Draft</span>
-            @else
-              <span class="badge-status badge-draft">{{ ucfirst($receipt->status) }}</span>
-            @endif
-            @if ($hasAnyReturn)
-              <div class="text-muted" style="font-size:.72rem;margin-top:.15rem;">
-                {{ $draftReturns->count() }} draft · {{ $postedReturns->count() }} posted return
-              </div>
-            @endif
+        <div>
+          <dt>Gudang</dt>
+          <dd>{{ $receipt->warehouse->name ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>Tanggal</dt>
+          <dd class="mono">{{ $receipt->date?->format('d/m/Y') ?? '—' }}</dd>
+        </div>
+        @if ($canSeeMoney)
+          <div>
+            <dt>Total</dt>
+            <dd class="mono">{{ rupiah($receipt->grand_total ?? 0) }}</dd>
           </div>
-        </div>
-        <div class="col-6 col-md-3 summary-col">
-          <div class="summary-col-label">Supplier</div>
-          <div class="summary-col-value" style="font-size:.88rem;">{{ $receipt->supplier->name ?? '—' }}</div>
-          @if ($receipt->supplier?->code)
-            <div class="text-muted mono" style="font-size:.72rem;">{{ $receipt->supplier->code }}</div>
-          @endif
-        </div>
-        <div class="col-6 col-md-3 summary-col">
-          <div class="summary-col-label">Gudang</div>
-          <div class="summary-col-value" style="font-size:.88rem;">{{ $receipt->warehouse->name ?? '—' }}</div>
-          @if ($receipt->warehouse?->code)
-            <div class="text-muted mono" style="font-size:.72rem;">{{ $receipt->warehouse->code }}</div>
-          @endif
-        </div>
-        <div class="col-6 col-md-3 summary-col">
-          <div class="summary-col-label">{{ $canSeeMoney ? 'Grand Total' : 'Tanggal' }}</div>
-          <div class="summary-col-value mono">
-            @if ($canSeeMoney)
-              {{ rupiah($receipt->grand_total ?? 0) }}
-            @else
-              {{ $receipt->date?->format('Y-m-d') ?? '-' }}
-            @endif
-          </div>
-        </div>
-      </div>
-    </div>
+        @endif
+      </dl>
+    </x-gf.panel>
 
     @if ($canSeeMoney)
-      <div class="card-info mb-3">
+      <x-gf.panel class="mb-3">
         <div class="d-flex align-items-start justify-content-between gap-3 flex-wrap">
           <div>
-            <div class="info-label mb-1">Pembayaran GRN</div>
-            <div class="text-muted" style="font-size:.78rem;">
-              Pembayaran ini dialokasikan khusus ke GRN {{ $receipt->code }}.
-            </div>
+            <h2 class="grn-section-title">Pembayaran</h2>
           </div>
           <div class="text-end">
             <div class="text-muted" style="font-size:.72rem;">Sudah dibayar</div>
@@ -506,7 +386,6 @@
               </div>
             @else
               <div class="mono fw-bold text-muted">—</div>
-              <div class="text-muted" style="font-size:.68rem;">Post GRN dulu</div>
             @endif
           </div>
         </div>
@@ -536,7 +415,7 @@
                               action="{{ route('purchasing.purchase_orders.payments.void', [$receipt->purchase_order_id, $grnPayment->id]) }}"
                               onsubmit="return confirm('VOID pembayaran GRN ini? Jurnal pembayaran akan direversal.');">
                           @csrf
-                          <button type="submit" class="btn btn-sm btn-outline-danger">Void</button>
+                          <x-gf.button variant="danger" size="small" type="submit">Void</x-gf.button>
                         </form>
                       @endif
                     </td>
@@ -546,45 +425,18 @@
             </table>
           </div>
         @endif
-      </div>
+      </x-gf.panel>
     @endif
 
     <div class="row g-3 mb-3">
 
-      {{-- 1) INFORMASI DOKUMEN --}}
-      <div class="col-12 col-lg-6 order-1 order-lg-1">
-        <div class="card-info h-100">
-            <div class="info-label mb-3" style="font-size:.75rem;">Informasi Dokumen</div>
+      @if ($hasDocumentDetails)
+      <div class="col-12 col-lg-6 order-1">
+        <x-gf.panel title="Dokumen" class="h-100">
 
             <dl class="row mb-0 small">
-              <dt class="col-sm-4">Kode</dt>
-              <dd class="col-sm-8 mono">{{ $receipt->code }}</dd>
-
-              <dt class="col-sm-4">Tanggal</dt>
-              <dd class="col-sm-8">{{ $receipt->date?->format('Y-m-d') ?? '-' }}</dd>
-
-              <dt class="col-sm-4">Supplier</dt>
-              <dd class="col-sm-8">
-                @if ($receipt->supplier)
-                  <div class="fw-semibold">{{ $receipt->supplier->name }}</div>
-                  <div class="text-muted small">{{ $receipt->supplier->code }}</div>
-                @else
-                  <span class="text-muted">-</span>
-                @endif
-              </dd>
-
-              <dt class="col-sm-4">Gudang</dt>
-              <dd class="col-sm-8">
-                @if ($receipt->warehouse)
-                  <div class="fw-semibold">{{ $receipt->warehouse->name }}</div>
-                  <div class="text-muted small">{{ $receipt->warehouse->code }}</div>
-                @else
-                  <span class="text-muted">-</span>
-                @endif
-              </dd>
-
               @if ($receipt->purchase_order_id && $receipt->purchaseOrder)
-                <dt class="col-sm-4">Dari PO</dt>
+                <dt class="col-sm-4">PO</dt>
                 <dd class="col-sm-8">
                   <a href="{{ route('purchasing.purchase_orders.show', $receipt->purchase_order_id) }}" class="text-decoration-none">
                     {{ $receipt->purchaseOrder->code }}
@@ -593,7 +445,7 @@
               @endif
 
               @if ($receipt->is_replacement && $receipt->purchase_return_id && $receipt->returnOrigin)
-                <dt class="col-sm-4">Pengganti Retur</dt>
+                <dt class="col-sm-4">Retur asal</dt>
                 <dd class="col-sm-8">
                   <a href="{{ route('purchasing.purchase_returns.show', $receipt->purchase_return_id) }}" class="text-decoration-none">
                     {{ $receipt->returnOrigin->code }}
@@ -602,32 +454,25 @@
               @endif
 
               @if ($receipt->surat_jalan_no)
-              <dt class="col-sm-4">No. Surat Jalan</dt>
+              <dt class="col-sm-4">Surat jalan</dt>
               <dd class="col-sm-8 mono">{{ $receipt->surat_jalan_no }}</dd>
               @endif
 
-              <dt class="col-sm-4">Catatan</dt>
-              <dd class="col-sm-8">{{ $receipt->notes ?: '-' }}</dd>
+              @if ($receipt->notes)
+                <dt class="col-sm-4">Catatan</dt>
+                <dd class="col-sm-8">{{ $receipt->notes }}</dd>
+              @endif
             </dl>
 
-            {{-- RETURNS RELATED --}}
-            @if($isPosted)
+            @if($isPosted && $hasAnyReturn)
               <hr class="my-3" style="border-color:var(--line);">
 
               <div class="small">
                 <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                  <div class="info-label mb-0">Return Terkait GRN</div>
-
-                  @if($hasAnyReturn)
-                    <span class="ret-pill">
-                      {{ $draftReturns->count() }} draft • {{ $postedReturns->count() }} posted
-                    </span>
-                  @else
-                    <span class="ret-pill text-muted">Belum ada return</span>
-                  @endif
+                  <div class="fw-semibold">Return</div>
+                  <x-gf.badge>{{ $returns->count() }}</x-gf.badge>
                 </div>
 
-                @if($hasAnyReturn)
                   <div class="d-flex flex-column gap-1">
                     @foreach($returns->sortByDesc('id')->take(8) as $r)
                       @php
@@ -644,33 +489,24 @@
                         </div>
 
                         @if($returnShowRouteName)
-                          <a class="btn btn-outline-secondary btn-sm"
-                             href="{{ route($returnShowRouteName, $r->id) }}">
-                            Buka
-                          </a>
+                          <x-gf.button variant="ghost" size="small" :href="route($returnShowRouteName, $r->id)">Buka</x-gf.button>
                         @endif
                       </div>
                     @endforeach
                   </div>
 
                   @if($returns->count() > 8)
-                    <div class="text-muted mt-2">Menampilkan 8 terakhir.</div>
+                    <div class="text-muted mt-2">8 terbaru</div>
                   @endif
-                @else
-                  <div class="text-muted">
-                    Jika ada kesalahan setelah GRN posted, gunakan <b>Return</b> untuk reversal stok & jurnal.
-                  </div>
-                @endif
               </div>
             @endif
-        </div>{{-- /card-info doc --}}
+        </x-gf.panel>
       </div>{{-- /col --}}
+      @endif
 
       @if ($canSeeMoney)
-        {{-- 2) RINGKASAN NILAI --}}
-        <div class="col-12 col-lg-6 order-2 order-lg-2">
-          <div class="card-info h-100">
-            <div class="info-label mb-3" style="font-size:.75rem;">Ringkasan Nilai</div>
+        <div class="col-12 {{ $hasDocumentDetails ? 'col-lg-6' : '' }} order-2">
+          <x-gf.panel title="Rincian nilai" class="h-100">
 
             <dl class="row mb-0" style="font-size:.84rem;">
               <dt class="col-sm-5 info-label mb-1">Subtotal</dt>
@@ -686,31 +522,16 @@
               <dd class="col-sm-7 text-end mono mb-2">{{ rupiah($receipt->shipping_cost ?? 0) }}</dd>
             </dl>
 
-            <div class="pt-2" style="border-top:1px solid var(--line);">
-              <div class="d-flex justify-content-between align-items-center">
-                <span class="info-label mb-0">Grand Total</span>
-                <span class="mono fw-bold" style="font-size:1.05rem;">{{ rupiah($receipt->grand_total ?? 0) }}</span>
-              </div>
-            </div>
-
-            @if($isPosted)
-              <div class="mt-3 text-muted" style="font-size:.78rem;">
-                Stok sudah masuk & jurnal tercatat. Pembatalan: gunakan Return.
-              </div>
-            @endif
-          </div>
+          </x-gf.panel>
         </div>
       @endif
 
       {{-- 3) DETAIL BARANG DITERIMA --}}
       <div class="col-12 order-3">
-        <div class="card-section">
-          <div class="card-section-header d-flex justify-content-between align-items-center">
-            <span>Detail Barang Diterima</span>
-            <span>{{ $receipt->lines->count() }} baris</span>
-          </div>
+        <x-gf.panel title="Barang diterima" :flush="true" class="grn-data-panel">
+          <x-slot:actions><span class="text-muted small">{{ $receipt->lines->count() }} baris</span></x-slot:actions>
 
-          <div style="padding:.5rem 0;">
+          <div>
             @php
               $receivedByStockUnit = $receipt->lines
                 ->groupBy(fn ($line) => $line->effectiveStockUnit())
@@ -719,21 +540,22 @@
                 ->groupBy(fn ($line) => $line->effectiveStockUnit())
                 ->map(fn ($lines) => $lines->sum(fn ($line) => $line->stockQtyReject()));
             @endphp
-            <div class="grn-detail-wrapper">
+            <div class="grn-detail-wrapper" role="region" tabindex="0" aria-label="Daftar barang diterima, gulir untuk melihat kolom lain">
               <table class="table table-sm mb-0 align-middle">
+                <caption class="visually-hidden">Barang diterima pada {{ $receipt->code }}</caption>
                 <thead class="table-light sticky-top">
                   <tr>
-                    <th style="width:4%;" class="text-center"><span class="th-full">No</span><span class="th-abbr">#</span></th>
-                    <th style="width:22%"><span class="th-full">Item</span><span class="th-abbr">Item</span></th>
-                    <th style="width:16%"><span class="th-full">LOT</span><span class="th-abbr">LOT</span></th>
-                    <th style="width:9%" class="text-end"><span class="th-full">Masuk stok</span><span class="th-abbr">Qty</span></th>
-                    <th style="width:9%" class="text-end"><span class="th-full">Reject stok</span><span class="th-abbr">Rej</span></th>
+                    <th scope="col" style="width:4%;" class="text-center"><span class="th-full">No</span><span class="th-abbr">#</span></th>
+                    <th scope="col" style="width:22%"><span class="th-full">Item</span><span class="th-abbr">Item</span></th>
+                    <th scope="col" style="width:16%"><span class="th-full">LOT</span><span class="th-abbr">LOT</span></th>
+                    <th scope="col" style="width:9%" class="text-end"><span class="th-full">Masuk stok</span><span class="th-abbr">Qty</span></th>
+                    <th scope="col" style="width:9%" class="text-end"><span class="th-full">Reject stok</span><span class="th-abbr">Rej</span></th>
                     @if ($canSeeMoney)
-                      <th style="width:12%" class="text-end"><span class="th-full">Harga/Unit</span><span class="th-abbr">Harga</span></th>
-                      <th style="width:12%" class="text-end"><span class="th-full">Total</span><span class="th-abbr">Total</span></th>
+                      <th scope="col" style="width:12%" class="text-end"><span class="th-full">Harga/Unit</span><span class="th-abbr">Harga</span></th>
+                      <th scope="col" style="width:12%" class="text-end"><span class="th-full">Total</span><span class="th-abbr">Total</span></th>
                     @endif
-                    <th style="width:8%"><span class="th-full">Unit</span><span class="th-abbr">U</span></th>
-                    <th style="width:8%"><span class="th-full">Catatan</span><span class="th-abbr">Cat</span></th>
+                    <th scope="col" style="width:8%"><span class="th-full">Unit</span><span class="th-abbr">U</span></th>
+                    <th scope="col" style="width:8%"><span class="th-full">Catatan</span><span class="th-abbr">Cat</span></th>
                   </tr>
                 </thead>
 
@@ -753,7 +575,7 @@
 
                       <td>
                         @if ($line->lot)
-                          <div class="badge bg-light border text-body mono lot-badge">{{ $line->lot->code }}</div>
+                          <x-gf.badge class="mono">{{ $line->lot->code }}</x-gf.badge>
                           <div class="lot-extra text-muted mt-1">
                             Saldo LOT: {{ decimal_id($line->lot->qty_onhand, 2) }}
                             @if ($canSeeMoney && !is_null($line->lot->avg_cost))
@@ -768,13 +590,17 @@
                       <td class="text-end mono">
                         <span class="val-full">{{ decimal_id($line->stockQtyReceived(), 2) }} {{ $line->effectiveStockUnit() }}</span>
                         <span class="val-mobile">{{ decimal_id($line->stockQtyReceived(), 0) }}</span>
-                        <small class="d-block text-muted">Beli: {{ decimal_id($line->qty_received, 4) }} {{ $line->effectivePurchaseUnit() }}</small>
+                        @if ($line->effectiveConversionFactor() != 1 || $line->effectivePurchaseUnit() !== $line->effectiveStockUnit())
+                          <small class="d-block text-muted">Beli: {{ decimal_id($line->qty_received, 4) }} {{ $line->effectivePurchaseUnit() }}</small>
+                        @endif
                       </td>
 
                       <td class="text-end mono">
                         <span class="val-full">{{ decimal_id($line->stockQtyReject(), 2) }} {{ $line->effectiveStockUnit() }}</span>
                         <span class="val-mobile">{{ decimal_id($line->stockQtyReject(), 0) }}</span>
-                        <small class="d-block text-muted">Beli: {{ decimal_id($line->qty_reject, 4) }} {{ $line->effectivePurchaseUnit() }}</small>
+                        @if ($line->effectiveConversionFactor() != 1 || $line->effectivePurchaseUnit() !== $line->effectiveStockUnit())
+                          <small class="d-block text-muted">Beli: {{ decimal_id($line->qty_reject, 4) }} {{ $line->effectivePurchaseUnit() }}</small>
+                        @endif
                       </td>
 
                       @if ($canSeeMoney)
@@ -846,7 +672,7 @@
               </table>
             </div>{{-- /grn-detail-wrapper --}}
           </div>{{-- /padding wrapper --}}
-        </div>{{-- /card-section --}}
+        </x-gf.panel>
       </div>{{-- /col --}}
 
     </div>{{-- /row --}}
@@ -870,67 +696,38 @@
 
       @if ($hasQcRoutes)
       <div class="mt-3">
-        <div class="card-section">
-          <div class="card-section-header">QC / Pemeriksaan Barang</div>
-          <div style="padding:1rem 1.2rem;">
+        <x-gf.panel title="QC">
 
             @if (!$qc || $qc->isCancelled())
               {{-- Belum ada QC atau sudah dibatalkan --}}
               <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-                <div class="text-muted" style="font-size:.88rem;">
-                  @if ($qc && $qc->isCancelled())
-                    QC sebelumnya dibatalkan.
-                  @else
-                    Belum ada hasil pemeriksaan QC untuk GRN ini.
-                  @endif
-                  <span class="ms-1">QC bersifat opsional.</span>
-                </div>
+                <div class="text-muted">{{ $qc && $qc->isCancelled() ? 'QC dibatalkan' : 'Belum ada QC' }}</div>
                 @if ($canInputQc)
-                  <a href="{{ route($qcCreateRoute, $receipt->id) }}"
-                     class="btn btn-sm btn-outline-primary" style="border-radius:10px;">
-                    📋 Input QC
-                  </a>
+                  <x-gf.button variant="ghost" size="small" :href="route($qcCreateRoute, $receipt->id)">
+                    <i class="bi bi-clipboard-check" aria-hidden="true"></i>Input QC
+                  </x-gf.button>
                 @endif
               </div>
 
             @else
               {{-- Ada QC --}}
               @php
-                $qcBadgeStyle = match ($qc->status) {
-                  'passed'    => 'background:rgba(22,163,74,.12);color:#15803d;border-color:rgba(22,163,74,.5)',
-                  'issue'     => 'background:rgba(217,119,6,.10);color:#b45309;border-color:rgba(217,119,6,.5)',
-                  'rejected'  => 'background:rgba(220,38,38,.08);color:#b91c1c;border-color:rgba(220,38,38,.5)',
-                  default     => 'background:rgba(148,163,184,.10);color:#64748b;border-color:rgba(148,163,184,.4)',
+                $qcBadgeTone = match ($qc->status) {
+                  'passed' => 'success',
+                  'issue' => 'warning',
+                  'rejected' => 'danger',
+                  default => 'neutral',
                 };
               @endphp
-
-              {{-- Warning jika ada masalah --}}
-              @if ($qc->hasIssue())
-                <div class="d-flex align-items-start gap-2 p-3 mb-3 rounded-3"
-                     style="background:rgba(220,38,38,.06);border:1px solid rgba(220,38,38,.25);">
-                  <span style="font-size:1.1rem;line-height:1.3;">⚠️</span>
-                  <div style="font-size:.85rem;">
-                    <strong>Hasil QC: {{ \App\Models\PurchaseReceiptQc::statusLabel($qc->status) }}</strong>
-                    @if ($qc->issue_type)
-                      — {{ \App\Models\PurchaseReceiptQc::issueTypeLabel($qc->issue_type) }}
-                    @endif
-                    <div class="mt-1 text-muted">
-                      Jika perlu mengembalikan barang ke supplier, gunakan fitur
-                      <strong>Return Supplier</strong> di atas.
-                    </div>
-                  </div>
-                </div>
-              @endif
 
               {{-- Detail QC --}}
               <div class="row g-2 mb-3 small">
                 <div class="col-6 col-sm-3">
                   <div class="text-muted" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;">Status</div>
                   <div class="mt-1">
-                    <span class="d-inline-block px-2 py-1 rounded-pill"
-                          style="font-size:.72rem;font-weight:600;border:1px solid;{{ $qcBadgeStyle }}">
+                    <x-gf.badge :tone="$qcBadgeTone">
                       {{ \App\Models\PurchaseReceiptQc::statusLabel($qc->status) }}
-                    </span>
+                    </x-gf.badge>
                   </div>
                 </div>
                 <div class="col-6 col-sm-3">
@@ -939,13 +736,13 @@
                 </div>
                 <div class="col-6 col-sm-3">
                   <div class="text-muted" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;">Qty OK</div>
-                  <div class="fw-semibold mono mt-1" style="color:#15803d;">
+                  <div class="fw-semibold mono mt-1" style="color:var(--gf-color-success);">
                     {{ number_format($qc->qty_ok, 2, ',', '.') }}
                   </div>
                 </div>
                 <div class="col-6 col-sm-3">
                   <div class="text-muted" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;">Qty Masalah</div>
-                  <div class="fw-semibold mono mt-1" style="{{ $qc->qty_issue > 0 ? 'color:#b91c1c;' : '' }}">
+                  <div class="fw-semibold mono mt-1" style="{{ $qc->qty_issue > 0 ? 'color:var(--gf-color-danger);' : '' }}">
                     {{ number_format($qc->qty_issue, 2, ',', '.') }}
                   </div>
                 </div>
@@ -978,20 +775,16 @@
               {{-- Aksi: edit / cancel --}}
               @if ($canInputQc && !$qc->isCancelled())
                 <div class="d-flex gap-2 flex-wrap">
-                  <a href="{{ route($qcEditRoute, $receipt->id) }}"
-                     class="btn btn-sm btn-outline-secondary" style="border-radius:10px;font-size:.82rem;">
-                    ✏ Edit QC
-                  </a>
+                  <x-gf.button variant="ghost" size="small" :href="route($qcEditRoute, $receipt->id)">
+                    <i class="bi bi-pencil" aria-hidden="true"></i>Edit QC
+                  </x-gf.button>
                   @if ($canManage)
                     <form method="POST"
                           action="{{ route($qcCancelRoute, $receipt->id) }}"
                           onsubmit="return confirm('Batalkan QC ini?\n\nData QC akan ditandai dibatalkan tapi tidak dihapus.');">
                       @csrf
                       @method('DELETE')
-                      <button type="submit" class="btn btn-sm btn-outline-danger"
-                              style="border-radius:10px;font-size:.82rem;">
-                        Batalkan QC
-                      </button>
+                      <x-gf.button variant="danger" size="small" type="submit">Batalkan QC</x-gf.button>
                     </form>
                   @endif
                 </div>
@@ -1004,10 +797,9 @@
 
                 @if ($qc->isResolved())
                   {{-- Sudah resolved: tampilkan ringkasan --}}
-                  <div class="mt-3 p-3 rounded-3"
-                       style="background:rgba(22,163,74,.06);border:1px solid rgba(22,163,74,.25);">
+                  <div class="grn-qc-state grn-qc-state--success">
                     <div class="d-flex align-items-center gap-2 mb-2">
-                      <span style="font-size:1rem;">✅</span>
+                      <i class="bi bi-check-circle" aria-hidden="true"></i>
                       <strong style="font-size:.85rem;">Penyelesaian QC</strong>
                     </div>
                     <div class="row g-2" style="font-size:.82rem;">
@@ -1057,11 +849,10 @@
 
                 @elseif ($canManage)
                   {{-- Belum resolved: tampilkan form resolusi --}}
-                  <div class="mt-3 p-3 rounded-3"
-                       style="background:rgba(217,119,6,.06);border:1px solid rgba(217,119,6,.25);">
+                  <div class="grn-qc-state grn-qc-state--warning">
                     <div class="d-flex align-items-center gap-2 mb-3">
-                      <span style="font-size:1rem;">⚠️</span>
-                      <strong style="font-size:.85rem;">Tindak Lanjuti QC</strong>
+                      <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+                      <strong style="font-size:.85rem;">Tindak lanjuti QC</strong>
                     </div>
                     <form method="POST"
                           action="{{ route('purchasing.purchase_receipt_qcs.resolve', $qc->id) }}"
@@ -1069,35 +860,22 @@
                       @csrf
                       <div class="row g-3">
                         <div class="col-12 col-sm-6">
-                          <label style="font-size:.75rem;font-weight:600;display:block;margin-bottom:.35rem;">
-                            Tindakan Penyelesaian *
-                          </label>
-                          <select name="resolution_type" class="form-select form-select-sm"
-                                  style="border-radius:8px;font-size:.82rem;" required>
+                          <label for="grn-qc-resolution" class="form-label">Tindakan penyelesaian *</label>
+                          <select id="grn-qc-resolution" name="resolution_type" class="form-select" required>
                             <option value="">— Pilih tindakan —</option>
                             @foreach (\App\Models\PurchaseReceiptQc::resolutionTypes() as $val => $label)
                               <option value="{{ $val }}">{{ $label }}</option>
                             @endforeach
                           </select>
-                          <div class="mt-1" style="font-size:.70rem;color:var(--muted);">
-                            <em>Retur</em> akan membuat draft Purchase Return otomatis.
-                            <em>Klaim Invoice</em> akan mengarahkan ke Faktur Supplier.
-                          </div>
+                          <div class="form-text">Retur membuat draft; klaim membuka faktur.</div>
                         </div>
                         <div class="col-12">
-                          <label style="font-size:.75rem;font-weight:600;display:block;margin-bottom:.35rem;">
-                            Catatan Penyelesaian
-                          </label>
-                          <textarea name="resolution_notes" rows="2"
-                                    class="form-control form-control-sm"
-                                    style="border-radius:8px;font-size:.82rem;"
-                                    placeholder="Opsional — deskripsi tindakan, nomor klaim, dll."></textarea>
+                          <label for="grn-qc-notes" class="form-label">Catatan penyelesaian</label>
+                          <textarea id="grn-qc-notes" name="resolution_notes" rows="2"
+                                    class="form-control" placeholder="Opsional"></textarea>
                         </div>
                         <div class="col-12">
-                          <button type="submit" class="btn btn-sm btn-warning"
-                                  style="border-radius:10px;font-size:.82rem;">
-                            Simpan Penyelesaian →
-                          </button>
+                          <x-gf.button type="submit">Simpan penyelesaian</x-gf.button>
                         </div>
                       </div>
                     </form>
@@ -1113,8 +891,7 @@
               @endif
             @endif
 
-          </div>{{-- /padding --}}
-        </div>{{-- /card-section qc --}}
+        </x-gf.panel>
       </div>{{-- /mt-3 --}}
       @endif
     @endif
@@ -1126,30 +903,26 @@
             @csrf
             <div class="modal-header">
               <div>
-                <h6 class="modal-title fw-semibold mb-1">Bayar GRN {{ $receipt->code }}</h6>
-                <div class="text-muted small">Sisa yang dapat dibayar: <strong>{{ rupiah($receiptPaymentOutstanding) }}</strong></div>
+                <h2 class="modal-title fs-6 fw-semibold mb-1">Bayar GRN {{ $receipt->code }}</h2>
+                <div class="text-muted small">Sisa {{ rupiah($receiptPaymentOutstanding) }}</div>
               </div>
               <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
             </div>
             <div class="modal-body">
-              <div class="alert alert-info py-2 px-3 small">
-                Pembayaran ini akan dicatat ke GRN ini dan mengurangi Hutang Dagang supplier.
-              </div>
-
               <div class="row g-3">
                 <div class="col-6">
-                  <label class="form-label small fw-semibold">Tanggal</label>
-                  <input type="date" name="date" class="form-control form-control-sm"
+                  <label for="grn-payment-date" class="form-label small fw-semibold">Tanggal</label>
+                  <input id="grn-payment-date" type="date" name="date" class="form-control"
                          value="{{ old('date', now()->toDateString()) }}" required>
                 </div>
                 <div class="col-6">
-                  <label class="form-label small fw-semibold">Nominal</label>
-                  <input type="text" name="amount" class="form-control form-control-sm mono"
+                  <label for="grn-payment-amount" class="form-label small fw-semibold">Nominal</label>
+                  <input id="grn-payment-amount" type="text" name="amount" class="form-control mono"
                          value="{{ number_format($receiptPaymentOutstanding, 0, ',', '.') }}" required>
                 </div>
                 <div class="col-12">
-                  <label class="form-label small fw-semibold">Metode Pembayaran</label>
-                  <select name="payment_method_id" id="grnPaymentMethod" class="form-select form-select-sm" required>
+                  <label for="grnPaymentMethod" class="form-label small fw-semibold">Metode pembayaran</label>
+                  <select name="payment_method_id" id="grnPaymentMethod" class="form-select" required>
                     @foreach ($paymentMethods as $pmOpt)
                       <option value="{{ $pmOpt->id }}" data-mode="{{ strtolower($pmOpt->mode ?? '') }}">
                         {{ $pmOpt->name }}{{ $pmOpt->mode ? ' — ' . strtoupper($pmOpt->mode) : '' }}
@@ -1158,8 +931,8 @@
                   </select>
                 </div>
                 <div class="col-12">
-                  <label class="form-label small fw-semibold">Kas/Bank</label>
-                  <select name="cash_account_id" id="grnCashAccount" class="form-select form-select-sm" required>
+                  <label for="grnCashAccount" class="form-label small fw-semibold">Kas/Bank</label>
+                  <select name="cash_account_id" id="grnCashAccount" class="form-select" required>
                     <option value="">— Pilih akun kas/bank —</option>
                     @foreach ($cashAccounts as $cashAccount)
                       <option value="{{ $cashAccount->id }}" data-code="{{ $cashAccount->code }}">
@@ -1167,21 +940,21 @@
                       </option>
                     @endforeach
                   </select>
-                  <div class="form-text">CASH harus memakai 1101; TRANSFER memakai akun 1111–1114.</div>
+                  <div class="form-text">Cash: 1101 · Transfer: 1111–1114</div>
                 </div>
                 <div class="col-6">
-                  <label class="form-label small fw-semibold">No. Referensi</label>
-                  <input type="text" name="ref_no" class="form-control form-control-sm mono" maxlength="100">
+                  <label for="grn-payment-ref" class="form-label small fw-semibold">No. referensi</label>
+                  <input id="grn-payment-ref" type="text" name="ref_no" class="form-control mono" maxlength="100">
                 </div>
                 <div class="col-6">
-                  <label class="form-label small fw-semibold">Catatan</label>
-                  <input type="text" name="notes" class="form-control form-control-sm" maxlength="255">
+                  <label for="grn-payment-notes" class="form-label small fw-semibold">Catatan</label>
+                  <input id="grn-payment-notes" type="text" name="notes" class="form-control" maxlength="255">
                 </div>
               </div>
             </div>
             <div class="modal-footer">
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
-              <button type="submit" class="btn btn-sm btn-success">Simpan Pembayaran</button>
+              <x-gf.button variant="ghost" size="small" data-bs-dismiss="modal">Batal</x-gf.button>
+              <x-gf.button size="small" type="submit">Simpan pembayaran</x-gf.button>
             </div>
           </form>
         </div>
