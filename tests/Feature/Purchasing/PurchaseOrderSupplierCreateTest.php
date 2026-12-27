@@ -74,7 +74,8 @@ class PurchaseOrderSupplierCreateTest extends TestCase
         $xpath = new \DOMXPath($dom);
         $this->assertSame(1, $xpath->query('//select[@name="supplier_id"]')->length);
         $this->assertSame(0, $xpath->query('//*[@id="po-supplier-suggest-dropdown"]')->length);
-        $this->assertSame(0, $xpath->query('//*[@id="po-supplier-search"]')->length);
+        $this->assertSame(1, $xpath->query('//*[@id="po-supplier-search" and @role="combobox"]')->length);
+        $this->assertSame(1, $xpath->query('//select[@id="po-supplier" and @tabindex="-1"]')->length);
         $this->assertSame(1, $xpath->query('//form[@id="po-supplier-create-form"]')->length);
         $this->assertSame(0, $xpath->query('//form[@id="po-create-form"]//input[@name="code"]')->length);
         $this->assertSame(1, $xpath->query('//form[@id="po-create-form"]//button[@id="po-supplier-add"]')->length);

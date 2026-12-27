@@ -1,7 +1,8 @@
-@props(['href' => null, 'variant' => 'primary', 'type' => 'button'])
+@props(['href' => null, 'variant' => 'primary', 'size' => 'normal', 'type' => 'button'])
 @php
     $variant = in_array($variant, ['primary', 'ghost', 'danger'], true) ? $variant : 'primary';
-    $classes = 'gf-button gf-button--'.$variant;
+    $size = in_array($size, ['normal', 'small'], true) ? $size : 'normal';
+    $classes = 'gf-button gf-button--'.$variant.($size === 'small' ? ' gf-button--small' : '');
 @endphp
 @if ($href)
     <a href="{{ $href }}" {{ $attributes->merge(['class' => $classes]) }}>{{ $slot }}</a>

@@ -57,6 +57,11 @@
     text-decoration: none;
     cursor: pointer;
 }
+.gf-button--small {
+    min-height: 32px;
+    padding: .32rem .6rem;
+    font-size: .75rem;
+}
 .gf-button > i { color: inherit; }
 .gf-button--primary { color: #fff; background: var(--gf-color-brand, #5b5ce2); }
 .gf-button--primary:hover { color: #fff; background: var(--gf-color-brand-strong, #4142bb); }
@@ -66,12 +71,16 @@
     border-color: var(--gf-color-line, var(--line));
 }
 .gf-button--ghost:hover { color: var(--gf-color-brand, #5b5ce2); background: var(--gf-color-surface-muted, var(--card-soft)); }
+.gf-button--ghost:active { color: var(--gf-color-brand-strong, var(--gf-color-brand, #5b5ce2)); background: var(--gf-color-surface-muted, var(--card-soft)); }
 .gf-button--danger { color: #fff; background: var(--gf-color-danger, #d6455d); }
 .gf-button:focus-visible, .gf-field input:focus-visible {
     outline: 3px solid var(--gf-color-brand, #5b5ce2);
     outline-offset: 2px;
 }
 .gf-button:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 767.98px) {
+    .gf-button--small { min-height: var(--gf-touch-target, 44px); }
+}
 .gf-field { display: grid; align-content: start; gap: .32rem; min-width: 0; }
 .gf-field > label, .gf-field-label { color: var(--gf-color-muted, var(--muted)); font-size: .875rem; font-weight: 650; }
 .gf-field .form-control {

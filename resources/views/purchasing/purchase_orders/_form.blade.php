@@ -25,6 +25,9 @@
     // Saat create: tidak ada default supplier (user wajib pilih manual)
     $selectedSupplierId = old('supplier_id', $order?->supplier_id ?? request('supplier_id') ?? null);
     $canCreateSupplier = !$order?->exists && (auth()->user()?->canAccessModule('master') ?? false);
+    $itemManager = auth()->user();
+    $canCreateItem = $itemManager && ($itemManager->isOwner()
+        || ($itemManager->role !== 'admin' && $itemManager->canAccessModule('master')));
 
     // === PAYMENT METHOD ===
     // Tipe pembayaran tidak lagi dipilih di form PO. PO baru dianggap tempo;
@@ -264,18 +267,53 @@
             padding: .55rem .85rem;
         }
 
-        .po-supplier-add.gf-button {
-            min-height: 32px;
-            padding: .2rem .45rem;
-            font-size: .75rem;
-            font-weight: 500;
-            border-color: transparent;
+        .po-supplier-card { position: relative; z-index: 20; overflow: visible; }
+        .po-supplier-picker { position: relative; }
+        .po-supplier-picker .po-supplier-select { display: none; }
+        .po-supplier-search { min-height: 42px; padding-right: 2.4rem; }
+        .po-supplier-picker::after {
+            content: '';
+            position: absolute;
+            top: 17px;
+            right: 1rem;
+            width: .5rem;
+            height: .5rem;
+            border-right: 1.5px solid var(--muted);
+            border-bottom: 1.5px solid var(--muted);
+            transform: rotate(45deg);
+            pointer-events: none;
+        }
+        .po-supplier-options {
+            position: absolute;
+            top: calc(100% + 4px);
+            left: 0;
+            right: 0;
+            z-index: 50;
+            max-height: 160px;
+            overflow-y: auto;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: var(--card);
+            box-shadow: 0 10px 24px rgba(15, 23, 42, .14);
+        }
+        .po-supplier-options[hidden] { display: none; }
+        .po-supplier-option {
+            display: block;
+            width: 100%;
+            min-height: 52px;
+            padding: .5rem .75rem;
+            border: 0;
+            border-bottom: 1px solid var(--line);
             background: transparent;
+            color: var(--text);
+            text-align: left;
+            font-size: .85rem;
         }
-
-        .po-supplier-add.gf-button:not(:hover):not(:focus-visible) {
-            color: var(--gf-color-muted, var(--muted));
-        }
+        .po-supplier-option:last-child { border-bottom: 0; }
+        .po-supplier-option:hover, .po-supplier-option.is-active,
+        .po-supplier-option:focus-visible { background: var(--card-soft); outline: none; }
+        .po-supplier-option-code { display: block; color: var(--muted); font-size: .72rem; }
+        .po-supplier-empty { padding: .8rem; color: var(--muted); font-size: .8rem; }
 
         .po-field-heading {
             display: flex;
@@ -1296,7 +1334,7 @@
 @endpush
 
 {{-- FOCAL: SUPPLIER + TANGGAL DOKUMEN --}}
-<div class="shp-table-card mb-3" data-order-type="{{ $orderType }}">
+<div class="shp-table-card po-supplier-card mb-3" data-order-type="{{ $orderType }}">
     <div class="shp-table-head">
         <div class="shp-table-title">Informasi PO</div>
     </div>
@@ -1305,9 +1343,9 @@
         <div class="po-focal-fields">
             <div>
                 <div class="po-field-heading">
-                    <label for="po-supplier" class="po-label mb-0">Supplier</label>
+                    <label for="po-supplier-search" class="po-label mb-0">Supplier</label>
                     @if ($canCreateSupplier)
-                        <x-gf.button variant="ghost" class="po-supplier-add"
+                        <x-gf.button variant="ghost" size="small"
                             id="po-supplier-add" data-bs-toggle="modal" data-bs-target="#po-supplier-modal"
                             aria-haspopup="dialog" aria-controls="po-supplier-modal">
                             <i class="bi bi-plus-lg" aria-hidden="true"></i>
@@ -1315,19 +1353,23 @@
                         </x-gf.button>
                     @endif
                 </div>
-                <select name="supplier_id" id="po-supplier"
-                    class="form-select po-field po-supplier-select @error('supplier_id') is-invalid @enderror"
-                    required
-                    title="Buka daftar supplier"
-                    aria-label="Pilih supplier dari daftar">
-                    <option value="">— Pilih Supplier —</option>
-                    @foreach ($suppliers as $sup)
-                        <option value="{{ $sup->id }}"
-                            @selected((string) $selectedSupplierId === (string) $sup->id)>
-                            {{ $sup->code }} — {{ $sup->name }}
-                        </option>
-                    @endforeach
-                </select>
+                <div class="po-supplier-picker">
+                    <input type="search" id="po-supplier-search"
+                        class="form-control po-field po-supplier-search @error('supplier_id') is-invalid @enderror"
+                        placeholder="Ketik kode atau nama supplier" autocomplete="off" required
+                        role="combobox" aria-autocomplete="list" aria-expanded="false"
+                        aria-controls="po-supplier-options" aria-label="Cari supplier"
+                        aria-invalid="{{ $errors->has('supplier_id') ? 'true' : 'false' }}">
+                    <div id="po-supplier-options" class="po-supplier-options" role="listbox" hidden></div>
+                    <select name="supplier_id" id="po-supplier" class="po-supplier-select" tabindex="-1" aria-hidden="true">
+                        <option value="">— Pilih Supplier —</option>
+                        @foreach ($suppliers as $sup)
+                            <option value="{{ $sup->id }}" @selected((string) $selectedSupplierId === (string) $sup->id)>
+                                {{ $sup->code }} — {{ $sup->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
                 @error('supplier_id')
                     <div class="invalid-feedback">{{ $message }}</div>
                 @enderror
@@ -1360,6 +1402,13 @@
             <span class="text-muted" style="font-size: .75rem;">Isi item, qty, dan harga yang ingin dibeli.</span>
         </div>
         <div class="po-lines-head-actions">
+            @if ($canCreateItem)
+                <x-gf.button :href="route('master.items.create')" variant="ghost" size="small"
+                    target="_blank" rel="noopener noreferrer"
+                    title="Buka form Master Item di tab baru" aria-label="Tambah item baru di Master Item (buka di tab baru)">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i>Tambah item baru
+                </x-gf.button>
+            @endif
             <button type="button" id="btn-reset-empty-lines" class="btn-shp-outline po-reset-btn"
                 title="Hapus baris item yang masih kosong">
                 <i class="bi bi-eraser"></i>
@@ -1458,7 +1507,7 @@
                                 :idValue="$lineItemId" :displayValue="$itemDisplay" :type="$itemSuggestType" :extraParams="$itemSuggestExtra" variant="mini"
                                 displayMode="code-name" mobileDisplayMode="code"
                                 placeholder="Masukan kode barang" mobilePlaceholder="Kode barang"
-                                :minChars="1" />
+                                :minChars="1" :maxResults="3" />
                             @error("lines.$i.item_id")
                                 <div class="text-danger small">{{ $message }}</div>
                             @enderror
@@ -1562,7 +1611,7 @@
                         <td class="po-td-item" data-label="Item">
                             <x-item-suggest idName="lines[0][item_id]" :items="$items" displayMode="code-name" mobileDisplayMode="code"
                                 :showName="false" :showCategory="false" :type="$itemSuggestType" :extraParams="$itemSuggestExtra"
-                                placeholder="Masukan kode barang" mobilePlaceholder="Kode barang" />
+                                placeholder="Masukan kode barang" mobilePlaceholder="Kode barang" :maxResults="3" />
                             <div class="line-accounting-badge mt-1" data-line-accounting-badge
                                  style="display:inline-flex;align-items:center;gap:.25rem;padding:.12rem .42rem;border-radius:999px;font-size:.64rem;font-weight:700;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;">
                                 <i class="bi bi-box-seam"></i><span data-line-accounting-text>HPP</span>
@@ -1678,6 +1727,7 @@
 @endif
 
 @push('scripts')
+    <script src="{{ asset('js/po-supplier-search.js') }}" defer></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             const tableBody = document.querySelector('#po-lines-table tbody');
