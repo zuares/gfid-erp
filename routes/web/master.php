@@ -100,6 +100,8 @@ Route::middleware(['web', 'auth', 'access:master'])->group(function () {
         | SUPPLIERS + MAPPING
         |--------------------------------------------------------------------------
          */
+        Route::post('suppliers/quick-store', [SupplierController::class, 'quickStore'])
+            ->name('suppliers.quick_store');
         Route::resource('suppliers', SupplierController::class);
 
         // ✅ Mapping endpoints (AJAX)

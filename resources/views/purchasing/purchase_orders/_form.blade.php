@@ -24,10 +24,7 @@
     // === SUPPLIER ===
     // Saat create: tidak ada default supplier (user wajib pilih manual)
     $selectedSupplierId = old('supplier_id', $order?->supplier_id ?? request('supplier_id') ?? null);
-    $selectedSupplier = collect($suppliers ?? [])->firstWhere('id', (int) $selectedSupplierId);
-    $selectedSupplierLabel = $selectedSupplier
-        ? trim(($selectedSupplier->code ? $selectedSupplier->code . ' — ' : '') . $selectedSupplier->name)
-        : '';
+    $canCreateSupplier = !$order?->exists && (auth()->user()?->canAccessModule('master') ?? false);
 
     // === PAYMENT METHOD ===
     // Tipe pembayaran tidak lagi dipilih di form PO. PO baru dianggap tempo;
@@ -267,147 +264,8 @@
             padding: .55rem .85rem;
         }
 
-        .po-supplier-search-wrap {
-            position: relative;
-            flex: 1 1 auto;
-            min-width: 0;
-        }
-
-        .po-supplier-search {
-            min-height: 38px;
-            padding-left: 2.2rem !important;
-            border: 0 !important;
-            border-radius: 0 !important;
-            box-shadow: none !important;
-        }
-
-        .po-supplier-combo {
-            display: flex;
-            align-items: stretch;
-            position: relative;
-            overflow: visible;
-            border: 1px solid rgba(148,163,184,.42);
-            border-radius: 10px;
-            background: var(--card, #fff);
-            transition: border-color .12s, box-shadow .12s;
-        }
-
-        /* Dropdown supplier boleh melewati batas card tanpa terpotong section berikutnya. */
-        .po-supplier-card {
-            position: relative;
-            z-index: 20;
-            overflow: visible !important;
-        }
-
-        .po-supplier-combo:focus-within {
-            border-color: rgba(59,130,246,.75);
-            box-shadow: 0 0 0 .2rem rgba(59,130,246,.12);
-        }
-
-        .po-supplier-combo.is-invalid {
-            border-color: var(--bs-danger, #dc3545);
-        }
-
-        .po-supplier-combo .po-supplier-select {
-            flex: 0 0 50px;
-            width: 50px;
-            min-height: 38px;
-            padding: .35rem 1.25rem .35rem .35rem;
-            border: 0;
-            border-left: 1px solid rgba(148,163,184,.25);
-            border-radius: 0;
-            font-size: 0;
-            cursor: pointer;
-        }
-
-        .po-supplier-combo .po-supplier-select option {
-            font-size: .9rem;
-        }
-
-        .po-supplier-suggest-dropdown {
-            position: absolute;
-            top: calc(100% + 5px);
-            left: 0;
-            right: 0;
-            z-index: 10050;
-            display: none;
-            max-height: 240px;
-            overflow-y: auto;
-            padding: .25rem;
-            border: 1px solid rgba(148,163,184,.35);
-            border-radius: 10px;
-            background: var(--card, #fff);
-            box-shadow: 0 10px 24px rgba(15,23,42,.14);
-        }
-
-        .po-supplier-suggest-option {
-            display: block;
-            width: 100%;
-            padding: .5rem .6rem;
-            border: 0;
-            border-radius: 7px;
-            background: transparent;
-            color: #334155;
-            text-align: left;
-            cursor: pointer;
-        }
-
-        .po-supplier-suggest-option:hover,
-        .po-supplier-suggest-option:focus {
-            outline: none;
-            background: rgba(59,130,246,.1);
-        }
-
-        .po-supplier-suggest-code {
-            font-size: .78rem;
-            font-weight: 800;
-            line-height: 1.25;
-        }
-
-        .po-supplier-suggest-name {
-            margin-top: .1rem;
-            color: #64748b;
-            font-size: .72rem;
-            line-height: 1.25;
-        }
-
-        .po-supplier-suggest-empty {
-            padding: .65rem;
-            color: #94a3b8;
-            font-size: .76rem;
-        }
-
-        body[data-theme="dark"] .po-supplier-suggest-dropdown {
-            background: #1e293b;
-            border-color: rgba(51,65,85,.8);
-        }
-
-        body[data-theme="dark"] .po-supplier-suggest-option {
-            color: #e2e8f0;
-        }
-
-        body[data-theme="dark"] .po-supplier-suggest-name {
-            color: #94a3b8;
-        }
-
-        .po-supplier-search-icon {
-            position: absolute;
-            z-index: 2;
-            top: 50%;
-            left: .8rem;
-            color: #94a3b8;
-            pointer-events: none;
-            transform: translateY(-50%);
-        }
-
-        .po-supplier-search-hint {
-            margin-top: .3rem;
-            color: #94a3b8;
-            font-size: .7rem;
-        }
-
         .po-supplier-add.gf-button {
-            min-height: 30px;
+            min-height: 32px;
             padding: .2rem .45rem;
             font-size: .75rem;
             font-weight: 500;
@@ -417,6 +275,16 @@
 
         .po-supplier-add.gf-button:not(:hover):not(:focus-visible) {
             color: var(--gf-color-muted, var(--muted));
+        }
+
+        .po-field-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: .25rem;
+            min-height: 32px;
+            margin-bottom: .35rem;
         }
 
         .po-td-item .js-item-suggest-input,
@@ -1259,16 +1127,11 @@
                 min-width: 0 !important;
             }
 
-            .po-supplier-search,
             .po-date-wrap input {
                 min-height: 42px !important;
                 font-size: 14px !important;
             }
 
-            .po-supplier-combo .po-supplier-select {
-                min-height: 42px !important;
-                font-size: 0 !important;
-            }
 
             .po-lines-table tbody tr {
                 margin-bottom: .45rem;
@@ -1433,7 +1296,7 @@
 @endpush
 
 {{-- FOCAL: SUPPLIER + TANGGAL DOKUMEN --}}
-<div class="shp-table-card po-supplier-card mb-3" data-order-type="{{ $orderType }}">
+<div class="shp-table-card mb-3" data-order-type="{{ $orderType }}">
     <div class="shp-table-head">
         <div class="shp-table-title">Informasi PO</div>
     </div>
@@ -1441,70 +1304,40 @@
 
         <div class="po-focal-fields">
             <div>
-                <div class="d-flex align-items-center justify-content-between flex-wrap gap-1 mb-1">
+                <div class="po-field-heading">
                     <label for="po-supplier" class="po-label mb-0">Supplier</label>
-                    @if (!$order?->exists && auth()->user()?->canAccessModule('master'))
-                        <x-gf.button :href="route('master.suppliers.create')" variant="ghost"
-                            class="po-supplier-add" target="_blank" rel="noopener noreferrer"
-                            title="Tambah supplier di tab baru"
-                            aria-label="Tambah supplier (buka di tab baru)">
+                    @if ($canCreateSupplier)
+                        <x-gf.button variant="ghost" class="po-supplier-add"
+                            id="po-supplier-add" data-bs-toggle="modal" data-bs-target="#po-supplier-modal"
+                            aria-haspopup="dialog" aria-controls="po-supplier-modal">
                             <i class="bi bi-plus-lg" aria-hidden="true"></i>
                             Tambah supplier
                         </x-gf.button>
                     @endif
                 </div>
-                <div class="po-supplier-combo @error('supplier_id') is-invalid @enderror">
-                    <div class="po-supplier-search-wrap">
-                        <i class="bi bi-search po-supplier-search-icon" aria-hidden="true"></i>
-                        <input type="search" id="po-supplier-search"
-                            class="form-control po-field po-supplier-search"
-                            placeholder="Ketik kode atau nama supplier"
-                            value="{{ $selectedSupplierLabel }}"
-                            autocomplete="off"
-                            spellcheck="false"
-                            aria-label="Cari supplier">
-                        <div id="po-supplier-suggest-dropdown" class="po-supplier-suggest-dropdown" role="listbox">
-                            @foreach ($suppliers as $sup)
-                                @php $supplierLabel = trim(($sup->code ? $sup->code . ' — ' : '') . $sup->name); @endphp
-                                <button type="button" class="po-supplier-suggest-option" role="option"
-                                    data-id="{{ $sup->id }}"
-                                    data-label="{{ $supplierLabel }}"
-                                    data-code="{{ $sup->code }}"
-                                    data-name="{{ $sup->name }}">
-                                    <div class="po-supplier-suggest-code">{{ $sup->code ?: 'Supplier' }}</div>
-                                    <div class="po-supplier-suggest-name">{{ $sup->name }}</div>
-                                </button>
-                            @endforeach
-                        </div>
-                    </div>
-                    <select name="supplier_id" id="po-supplier"
-                        class="form-select po-field po-supplier-select @error('supplier_id') is-invalid @enderror"
-                        required
-                        title="Buka daftar supplier"
-                        aria-label="Pilih supplier dari daftar">
-                        <option value="">— Pilih Supplier —</option>
-                        @foreach ($suppliers as $sup)
-                            <option value="{{ $sup->id }}"
-                                @selected((string) $selectedSupplierId === (string) $sup->id)>
-                                {{ $sup->code }} — {{ $sup->name }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
+                <select name="supplier_id" id="po-supplier"
+                    class="form-select po-field po-supplier-select @error('supplier_id') is-invalid @enderror"
+                    required
+                    title="Buka daftar supplier"
+                    aria-label="Pilih supplier dari daftar">
+                    <option value="">— Pilih Supplier —</option>
+                    @foreach ($suppliers as $sup)
+                        <option value="{{ $sup->id }}"
+                            @selected((string) $selectedSupplierId === (string) $sup->id)>
+                            {{ $sup->code }} — {{ $sup->name }}
+                        </option>
+                    @endforeach
+                </select>
                 @error('supplier_id')
                     <div class="invalid-feedback">{{ $message }}</div>
                 @enderror
-                <div class="po-supplier-search-hint">Ketik untuk mencari atau buka daftar supplier di sisi kanan.</div>
-                @if (auth()->user()?->role === 'owner')
-                    <div class="text-muted mt-1" style="font-size: .75rem;">
-                        <i class="bi bi-info-circle me-1"></i>
-                        List supplier diambil dari <a href="{{ route('master.suppliers.index') }}" target="_blank" class="text-decoration-none fw-bold">Master Supplier</a>.
-                    </div>
-                @endif
+                <div id="po-supplier-feedback" class="small mt-2" role="status" aria-live="polite" hidden></div>
             </div>
 
             <div class="po-date-wrap">
-                <label for="po-document-date" class="po-label mb-1">Tanggal Dokumen</label>
+                <div class="po-field-heading">
+                    <label for="po-document-date" class="po-label mb-0">Tanggal Dokumen</label>
+                </div>
                 <input type="text" id="po-document-date" name="date" value="{{ $orderDate }}"
                     class="form-control po-field gf-date-input @error('date') is-invalid @enderror"
                     data-gf-date autocomplete="off">
@@ -1840,6 +1673,10 @@
     </div>
 </div>
 
+@if ($canCreateSupplier)
+    @include('purchasing.purchase_orders._supplier-modal')
+@endif
+
 @push('scripts')
     <script>
         document.addEventListener('DOMContentLoaded', function() {
@@ -1857,127 +1694,27 @@
             const canSeeMoney = @json($canSeeMoney);
 
             const supplierSelect = document.querySelector('#po-supplier');
-            const supplierSearch = document.querySelector('#po-supplier-search');
-            const supplierDropdown = document.querySelector('#po-supplier-suggest-dropdown');
             const shippingRaw = document.querySelector('.shipping-raw');
 
-            const supplierSuggestOptions = supplierDropdown
-                ? Array.from(supplierDropdown.querySelectorAll('.po-supplier-suggest-option'))
-                : [];
-
-            function supplierOptionLabel(option) {
-                return (option?.textContent || '').replace(/\s+/g, ' ').trim();
-            }
-
-            function syncSupplierSearchFromSelect() {
-                if (!supplierSelect || !supplierSearch) return;
-                supplierSearch.value = supplierOptionLabel(supplierSelect.selectedOptions?.[0]);
-            }
-
-            function selectSupplierFromSearch() {
-                if (!supplierSelect || !supplierSearch) return;
-
-                const typed = supplierSearch.value.trim().toLowerCase();
-                const options = Array.from(supplierSelect.options).filter(option => option.value);
-                const exact = options.find(option => supplierOptionLabel(option).toLowerCase() === typed);
-
-                if (exact) {
-                    if (supplierSelect.value !== exact.value) {
-                        supplierSelect.value = exact.value;
-                        supplierSelect.dispatchEvent(new Event('change', { bubbles: true }));
-                    }
-                    return;
+            document.addEventListener('po:supplier-saved', function (event) {
+                const { supplier, created } = event.detail;
+                const id = String(supplier.id);
+                const label = [supplier.code, supplier.name].filter(Boolean).join(' — ');
+                let selectOption = Array.from(supplierSelect.options).find(option => option.value === id);
+                if (!selectOption) {
+                    selectOption = new Option(label, id);
+                    supplierSelect.add(selectOption);
                 }
+                selectOption.textContent = label;
 
-                // Jangan kirim supplier lama ketika user sudah mengganti teks pencarian.
-                if (!typed || !options.some(option => supplierOptionLabel(option).toLowerCase() === typed)) {
-                    supplierSelect.value = '';
-                }
-            }
-
-            function hideSupplierSuggestions() {
-                if (supplierDropdown) supplierDropdown.style.display = 'none';
-            }
-
-            function renderSupplierSuggestions(query = '') {
-                if (!supplierDropdown) return;
-
-                const needle = query.trim().toLowerCase();
-                const matches = supplierSuggestOptions.filter(option => {
-                    const haystack = [
-                        option.dataset.code || '',
-                        option.dataset.name || '',
-                        option.dataset.label || '',
-                    ].join(' ').toLowerCase();
-                    return !needle || haystack.includes(needle);
-                });
-
-                supplierSuggestOptions.forEach(option => {
-                    option.style.display = matches.includes(option) ? '' : 'none';
-                });
-
-                let empty = supplierDropdown.querySelector('.po-supplier-suggest-empty');
-                if (!matches.length) {
-                    if (!empty) {
-                        empty = document.createElement('div');
-                        empty.className = 'po-supplier-suggest-empty';
-                        empty.textContent = 'Supplier tidak ditemukan';
-                        supplierDropdown.appendChild(empty);
-                    }
-                } else if (empty) {
-                    empty.remove();
-                }
-
-                supplierDropdown.style.display = 'block';
-            }
-
-            function chooseSupplierSuggestion(option) {
-                if (!supplierSelect || !supplierSearch || !option) return;
-
-                supplierSelect.value = option.dataset.id || '';
-                supplierSearch.value = option.dataset.label || '';
+                supplierSelect.value = id;
                 supplierSelect.dispatchEvent(new Event('change', { bubbles: true }));
-                hideSupplierSuggestions();
-            }
-
-            supplierSelect?.addEventListener('change', syncSupplierSearchFromSelect);
-            supplierSearch?.addEventListener('input', function () {
-                supplierSelect.value = '';
-                renderSupplierSuggestions(this.value);
+                const feedback = document.getElementById('po-supplier-feedback');
+                feedback.textContent = created
+                    ? `${supplier.name} berhasil ditambahkan dan dipilih.`
+                    : `Kode sudah terdaftar. ${supplier.name} dipilih; data supplier tetap seperti semula.`;
+                feedback.hidden = false;
             });
-            supplierSearch?.addEventListener('change', selectSupplierFromSearch);
-            supplierSearch?.addEventListener('blur', function () {
-                setTimeout(() => {
-                    selectSupplierFromSearch();
-                    hideSupplierSuggestions();
-                }, 120);
-            });
-            supplierSearch?.addEventListener('focus', function () {
-                requestAnimationFrame(() => {
-                    this.select();
-                    renderSupplierSuggestions('');
-                });
-            });
-            supplierSearch?.addEventListener('keydown', function (event) {
-                if (event.key === 'Enter') {
-                    event.preventDefault();
-                    selectSupplierFromSearch();
-                    hideSupplierSuggestions();
-                    if (supplierSelect?.value) supplierSearch.blur();
-                }
-            });
-            supplierDropdown?.addEventListener('mousedown', function (event) {
-                const option = event.target.closest('.po-supplier-suggest-option');
-                if (!option) return;
-                event.preventDefault();
-                chooseSupplierSuggestion(option);
-            });
-            document.addEventListener('mousedown', function (event) {
-                if (!supplierDropdown?.contains(event.target) && event.target !== supplierSearch) {
-                    hideSupplierSuggestions();
-                }
-            });
-            syncSupplierSearchFromSelect();
 
             // =========================
             // Helpers

@@ -14,12 +14,12 @@
         border-bottom: 1px solid rgba(148,163,184,.22);
         backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     }
-    body[data-theme="dark"] .shp-topbar {
+    [data-theme="dark"] .shp-topbar {
         background: rgba(2,6,23,.96);
         border-bottom-color: rgba(30,64,175,.45);
     }
     .shp-topbar-code { font-weight: 900; font-size: 1.05rem; letter-spacing: .04em; white-space: nowrap; }
-    body[data-theme="dark"] .shp-topbar-code { color: #e5e7eb; }
+    [data-theme="dark"] .shp-topbar-code { color: #e5e7eb; }
     
     .shp-topbar-spacer { flex: 1; min-width: .5rem; }
     
