@@ -880,6 +880,30 @@ class MarketplaceReturnController extends Controller
     {
         try {
             $driver = $this->manager->driver($store);
+            $channelCode = strtoupper((string) $store->channel?->code);
+            if (in_array($channelCode, ['TIKTOK', 'TTK', 'TKT'], true)
+                && method_exists($driver, 'getReturnDetail')) {
+                $result = $driver->getReturnDetail($store, (string) $returnSn);
+                if (! empty($result['error'])) {
+                    return response()->json([
+                        'error' => $result['message'] ?? 'Status retur TikTok Shop belum tersedia.',
+                    ], 400);
+                }
+                $detail = $result['response'] ?? [];
+                $status = strtoupper(trim((string) ($detail['status'] ?? data_get($detail, 'raw.return_status', ''))));
+                $raw = is_array($detail['raw'] ?? null) ? $detail['raw'] : [];
+                $trackingEvents = data_get($raw, 'return_tracking_info', data_get($raw, 'reverse_logistics_tracking_info', []));
+
+                return response()->json([
+                    'return_sn' => $detail['return_sn'] ?? (string) $returnSn,
+                    'order_sn' => $detail['order_sn'] ?? null,
+                    'return_status' => $status !== '' ? $status : null,
+                    'reverse_logistics_status' => $status !== '' ? $status : null,
+                    'tracking_number' => $detail['tracking_number'] ?? null,
+                    'tracking_info' => is_array($trackingEvents) ? $trackingEvents : [],
+                    'message' => $status === '' ? 'Status retur TikTok Shop belum tersedia.' : null,
+                ]);
+            }
             if (!method_exists($driver, 'getReverseTrackingInfo')) {
                 return response()->json(['error' => 'Not supported'], 400);
             }

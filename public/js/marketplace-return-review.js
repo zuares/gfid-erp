@@ -174,14 +174,22 @@
             RETURNED_TO_SELLER: 'Sudah kembali',
             IN_TRANSIT: 'Dalam perjalanan',
             RETURN_INITIATED: 'Retur dimulai',
+            AWAITING_BUYER_SHIP: 'Menunggu dikirim',
+            BUYER_SHIPPED_ITEM: 'Sedang dikirim',
+            RETURN_OR_REFUND_REQUEST_PENDING: 'Menunggu proses',
+            REQUEST_REJECTED: 'Retur ditolak',
+            RECEIVE_REJECTED: 'Barang ditolak',
+            REQUEST_SUCCESS: 'Retur disetujui',
+            RETURN_OR_REFUND_REQUEST_COMPLETE: 'Retur selesai',
+            RETURN_OR_REFUND_CANCEL: 'Retur dibatalkan',
             COMPLETED: 'Retur selesai'
         };
         const code = String(status || '').toUpperCase();
         const fallback = latest?.tracking_description || latest?.description || statusLabel(code);
         const tone = /FAILED|CANCELLED|CANCELED/.test(code) ? 'danger'
-            : /DELIVERY_DONE|COMPLETED|RETURNED_TO_SELLER/.test(code) ? 'success'
-            : /NOT_START|REQUEST_CREATED|INITIATED/.test(code) ? 'warning'
-            : /TRANSIT|IN_PROGRESS|PICKUP|RETURN_TO_SELLER/.test(code) ? 'info' : 'neutral';
+            : /DELIVERY_DONE|COMPLETED|RETURNED_TO_SELLER|REQUEST_SUCCESS/.test(code) ? 'success'
+            : /NOT_START|REQUEST_CREATED|INITIATED|AWAITING_BUYER_SHIP|REQUEST_PENDING|REJECTED/.test(code) ? 'warning'
+            : /TRANSIT|IN_PROGRESS|PICKUP|RETURN_TO_SELLER|BUYER_SHIPPED/.test(code) ? 'info' : 'neutral';
         return { label: compactLabels[code] || (fallback ? String(fallback).slice(0, 36) : 'Status tersedia'), tone };
     }
 
@@ -270,6 +278,14 @@
             REVERSE_LOGISTICS_IN_PROGRESS: 'Paket retur dalam perjalanan',
             REVERSE_LOGISTICS_COMPLETED: 'Pengiriman retur selesai',
             REVERSE_LOGISTICS_CANCELLED: 'Pengiriman retur dibatalkan',
+            AWAITING_BUYER_SHIP: 'Menunggu pembeli mengirim',
+            BUYER_SHIPPED_ITEM: 'Pembeli sudah mengirim',
+            RETURN_OR_REFUND_REQUEST_PENDING: 'Menunggu proses retur',
+            REQUEST_REJECTED: 'Retur ditolak',
+            RECEIVE_REJECTED: 'Barang retur ditolak',
+            REQUEST_SUCCESS: 'Retur disetujui',
+            RETURN_OR_REFUND_REQUEST_COMPLETE: 'Retur selesai',
+            RETURN_OR_REFUND_CANCEL: 'Retur dibatalkan',
             RETURNED: 'Paket dikembalikan',
             COMPLETED: 'Retur selesai'
         };
