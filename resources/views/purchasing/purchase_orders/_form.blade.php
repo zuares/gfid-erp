@@ -1879,10 +1879,23 @@
                 if (!res.ok) return null;
 
                 const json = await res.json().catch(() => null);
-                if (!json || json.last_price == null) return null;
+                if (!json || json.stock_unit_price == null) return null;
 
-                const n = Number(json.last_price);
+                const n = Number(json.stock_unit_price);
                 return isNaN(n) ? null : n;
+            }
+
+            function setAutoPriceFromStock(tr) {
+                const priceDisp = tr.querySelector('.line-price-display');
+                const priceRaw = tr.querySelector('.line-price-raw');
+                const stockPrice = Number(tr.dataset.lastStockPrice);
+                if (!priceDisp || !priceRaw || priceDisp.dataset.userEdited === '1' || !(stockPrice > 0)) return;
+
+                const factor = Number(tr.querySelector('.line-conversion-raw')?.value || 1);
+                const purchasePrice = Math.round(stockPrice * (factor > 0 ? factor : 1));
+                priceDisp.value = fmtIntId(purchasePrice);
+                priceRaw.value = String(purchasePrice);
+                recalcAll();
             }
 
             async function applyLastPriceToRow(tr, {
@@ -1900,15 +1913,23 @@
                 if (userEdited) return;
                 if (!force && priceRaw.value && Number(priceRaw.value) > 0) return;
 
-                const last = await fetchLastPrice(supplierId, itemId);
-                if (last == null || last <= 0) return;
+                const stockPrice = await fetchLastPrice(supplierId, itemId);
+                if (priceDisp.dataset.userEdited === '1'
+                    || tr.querySelector('.js-item-suggest-id')?.value !== itemId
+                    || (supplierSelect?.value || '') !== supplierId) return;
 
-                priceDisp.value = fmtIntId(last);
-                priceRaw.value = String(Math.round(last));
-                priceDisp.dataset.userEdited = '0';
+                if (stockPrice == null || stockPrice <= 0) {
+                    if (force) {
+                        delete tr.dataset.lastStockPrice;
+                        priceDisp.value = '';
+                        priceRaw.value = '';
+                        recalcAll();
+                    }
+                    return;
+                }
 
-                syncRowRaw(tr);
-                recalcAll();
+                tr.dataset.lastStockPrice = String(stockPrice);
+                setAutoPriceFromStock(tr);
             }
 
             // =========================
@@ -1951,7 +1972,7 @@
                     conversionHint.textContent = '';
                     conversionHint.style.display = 'none';
                 }
-                if (priceDisplay && priceDisplay.dataset.userEdited !== '1') {
+                if (priceDisplay) {
                     priceDisplay.placeholder = `Harga / ${purchaseUnit}`;
                 }
             }
@@ -2084,6 +2105,8 @@
                 const lastRow = tableBody.querySelector('tr:last-child');
                 const newRow = lastRow.cloneNode(true);
 
+                delete newRow.dataset.lastStockPrice;
+
                 resetItemSuggest(newRow);
 
                 newRow.querySelectorAll('.line-qty-display, .line-price-display').forEach(inp => inp.value = '');
@@ -2183,6 +2206,7 @@
                 const rows = tableBody.querySelectorAll('tr');
                 if (rows.length <= 1) {
                     const row = rows[0];
+                    delete row.dataset.lastStockPrice;
                     row.querySelectorAll('.line-qty-display, .line-price-display').forEach(inp => inp
                         .value = '');
                     row.querySelectorAll('.line-qty-raw, .line-price-raw').forEach(inp => inp.value = '');
@@ -2310,6 +2334,7 @@
 
                 if (e.target.classList.contains('line-price-display')) {
                     e.target.dataset.userEdited = '1';
+                    delete tr.dataset.lastStockPrice;
                     syncRowRaw(tr);
                     recalcAll();
                 }
@@ -2367,6 +2392,7 @@
                     const tr = e.target.closest('tr');
                     if (tr) {
                         setLineUnitSnapshot(tr, e.target.selectedOptions[0]);
+                        setAutoPriceFromStock(tr);
                         recalcAll();
                     }
                     return;
@@ -2378,7 +2404,10 @@
 
                 const priceDisp = tr.querySelector('.line-price-display');
                 const priceRaw = tr.querySelector('.line-price-raw');
-                if (priceDisp && priceRaw && (!priceRaw.value || Number(priceRaw.value) <= 0)) {
+                delete tr.dataset.lastStockPrice;
+                if (priceDisp && priceRaw) {
+                    priceDisp.value = '';
+                    priceRaw.value = '';
                     priceDisp.dataset.userEdited = '0';
                 }
 
@@ -2453,9 +2482,17 @@
 
             // supplier change -> refresh last price on rows not edited
             supplierSelect?.addEventListener('change', function() {
-                tableBody.querySelectorAll('tr').forEach(tr => applyLastPriceToRow(tr, {
-                    force: true
-                }));
+                tableBody.querySelectorAll('tr').forEach(tr => {
+                    delete tr.dataset.lastStockPrice;
+                    if (tr.querySelector('.line-price-display')?.dataset.userEdited !== '1') {
+                        const priceDisp = tr.querySelector('.line-price-display');
+                        const priceRaw = tr.querySelector('.line-price-raw');
+                        if (priceDisp) priceDisp.value = '';
+                        if (priceRaw) priceRaw.value = '';
+                    }
+                    applyLastPriceToRow(tr, { force: true });
+                });
+                recalcAll();
             });
 
             // init item suggest

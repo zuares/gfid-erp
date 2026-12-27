@@ -1121,15 +1121,57 @@ class PurchaseOrderController extends Controller
     public function getSupplierLastPrice(Request $request)
     {
         if (! $this->canSeeMoney($request)) {
-            return response()->json(['last_price' => null]);
+            return response()->json(['last_price' => null, 'stock_unit_price' => null]);
         }
 
         $supplierId = (int) $request->query('supplier_id');
         $itemId = (int) $request->query('item_id');
 
         if ($itemId <= 0) {
-            return response()->json(['last_price' => null]);
+            return response()->json(['last_price' => null, 'stock_unit_price' => null]);
         }
+
+        $item = Item::query()->find($itemId);
+        if (! $item) {
+            return response()->json(['last_price' => null, 'stock_unit_price' => null]);
+        }
+
+        // Harga supplier_prices bisa berasal dari PO (per satuan beli) atau
+        // GRN (per satuan stok). Cocokkan dengan histori sebelum mengonversi.
+        $stockPrice = function (float $price, ?int $forSupplier = null) use ($itemId): float {
+            $poLine = DB::table('purchase_order_lines as pol')
+                ->join('purchase_orders as po', 'po.id', '=', 'pol.purchase_order_id')
+                ->where('pol.item_id', $itemId)
+                ->when($forSupplier, fn ($query) => $query->where('po.supplier_id', $forSupplier))
+                ->whereBetween('pol.unit_price', [$price - 0.005, $price + 0.005])
+                ->orderByDesc('pol.updated_at')
+                ->orderByDesc('pol.id')
+                ->select('pol.conversion_factor')
+                ->first();
+
+            if ($poLine) {
+                $factor = (float) ($poLine->conversion_factor ?? 1);
+                return round($price / ($factor > 0 ? $factor : 1), 4);
+            }
+
+            $receiptLine = DB::table('purchase_receipt_lines as prl')
+                ->join('purchase_receipts as pr', 'pr.id', '=', 'prl.purchase_receipt_id')
+                ->where('prl.item_id', $itemId)
+                ->where('pr.status', 'posted')
+                ->when($forSupplier, fn ($query) => $query->where('pr.supplier_id', $forSupplier))
+                ->whereBetween('prl.unit_price', [$price - 0.005, $price + 0.005])
+                ->orderByDesc('pr.posted_at')
+                ->orderByDesc('prl.id')
+                ->select('prl.conversion_factor')
+                ->first();
+
+            if ($receiptLine) {
+                $factor = (float) ($receiptLine->conversion_factor ?? 1);
+                return round($price / ($factor > 0 ? $factor : 1), 4);
+            }
+
+            return $price;
+        };
 
         if ($supplierId > 0) {
             // 1) supplier_prices — diupdate setiap PO approve/save, paling akurat
@@ -1140,7 +1182,8 @@ class PurchaseOrderController extends Controller
                     ->value('last_price');
 
                 if ($last !== null && (float) $last > 0) {
-                    return response()->json(['last_price' => (float) $last]);
+                    $price = (float) $last;
+                    return response()->json(['last_price' => $price, 'stock_unit_price' => $stockPrice($price, $supplierId)]);
                 }
             }
 
@@ -1152,27 +1195,24 @@ class PurchaseOrderController extends Controller
                     ->value('last_price');
 
                 if ($last !== null && (float) $last > 0) {
-                    return response()->json(['last_price' => (float) $last]);
+                    $price = (float) $last;
+                    return response()->json([
+                        'last_price' => $price,
+                        'stock_unit_price' => round($price / $item->purchaseConversionFactor(), 4),
+                    ]);
                 }
             }
         }
 
         // 3) fallback global: item.last_purchase_price (tidak spesifik supplier)
         // 4) fallback terakhir: item.hpp (berguna untuk finished goods atau master price)
-        $fallback = Item::query()
-            ->whereKey($itemId)
-            ->select(['last_purchase_price', 'hpp'])
-            ->first();
-
-        $n = 0;
-        if ($fallback) {
-            $n = (float) $fallback->last_purchase_price;
-            if ($n <= 0) {
-                $n = (float) $fallback->hpp;
-            }
+        $last = (float) $item->last_purchase_price;
+        if ($last > 0) {
+            return response()->json(['last_price' => $last, 'stock_unit_price' => $stockPrice($last)]);
         }
 
-        return response()->json(['last_price' => $n > 0 ? $n : null]);
+        $hpp = (float) $item->hpp;
+        return response()->json(['last_price' => $hpp > 0 ? $hpp : null, 'stock_unit_price' => $hpp > 0 ? $hpp : null]);
     }
 
     // ======================================================================
