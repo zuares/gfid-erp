@@ -9,6 +9,13 @@ class ShipmentReturnOrderScan extends Model
 {
     use HasFactory;
 
+    public const EMPTY_ITEM_REASONS = [
+        'hilang' => 'Barang hilang',
+        'rusak' => 'Barang rusak',
+        'item_lain' => 'Item lain',
+        'lainnya' => 'Lainnya',
+    ];
+
     protected $fillable = [
         'shipment_return_id',
         'order_number',

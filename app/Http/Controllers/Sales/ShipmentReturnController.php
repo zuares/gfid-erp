@@ -190,6 +190,7 @@ class ShipmentReturnController extends Controller
             'order' => [
                 'code' => $orderNumber,
                 'label' => 'Pencatatan order',
+                'scan_id' => $scan->id,
                 'scanned_at' => optional($scan->scanned_at)->toISOString(),
             ],
         ]);
@@ -258,6 +259,7 @@ class ShipmentReturnController extends Controller
 
                 return [
                     'code' => $code,
+                    'scan_id' => $scan->id,
                     'label' => 'Pencatatan order',
                     'scanned_at' => optional($scan->scanned_at)->toISOString(),
                     'items' => [],
@@ -270,6 +272,50 @@ class ShipmentReturnController extends Controller
             'orders' => $orders,
             'message' => $orders->count() . ' order ditambahkan.',
         ]);
+    }
+
+    public function updateEmptyItemReason(Request $request, ShipmentReturn $shipmentReturn, ShipmentReturnOrderScan $orderScan)
+    {
+        abort_unless($orderScan->shipment_return_id === $shipmentReturn->id, 404);
+
+        if ($shipmentReturn->status !== 'draft') {
+            return response()->json(['message' => 'Retur sudah tidak draft.'], 409);
+        }
+
+        $data = $request->validate([
+            'reason' => ['required', 'in:' . implode(',', array_keys(ShipmentReturnOrderScan::EMPTY_ITEM_REASONS))],
+            'detail' => ['nullable', 'string', 'max:255', 'required_if:reason,item_lain,lainnya'],
+        ]);
+
+        $result = DB::transaction(function () use ($shipmentReturn, $orderScan, $data) {
+            $lockedReturn = ShipmentReturn::query()->lockForUpdate()->findOrFail($shipmentReturn->id);
+            if ($lockedReturn->status !== 'draft') {
+                return ['message' => 'Retur sudah tidak draft.', 'status' => 409];
+            }
+
+            $scan = ShipmentReturnOrderScan::query()
+                ->where('shipment_return_id', $shipmentReturn->id)
+                ->lockForUpdate()
+                ->findOrFail($orderScan->id);
+
+            if ($scan->items()->exists()) {
+                return ['message' => 'Order sudah memiliki item retur.', 'status' => 409];
+            }
+
+            $payload = $scan->raw_payload ?? [];
+            $payload['empty_item_reason'] = $data['reason'];
+            $payload['empty_item_detail'] = trim((string) ($data['detail'] ?? ''));
+            $scan->raw_payload = $payload;
+            $scan->save();
+
+            return ['reason' => $data['reason'], 'detail' => $payload['empty_item_detail']];
+        });
+
+        if (isset($result['status'])) {
+            return response()->json(['message' => $result['message']], $result['status']);
+        }
+
+        return response()->json(['status' => 'ok', ...$result]);
     }
 
     public function clearOrders(Request $request, ShipmentReturn $shipmentReturn)
@@ -602,6 +648,10 @@ class ShipmentReturnController extends Controller
             }
 
             if ($orderScan) {
+                $payload = $orderScan->raw_payload ?? [];
+                unset($payload['empty_item_reason'], $payload['empty_item_detail']);
+                $orderScan->raw_payload = $payload;
+                $orderScan->save();
                 ShipmentReturnOrderScanItem::query()
                     ->updateOrCreate(
                         [
@@ -677,10 +727,27 @@ class ShipmentReturnController extends Controller
                 ->with('message', 'Hanya retur draft yang bisa disimpan.');
         }
 
-        if ($shipmentReturn->lines()->count() === 0) {
+        $orderScans = $shipmentReturn->orderScans()->withCount('items')->get();
+        if ($shipmentReturn->lines()->count() === 0 && $orderScans->isEmpty()) {
             return back()
                 ->with('status', 'error')
-                ->with('message', 'Tidak ada item di retur ini.');
+                ->with('message', 'Tidak ada order atau item di retur ini.');
+        }
+
+        if (($shipmentReturn->scan_mode ?? 'order_first') === 'order_first') {
+            $emptyOrders = $orderScans->filter(fn ($scan) => $scan->items_count === 0);
+            $missingReason = $emptyOrders->first(function ($scan) {
+                $payload = $scan->raw_payload ?? [];
+                $reason = $payload['empty_item_reason'] ?? null;
+                return !is_string($reason)
+                    || !isset(ShipmentReturnOrderScan::EMPTY_ITEM_REASONS[$reason])
+                    || (in_array($reason, ['item_lain', 'lainnya'], true) && trim((string) ($payload['empty_item_detail'] ?? '')) === '');
+            });
+            if ($missingReason) {
+                return back()
+                    ->with('status', 'error')
+                    ->with('message', "Pilih alasan item tidak ada untuk order {$missingReason->order_number}.");
+            }
         }
 
         $this->storeResolver->assign($shipmentReturn);
@@ -953,9 +1020,7 @@ class ShipmentReturnController extends Controller
                 $scanItem?->delete();
                 $line->delete();
 
-                if ($orderScan && !$orderScan->items()->exists()) {
-                    $orderScan->delete();
-                }
+                // Order tetap tercatat agar alasan item tidak ada bisa dipilih.
             } else {
                 $line->qty = $qty;
                 $line->save();

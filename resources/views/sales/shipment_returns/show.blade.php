@@ -471,17 +471,26 @@
     $lines = $shipmentReturn->lines ?? collect();
     $totalQty = (int) $lines->sum('qty');
     $orderRecords = $shipmentReturn->orderScans->isNotEmpty()
-        ? $shipmentReturn->orderScans->map(fn ($scan) => [
-            'code' => $scan->order_number ?: 'MANUAL',
-            'label' => $scan->order_number ? 'Pencatatan order' : 'Tanpa order',
-            'scanned_at' => $scan->scanned_at,
-            'qty' => (int) $scan->items->sum(fn ($scanItem) => (int) $scanItem->qty_scanned),
-            'items' => $scan->items->map(fn ($scanItem) => [
-                'code' => $scanItem->item->code ?? '-',
-                'name' => $scanItem->item->name ?? '',
-                'qty' => (int) $scanItem->qty_scanned,
-            ])->values(),
-        ])->values()
+        ? $shipmentReturn->orderScans->map(function ($scan) {
+            $payload = $scan->raw_payload ?? [];
+            $reasonLabels = \App\Models\ShipmentReturnOrderScan::EMPTY_ITEM_REASONS;
+            $reason = $payload['empty_item_reason'] ?? null;
+            $reasonLabel = $reason ? ($reasonLabels[$reason] ?? $reason) : null;
+            if ($reasonLabel && !empty($payload['empty_item_detail'])) $reasonLabel .= ' · ' . $payload['empty_item_detail'];
+
+            return [
+                'code' => $scan->order_number ?: 'MANUAL',
+                'label' => $scan->order_number ? 'Pencatatan order' : 'Tanpa order',
+                'scanned_at' => $scan->scanned_at,
+                'empty_item_reason' => $reasonLabel,
+                'qty' => (int) $scan->items->sum(fn ($scanItem) => (int) $scanItem->qty_scanned),
+                'items' => $scan->items->map(fn ($scanItem) => [
+                    'code' => $scanItem->item->code ?? '-',
+                    'name' => $scanItem->item->name ?? '',
+                    'qty' => (int) $scanItem->qty_scanned,
+                ])->values(),
+            ];
+        })->values()
         : $lines
             ->groupBy(fn ($line) => trim((string) ($line->remarks ?: 'MANUAL')) ?: 'MANUAL')
             ->map(function ($group, $orderCode) {
@@ -709,6 +718,9 @@
                                     <div class="sr-order-no">No Order</div>
                                     <div class="sr-order-code">{{ $order['code'] }}</div>
                                     <div class="sr-order-info">{{ $order['label'] ?? 'Pencatatan order' }}</div>
+                                    @if (empty($order['items']) && !empty($order['empty_item_reason']))
+                                        <div class="sr-order-info">Alasan item tidak ada: {{ $order['empty_item_reason'] }}</div>
+                                    @endif
                                     <div class="sr-scan-time">Scan: {{ optional($order['scanned_at'] ?? null)->format('d M Y H:i:s') ?: '-' }}</div>
                                 </div>
                                 <div class="sr-order-qty">{{ number_format($order['qty'], 0, ',', '.') }}</div>

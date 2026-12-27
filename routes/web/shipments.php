@@ -113,6 +113,7 @@ Route::middleware(['web', 'auth', 'access:sales'])
                 Route::post('/', 'store')->name('store');
 
                 Route::post('{shipmentReturn}/scan-order', 'scanOrder')->name('scan_order');
+                Route::patch('{shipmentReturn}/order-scans/{orderScan}/empty-item-reason', 'updateEmptyItemReason')->name('empty_item_reason');
                 Route::get('{shipmentReturn}/scan-lookup', 'scanLookup')->name('scan_lookup');
                 Route::get('{shipmentReturn}/review-preview', 'reviewPreview')->name('review_preview');
                 Route::get('{shipmentReturn}/scan-items', 'editItemFirst')->name('scan_items');

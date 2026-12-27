@@ -1202,6 +1202,9 @@
                 'code' => $scan->order_number ?: 'MANUAL',
                 'label' => $payload['label'] ?? ($label !== '' ? $label : 'Pencatatan order'),
                 'scanned_at' => optional($scan->scanned_at)->toISOString(),
+                'scan_id' => $scan->id,
+                'empty_item_reason' => $payload['empty_item_reason'] ?? null,
+                'empty_item_detail' => $payload['empty_item_detail'] ?? '',
             ];
         })
         ->values();
@@ -1346,7 +1349,7 @@
         <div class="sr-actions">
             @if ($shipmentReturn->status === 'draft')
                 <button type="button" class="sr-btn" id="nextOrderBtn">Order Baru</button>
-                <form action="{{ route('sales.shipment_returns.submit', $shipmentReturn) }}" method="POST">
+                <form action="{{ route('sales.shipment_returns.submit', $shipmentReturn) }}" method="POST" id="submitReturnForm">
                     @csrf
                     <button type="submit" class="sr-btn sr-btn-primary is-disabled" id="submitBtn" disabled aria-disabled="true">Cek Retur</button>
                 </form>
@@ -1366,6 +1369,7 @@
 (function () {
     const scanUrl = @json(route('sales.shipment_returns.scan_item', $shipmentReturn));
     const scanOrderUrl = @json(route('sales.shipment_returns.scan_order', $shipmentReturn));
+    const emptyItemReasonUrlTemplate = @json(route('sales.shipment_returns.empty_item_reason', [$shipmentReturn, '__ORDER_SCAN_ID__']));
     const reviewPreviewUrl = @json(route('sales.shipment_returns.review_preview', $shipmentReturn));
     const bulkOrdersUrl = @json(route('sales.shipment_returns.bulk_orders', $shipmentReturn));
     const clearOrdersUrl = @json(route('sales.shipment_returns.clear_orders', $shipmentReturn));
@@ -1384,6 +1388,7 @@
     const workflowStepper = document.getElementById('returnWorkflowStepper');
     const nextOrderBtn = document.getElementById('nextOrderBtn');
     const submitBtn = document.getElementById('submitBtn');
+    const submitReturnForm = document.getElementById('submitReturnForm');
     const orderTools = document.getElementById('orderTools');
     const orderSearch = document.getElementById('orderSearch');
     const addOrderForm = document.getElementById('addOrderForm');
@@ -1852,6 +1857,76 @@
         submitBtn.setAttribute('aria-disabled', disabled ? 'true' : 'false');
         if (submitBtn.tagName === 'A') submitBtn.tabIndex = disabled ? -1 : 0;
     }
+    async function saveEmptyItemReason(order, reason, detail) {
+        const url = emptyItemReasonUrlTemplate.replace('__ORDER_SCAN_ID__', encodeURIComponent(order.scan_id));
+        const response = await fetch(url, {
+            method: 'PATCH',
+            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ reason, detail }),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.message || 'Alasan gagal disimpan.');
+        order.empty_item_reason = payload.reason;
+        order.empty_item_detail = payload.detail || '';
+    }
+    async function confirmEmptyOrdersBeforeSubmit() {
+        const emptyOrders = state.orders.filter(order => order.code !== 'MANUAL' && Object.keys(order.items).length === 0);
+        for (const order of emptyOrders) {
+            if (!order.scan_id) throw new Error(`Data order ${order.code} perlu dimuat ulang sebelum konfirmasi.`);
+            let reason = order.empty_item_reason || '';
+            let detail = order.empty_item_detail || '';
+            if (window.Swal) {
+                const result = await Swal.fire({
+                    icon: 'warning',
+                    title: 'Item tidak ada',
+                    text: `Order ${order.code} belum memiliki item. Pilih alasan untuk melanjutkan.`,
+                    input: 'select',
+                    inputOptions: { hilang: 'Barang hilang', rusak: 'Barang rusak', item_lain: 'Item lain', lainnya: 'Lainnya' },
+                    inputPlaceholder: 'Pilih alasan',
+                    inputValue: reason,
+                    showCancelButton: true,
+                    confirmButtonText: 'Simpan & lanjut',
+                    cancelButtonText: 'Batal',
+                    confirmButtonColor: '#111827',
+                    inputValidator: value => value ? undefined : 'Pilih alasan terlebih dahulu.',
+                    didOpen: () => {
+                        const select = Swal.getInput();
+                        const syncDetailField = () => {
+                            let field = document.getElementById('emptyItemReasonDetail');
+                            if (['item_lain', 'lainnya'].includes(select.value) && !field) {
+                                field = document.createElement('input');
+                                field.id = 'emptyItemReasonDetail';
+                                field.className = 'swal2-input';
+                                field.placeholder = 'Jelaskan item / alasan';
+                                field.value = detail;
+                                select.insertAdjacentElement('afterend', field);
+                            } else if (!['item_lain', 'lainnya'].includes(select.value) && field) field.remove();
+                        };
+                        select.addEventListener('change', syncDetailField);
+                        syncDetailField();
+                    },
+                    preConfirm: value => {
+                        const enteredDetail = document.getElementById('emptyItemReasonDetail')?.value.trim() || '';
+                        if (['item_lain', 'lainnya'].includes(value) && !enteredDetail) {
+                            Swal.showValidationMessage('Isi penjelasan untuk pilihan ini.');
+                            return false;
+                        }
+                        return { reason: value, detail: enteredDetail };
+                    },
+                });
+                if (!result.isConfirmed) return false;
+                reason = result.value.reason;
+                detail = result.value.detail;
+            } else {
+                reason = window.prompt(`Alasan item tidak ada untuk order ${order.code}: hilang, rusak, item_lain, lainnya`, reason);
+                if (!reason) return false;
+                detail = ['item_lain', 'lainnya'].includes(reason) ? (window.prompt('Jelaskan alasannya', detail) || '') : '';
+                if (!['hilang', 'rusak', 'item_lain', 'lainnya'].includes(reason) || (['item_lain', 'lainnya'].includes(reason) && !detail.trim())) return false;
+            }
+            await saveEmptyItemReason(order, reason, detail);
+        }
+        return true;
+    }
     function updateWorkflow(total = totals()) {
         if (!workflowStepper) return;
 
@@ -1890,11 +1965,14 @@
         code = normalize(code) || 'MANUAL';
         let order = state.orders.find(row => row.code === code);
         if (!order) {
-            order = { code, info: info.label || (code === 'MANUAL' ? 'Tanpa order' : 'Manual'), scanned_at: info.scannedAt || null, items: {} };
+            order = { code, info: info.label || (code === 'MANUAL' ? 'Tanpa order' : 'Manual'), scanned_at: info.scannedAt || null, scan_id: info.scanId || null, empty_item_reason: info.emptyItemReason || null, empty_item_detail: info.emptyItemDetail || '', items: {} };
             state.orders.push(order);
         }
         if (info.label) order.info = info.label;
         if (info.scannedAt) order.scanned_at = info.scannedAt;
+        if (info.scanId) order.scan_id = info.scanId;
+        if (info.emptyItemReason !== undefined) order.empty_item_reason = info.emptyItemReason;
+        if (info.emptyItemDetail !== undefined) order.empty_item_detail = info.emptyItemDetail;
         state.current = code;
         state.expanded = code;
         state.search = '';
@@ -1932,7 +2010,7 @@
         if (sumOrders) sumOrders.textContent = total.orders;
         if (sumItems) sumItems.textContent = total.items;
         if (sumQty) sumQty.textContent = total.qty;
-        setSubmitDisabled(total.qty <= 0);
+        setSubmitDisabled(total.qty <= 0 && total.orders <= 0);
         updateWorkflow(total);
 
         if (!state.orders.length) {
@@ -1982,6 +2060,7 @@
                             <span class="sr-order-chevron">${expanded ? '-' : '+'}</span>
                         </div>
                     </button>
+                    ${empty && order.empty_item_reason ? `<div class="sr-item-entry"><strong>Alasan item tidak ada:</strong> ${esc(({ hilang: 'Barang hilang', rusak: 'Barang rusak', item_lain: 'Item lain', lainnya: 'Lainnya' })[order.empty_item_reason] || order.empty_item_reason)}${order.empty_item_detail ? ` · ${esc(order.empty_item_detail)}` : ''}</div>` : ''}
                     <div class="sr-item-list">
                         ${isDraft && order.code !== 'MANUAL' ? `
                             <form class="sr-entry-form sr-item-entry" data-add-item="${esc(order.code)}">
@@ -2248,7 +2327,7 @@
             updateDetectedStore(payload.store);
             refreshReview();
             const orderCode = normalize(payload.order?.code || code);
-            const order = ensureOrder(orderCode, { label: payload.order?.label || 'Pencatatan order', scannedAt: payload.order?.scanned_at || null });
+            const order = ensureOrder(orderCode, { label: payload.order?.label || 'Pencatatan order', scannedAt: payload.order?.scanned_at || null, scanId: payload.order?.scan_id || null });
             scrollTarget = { orderCode: order.code, lineId: null };
             playTone('order');
             toast('ok', payload.message || `Order ${order.code} dicatat`);
@@ -2344,7 +2423,7 @@
             .then(payload => {
                 const createdOrders = payload.orders || [];
                 createdOrders.forEach(order => {
-                    ensureOrder(order.code, { label: order.label || 'Manual' });
+                    ensureOrder(order.code, { label: order.label || 'Manual', scanId: order.scan_id || null });
                 });
                 if (createdOrders.length) {
                     const firstOrderCode = normalize(createdOrders[0].code);
@@ -2425,7 +2504,7 @@
     }
 
     initialOrders.forEach(order => {
-        ensureOrder(order.code, { label: order.label || 'Manual', scannedAt: order.scanned_at || null });
+        ensureOrder(order.code, { label: order.label || 'Manual', scannedAt: order.scanned_at || null, scanId: order.scan_id || null, emptyItemReason: order.empty_item_reason || null, emptyItemDetail: order.empty_item_detail || '' });
     });
     initialLines.forEach(line => {
         const orderCode = normalize(line.order_number || 'MANUAL') || 'MANUAL';
@@ -2452,6 +2531,22 @@
     });
 
     if (isDraft) {
+        submitReturnForm?.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (submitBtn.disabled || submitBtn.dataset.busy === 'true') return;
+            submitBtn.dataset.busy = 'true';
+            submitBtn.disabled = true;
+            try {
+                const confirmed = await confirmEmptyOrdersBeforeSubmit();
+                if (confirmed) HTMLFormElement.prototype.submit.call(submitReturnForm);
+            } catch (error) {
+                if (window.Swal) Swal.fire({ icon: 'error', title: 'Gagal menyimpan alasan', text: error.message, confirmButtonText: 'OK' });
+                else alert(error.message);
+            } finally {
+                submitBtn.dataset.busy = 'false';
+                if (submitBtn.isConnected) submitBtn.disabled = totals().qty <= 0 && totals().orders <= 0;
+            }
+        });
         addOrderForm?.addEventListener('submit', async event => {
             event.preventDefault();
             const input = addOrderForm.elements.order_number;
@@ -2466,6 +2561,7 @@
                 const order = ensureOrder(payload.order.code, {
                     label: payload.order.label,
                     scannedAt: payload.order.scanned_at,
+                    scanId: payload.order.scan_id,
                 });
                 input.value = '';
                 scrollTarget = { orderCode: order.code, lineId: null };
@@ -2503,6 +2599,11 @@
                     scanned_at: payload.line.scanned_at,
                     update_url: payload.line.update_qty_url,
                 });
+                const currentOrder = state.orders.find(order => order.code === normalize(orderCode));
+                if (currentOrder) {
+                    currentOrder.empty_item_reason = null;
+                    currentOrder.empty_item_detail = '';
+                }
                 if (current !== orderCode) {
                     state.current = current;
                     state.expanded = expanded;
