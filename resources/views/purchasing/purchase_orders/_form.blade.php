@@ -64,6 +64,7 @@
 @endphp
 
 @push('head')
+    <link rel="stylesheet" href="{{ asset('css/gf-blade-ui.css') }}">
     <style>
         /* ══════════════════════════════════════════════════
            ITEMS TABLE CARD (SHP STYLE)
@@ -403,6 +404,19 @@
             margin-top: .3rem;
             color: #94a3b8;
             font-size: .7rem;
+        }
+
+        .po-supplier-add.gf-button {
+            min-height: 30px;
+            padding: .2rem .45rem;
+            font-size: .75rem;
+            font-weight: 500;
+            border-color: transparent;
+            background: transparent;
+        }
+
+        .po-supplier-add.gf-button:not(:hover):not(:focus-visible) {
+            color: var(--gf-color-muted, var(--muted));
         }
 
         .po-td-item .js-item-suggest-input,
@@ -1427,7 +1441,18 @@
 
         <div class="po-focal-fields">
             <div>
-                <label for="po-supplier" class="po-label mb-1">Supplier</label>
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-1 mb-1">
+                    <label for="po-supplier" class="po-label mb-0">Supplier</label>
+                    @if (!$order?->exists && auth()->user()?->canAccessModule('master'))
+                        <x-gf.button :href="route('master.suppliers.create')" variant="ghost"
+                            class="po-supplier-add" target="_blank" rel="noopener noreferrer"
+                            title="Tambah supplier di tab baru"
+                            aria-label="Tambah supplier (buka di tab baru)">
+                            <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                            Tambah supplier
+                        </x-gf.button>
+                    @endif
+                </div>
                 <div class="po-supplier-combo @error('supplier_id') is-invalid @enderror">
                     <div class="po-supplier-search-wrap">
                         <i class="bi bi-search po-supplier-search-icon" aria-hidden="true"></i>
