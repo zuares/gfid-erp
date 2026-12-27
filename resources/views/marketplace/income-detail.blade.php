@@ -1853,6 +1853,7 @@
         const returnRecovered = toNum(meta.kpi_return_cogs_recovered ?? meta.return_cogs_recovered);
         const returnLoss = toNum(meta.kpi_return_cogs_loss ?? meta.return_cogs_loss);
         const returnCount = toNum(meta.kpi_return_review_count ?? meta.return_review_count);
+        const provisional = Boolean(meta.kpi_profit_is_provisional ?? meta.profit_is_provisional);
         // Match the original inline return KPIs and hide amounts with no impact.
         const returnKpis = [
             ...(returnRecovered > 0 ? [{
@@ -3109,6 +3110,7 @@
         } catch (e) {
             lastMeta = null;
             console.error('Tampilan KPI penghasilan gagal', e);
+            kpiIds.forEach(id => { if ($(id)) $(id).textContent = '—'; });
             if (note) note.innerHTML = 'Tampilan KPI gagal. <button type="button" class="btn btn-sm btn-light border" onclick="retryIncomeSummary()">Coba lagi</button>';
         }
     }
