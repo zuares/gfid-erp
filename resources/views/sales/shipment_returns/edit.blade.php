@@ -1260,8 +1260,8 @@
             <div class="sr-panel-body">
                 <div class="sr-meta">
                     <div class="sr-meta-item sr-meta-store">
-                        <div class="sr-meta-label">Marketplace</div>
-                        <div class="sr-meta-value" id="detectedStoreLabel">{{ $shipmentReturn->store ? (($shipmentReturn->store->code ?? '-') . ' - ' . ($shipmentReturn->store->name ?? '-')) : 'Otomatis dari nomor order' }}</div>
+                        <div class="sr-meta-label">Pencarian toko</div>
+                        <div class="sr-meta-value" id="detectedStoreLabel">Semua toko · per order / resi</div>
                     </div>
                     <div class="sr-meta-item sr-meta-date">
                         <div class="sr-meta-label">Tanggal</div>
@@ -1476,9 +1476,7 @@
     }
     function updateDetectedStore(store) {
         if (!detectedStoreLabel || store === undefined) return;
-        detectedStoreLabel.textContent = store
-            ? [store.code, store.name].filter(Boolean).join(' - ')
-            : 'Toko belum ditemukan dari order / resi';
+        detectedStoreLabel.textContent = 'Semua toko · per order / resi';
     }
     async function postEntry(url, data) {
         const response = await fetch(url, {

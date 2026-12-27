@@ -111,7 +111,7 @@
     <div class="srif-card">
         <div class="srif-body">
             <div class="srif-meta">
-                <span>Marketplace: <strong>{{ $shipmentReturn->store?->code ?? 'Belum dihubungkan' }}</strong></span>
+                <span>Pencarian toko: <strong>Semua toko · per order / resi</strong></span>
                 <span>Tanggal: <strong>{{ optional($shipmentReturn->date)->format('d M Y') }}</strong></span>
                 <span>Status: <strong>{{ ucfirst($shipmentReturn->status) }}</strong></span>
             </div>

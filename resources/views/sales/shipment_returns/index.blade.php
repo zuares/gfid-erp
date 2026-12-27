@@ -467,7 +467,7 @@
                         <tr>
                             <th>Kode</th>
                             <th>Tanggal</th>
-                            <th>Store</th>
+                            <th>Toko</th>
                             <th>Shipment Asal</th>
                             <th>Status</th>
                             <th class="text-end">Jumlah Order</th>
@@ -480,9 +480,7 @@
                         @forelse ($returns as $ret)
                             @php
                                 $status = $ret->status;
-                                $storeLabel = $ret->store
-                                    ? trim(($ret->store->code ?? '-') . ' · ' . ($ret->store->name ?? '-'))
-                                    : '-';
+                                $storeLabel = 'Per order / resi';
                             @endphp
 
                             <tr>

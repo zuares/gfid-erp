@@ -179,16 +179,11 @@
 @endpush
 
 @section('content')
-@php
-    $storeGroups = $stores->groupBy('return_channel');
-    $channelOrder = ['Shopee', 'TikTok', 'Offline'];
-@endphp
-
 <div class="sret-wrap">
     <div class="sret-topbar">
         <div>
             <h1 class="sret-title">Buat Draft Retur</h1>
-            <div class="sret-sub">Pilih mode scanner terlebih dahulu. Marketplace dan shipment asal bisa dihubungkan kemudian.</div>
+            <div class="sret-sub">Pilih mode scanner. Setiap order / resi akan dicari di semua toko.</div>
         </div>
         <a href="{{ route('sales.shipment_returns.index') }}" class="sret-btn">Kembali</a>
     </div>
@@ -210,27 +205,8 @@
         <div class="sret-card">
             <div class="sret-grid">
                 <div>
-                    <label class="sret-label">Marketplace / Store</label>
-                    <select name="store_id" class="form-select" autofocus>
-                        <option value="">Belum dihubungkan</option>
-                        @foreach ($channelOrder as $channel)
-                            @php($channelStores = $storeGroups->get($channel, collect()))
-                            @continue($channelStores->isEmpty())
-
-                            <optgroup label="{{ $channel }}">
-                                @foreach ($channelStores as $store)
-                                    <option value="{{ $store->id }}" @selected(old('store_id', $shipment?->store_id) == $store->id)>
-                                        {{ $channel }} - {{ $store->name }} ({{ $store->code ?? '-' }})
-                                    </option>
-                                @endforeach
-                            </optgroup>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div>
                     <label class="sret-label">Tanggal</label>
-                    <input type="date" name="date" class="form-control" value="{{ old('date', now()->toDateString()) }}" required>
+                    <input type="date" name="date" class="form-control" value="{{ old('date', now()->toDateString()) }}" required autofocus>
                 </div>
 
                 <div class="sret-field-full">

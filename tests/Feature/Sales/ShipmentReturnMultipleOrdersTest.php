@@ -12,6 +12,17 @@ class ShipmentReturnMultipleOrdersTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_new_return_does_not_require_a_store(): void
+    {
+        $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'RET-ALL-STORES']);
+        $this->actingAs($user)->get(route('sales.shipment_returns.create'))
+            ->assertOk()->assertSee('Setiap order / resi akan dicari di semua toko.');
+        $this->post(route('sales.shipment_returns.store'), [
+            'date' => now()->toDateString(), 'scan_mode' => 'order_first',
+        ])->assertRedirect();
+        $this->assertNull(ShipmentReturn::query()->latest('id')->first()->store_id);
+    }
+
     public function test_items_are_saved_under_each_order_in_the_same_draft(): void
     {
         $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'RET-MULTI']);

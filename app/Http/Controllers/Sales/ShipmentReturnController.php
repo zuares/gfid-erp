@@ -9,7 +9,6 @@ use App\Models\ShipmentReturn;
 use App\Models\ShipmentReturnLine;
 use App\Models\ShipmentReturnOrderScan;
 use App\Models\ShipmentReturnOrderScanItem;
-use App\Models\Store;
 use App\Models\Warehouse;
 use App\Services\Inventory\InventoryService;
 use App\Services\Marketplace\ShipmentReturnReviewComparison;
@@ -61,12 +60,11 @@ class ShipmentReturnController extends Controller
      */
     public function create(Request $request)
     {
-        $stores = Store::query()->orderBy('return_channel')->orderBy('code')->get();
         $shipment = $request->filled('shipment_id')
             ? Shipment::with('store')->find($request->integer('shipment_id'))
             : null;
 
-        return view('sales.shipment_returns.create', compact('stores', 'shipment'));
+        return view('sales.shipment_returns.create', compact('shipment'));
     }
 
     public function edit(ShipmentReturn $shipmentReturn)
@@ -116,10 +114,8 @@ class ShipmentReturnController extends Controller
 
     public function reviewPreview(ShipmentReturn $shipmentReturn, ShipmentReturnReviewComparison $comparison)
     {
-        $storeId = $shipmentReturn->store_id ?: $this->storeResolver->detect($shipmentReturn)?->id;
-
         return response()->json([
-            'comparisons' => $comparison->compare($shipmentReturn, $storeId),
+            'comparisons' => $comparison->compare($shipmentReturn),
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -178,7 +174,7 @@ class ShipmentReturnController extends Controller
             return $scan;
         });
 
-        $store = $this->storeResolver->assign($shipmentReturn);
+        $store = $this->storeResolver->detect($shipmentReturn);
 
         return response()->json([
             'status' => 'ok',
@@ -420,6 +416,7 @@ class ShipmentReturnController extends Controller
             $found = Shipment::whereIn('code', $orderNumbers)->orderBy('id')->first();
             $shipmentId = $found?->id;
         }
+        $storeId = $data['store_id'] ?? ($shipmentId ? Shipment::query()->whereKey($shipmentId)->value('store_id') : null);
 
         $notes = trim((string) ($data['notes'] ?? ''));
         if ($orderNumbers->isNotEmpty()) {
@@ -429,10 +426,10 @@ class ShipmentReturnController extends Controller
 
         $prefix = 'RTP';
 
-        $ret = DB::transaction(function () use ($data, $shipmentId, $prefix, $notes) {
+        $ret = DB::transaction(function () use ($data, $shipmentId, $storeId, $prefix, $notes) {
             $ret = ShipmentReturn::create([
                 'code'        => ShipmentReturn::generateCode($prefix),
-                'store_id'    => $data['store_id'],
+                'store_id'    => $storeId,
                 'shipment_id' => $shipmentId,
                 'date'        => $data['date'],
                 'status'      => 'draft',
@@ -493,10 +490,10 @@ class ShipmentReturnController extends Controller
             'cancelledBy',
         ]);
 
-        $detectedStore = $shipmentReturn->store_id ? null : $this->storeResolver->detect($shipmentReturn);
-        $reviewComparison = $comparison->compare($shipmentReturn, $detectedStore?->id);
+        $reviewComparison = $comparison->compare($shipmentReturn);
+        $detectedStores = collect($reviewComparison)->pluck('store')->filter()->unique('id')->values();
 
-        return view('sales.shipment_returns.show', compact('shipmentReturn', 'reviewComparison', 'detectedStore'));
+        return view('sales.shipment_returns.show', compact('shipmentReturn', 'reviewComparison', 'detectedStores'));
     }
 
     /**
@@ -685,7 +682,7 @@ class ShipmentReturnController extends Controller
         $line = $result['line'];
         $totalQty = $result['total_qty'];
         $totalLines = $result['total_lines'];
-        $store = $this->storeResolver->assign($shipmentReturn);
+        $store = $this->storeResolver->detect($shipmentReturn);
 
         if ($request->expectsJson() || $request->ajax()) {
             return response()->json([

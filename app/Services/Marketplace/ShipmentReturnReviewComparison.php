@@ -10,9 +10,8 @@ class ShipmentReturnReviewComparison
     public function __construct(private MarketplaceReturnOrderLookup $lookup) {}
 
     /** Compare the recorded warehouse lines with orders eligible for return review. */
-    public function compare(ShipmentReturn $return, ?int $storeId = null): array
+    public function compare(ShipmentReturn $return): array
     {
-        $storeId ??= $return->store_id;
         $return->loadMissing(['lines.item', 'orderScans.items']);
         $normalize = fn ($value) => mb_strtoupper(trim((string) $value));
         $lineOrders = [];
@@ -45,8 +44,8 @@ class ShipmentReturnReviewComparison
         $numbers = array_values(array_diff(array_keys($groups), ['MANUAL']));
         $matches = [];
         $catalog = collect();
-        if ($storeId && $numbers) {
-            $matches = $this->lookup->find($numbers, $storeId, true);
+        if ($numbers) {
+            $matches = $this->lookup->find($numbers, null, true);
             $orders = collect($matches)->flatMap(fn ($matches) => array_values($matches))->unique('id');
             $catalog = Item::query()->whereIn('id', $orders->flatMap(fn ($order) => $order->allItems())
                 ->map(fn ($item) => $item->internal_item_id ?: $item->item_id)->filter()->unique())
@@ -58,9 +57,8 @@ class ShipmentReturnReviewComparison
             $orders = $matches[$number] ?? [];
             $order = count($orders) === 1 ? reset($orders) : null;
             $status = match (true) {
-                ! $storeId => 'Toko belum ditemukan dari order / resi',
                 $number === 'MANUAL' => 'Tanpa nomor order',
-                count($orders) > 1 => 'Nomor order ambigu',
+                count($orders) > 1 => 'Nomor order / resi ambigu',
                 ! $order => 'Tidak ditemukan di peninjauan return',
                 default => 'Sesuai',
             };

@@ -77,7 +77,7 @@ class ShipmentReturnStoreResolverTest extends TestCase
         $this->assertSame($store->id, app(ShipmentReturnStoreResolver::class)->assign($other)->id);
     }
 
-    public function test_scanning_an_order_finds_and_saves_its_store(): void
+    public function test_scanning_orders_detects_stores_without_restricting_the_document(): void
     {
         [$store, $other] = $this->stores();
         $this->order($store, 'RET-1');
@@ -85,11 +85,70 @@ class ShipmentReturnStoreResolverTest extends TestCase
         $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'RET-AUTO']);
         $this->actingAs($user)->postJson(route('sales.shipment_returns.scan_order', $return), ['order_number' => 'ret-1'])
             ->assertOk()->assertJsonPath('store.code', 'JJJ');
-        $this->assertSame($store->id, $return->fresh()->store_id);
+        $this->assertNull($return->fresh()->store_id);
 
         $this->order($other, 'RET-2');
         $this->postJson(route('sales.shipment_returns.scan_order', $return), ['order_number' => 'RET-2'])->assertOk();
-        $this->assertSame($store->id, $return->fresh()->store_id);
+        $this->assertNull($return->fresh()->store_id);
+        $this->assertSame('OTHER', collect(app(ShipmentReturnReviewComparison::class)->compare($return->fresh()))->firstWhere('number', 'RET-2')['store']['code']);
+    }
+
+    public function test_receipt_from_another_store_is_linked_even_when_legacy_header_has_a_store(): void
+    {
+        [$first, $second] = $this->stores();
+        $order = $this->order($second, 'SECOND-ORDER');
+        $item = Item::create(['code' => 'SECOND-ITEM', 'name' => 'Second item', 'type' => 'finished_good']);
+        $orderItem = MarketplaceOrderItem::create([
+            'marketplace_order_id' => $order->id, 'order_id' => $order->id,
+            'internal_item_id' => $item->id, 'qty' => 1,
+        ]);
+        $return = ShipmentReturn::create([
+            'code' => 'RET-MIXED-LEGACY', 'store_id' => $first->id,
+            'date' => now()->toDateString(), 'status' => 'draft',
+        ]);
+        $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'RET-MIXED-LEGACY']);
+        $this->actingAs($user)->postJson(route('sales.shipment_returns.scan_order', $return), [
+            'order_number' => 'SECOND-ORDER',
+        ])->assertOk();
+        $this->postJson(route('sales.shipment_returns.scan_item', $return), [
+            'order_number' => 'SECOND-ORDER', 'scan_code' => 'SECOND-ITEM',
+        ])->assertOk();
+
+        $comparison = app(ShipmentReturnReviewComparison::class)->compare($return->fresh());
+        $this->assertSame('OTHER', $comparison[0]['store']['code']);
+        $this->assertSame('Sesuai', $comparison[0]['status']);
+        $return->update(['status' => 'posted']);
+        $receipt = app(MarketplaceReturnWarehouseReceiptService::class)
+            ->forReviewRows([['order' => $order, 'items' => collect([$orderItem])]])[$order->id];
+        $this->assertSame(1, $receipt['received_qty']);
+    }
+
+    public function test_same_order_number_in_two_stores_is_not_attributed_to_the_header_store(): void
+    {
+        [$first, $second] = $this->stores();
+        $firstOrder = $this->order($first, 'SHARED-ORDER');
+        $this->order($second, 'SHARED-ORDER');
+        $item = Item::create(['code' => 'SHARED-ITEM', 'name' => 'Shared item', 'type' => 'finished_good']);
+        $orderItem = MarketplaceOrderItem::create([
+            'marketplace_order_id' => $firstOrder->id, 'order_id' => $firstOrder->id,
+            'internal_item_id' => $item->id, 'qty' => 1,
+        ]);
+        $return = ShipmentReturn::create([
+            'code' => 'RET-SHARED', 'store_id' => $first->id,
+            'date' => now()->toDateString(), 'status' => 'draft',
+        ]);
+        $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'RET-SHARED']);
+        $this->actingAs($user)->postJson(route('sales.shipment_returns.scan_order', $return), [
+            'order_number' => 'SHARED-ORDER',
+        ])->assertOk();
+        $this->postJson(route('sales.shipment_returns.scan_item', $return), [
+            'order_number' => 'SHARED-ORDER', 'scan_code' => 'SHARED-ITEM',
+        ])->assertOk();
+
+        $this->assertSame('Nomor order / resi ambigu', app(ShipmentReturnReviewComparison::class)->compare($return->fresh())[0]['status']);
+        $return->update(['status' => 'posted']);
+        $this->assertSame([], app(MarketplaceReturnWarehouseReceiptService::class)
+            ->forReviewRows([['order' => $firstOrder, 'items' => collect([$orderItem])]]));
     }
 
     public function test_existing_draft_can_detect_store_and_ambiguous_orders_are_not_assigned(): void
@@ -109,7 +168,7 @@ class ShipmentReturnStoreResolverTest extends TestCase
         ShipmentReturnLine::create(['shipment_return_id' => $return->id, 'item_id' => $item->id, 'qty' => 1, 'remarks' => 'UNIQUE']);
         $user = User::factory()->create(['role' => 'owner', 'employee_code' => 'RET-EXISTING']);
         $this->actingAs($user)->get(route('sales.shipment_returns.show', $return))
-            ->assertOk()->assertSee('JJJ')->assertSee('Terdeteksi dari nomor order');
+            ->assertOk()->assertSee('JJJ')->assertSee('Toko asal order / resi');
         $this->assertNull($return->fresh()->store_id);
         $this->post(route('sales.shipment_returns.submit', $return))->assertRedirect(route('sales.shipment_returns.show', $return));
         $this->assertSame($store->id, $return->fresh()->store_id);

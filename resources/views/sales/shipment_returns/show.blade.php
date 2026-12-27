@@ -549,22 +549,10 @@
                         </div>
                     </div>
                     <div class="sr-meta-item">
-                        <div class="sr-meta-label">Marketplace</div>
+                        <div class="sr-meta-label">Toko asal order / resi</div>
                         <div class="sr-meta-value">
-                            @if ($shipmentReturn->store || $detectedStore)
-                                @php
-                                    $displayStore = $shipmentReturn->store ?? $detectedStore;
-                                @endphp
-                                {{ $displayStore->code ?? '-' }} - {{ $displayStore->name ?? '-' }}
-                                @if ($detectedStore)
-                                    <div class="sr-order-info">Terdeteksi dari nomor order</div>
-                                    @if ($status === 'draft' && $lines->isNotEmpty())
-                                        <form method="POST" action="{{ route('sales.shipment_returns.submit', $shipmentReturn) }}">
-                                            @csrf
-                                            <button class="sr-btn mt-1" type="submit">Hubungkan toko</button>
-                                        </form>
-                                    @endif
-                                @endif
+                            @if ($detectedStores->isNotEmpty())
+                                {{ $detectedStores->map(fn ($store) => ($store['code'] ?? '-') . ' - ' . ($store['name'] ?? '-'))->implode(', ') }}
                             @else
                                 Toko belum ditemukan dari order / resi. Pastikan retur marketplace sudah disinkronkan.
                             @endif
@@ -656,7 +644,7 @@
                 <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
                     <div>
                         <h2 class="h6 mb-1">Pemeriksaan peninjauan return</h2>
-                        <div class="sr-order-info">Order dan item dicocokkan dengan peninjauan marketplace pada toko yang sama.</div>
+                        <div class="sr-order-info">Setiap order / resi dicocokkan dengan peninjauan marketplace di semua toko.</div>
                     </div>
                     <a class="sr-btn" href="{{ route('sales.shipment_returns.show', $shipmentReturn) }}">Cek ulang</a>
                 </div>
