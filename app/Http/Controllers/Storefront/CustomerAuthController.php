@@ -6,12 +6,22 @@ use App\Http\Controllers\Controller;
 use App\Models\StorefrontCustomer;
 use App\Services\WaNotificationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class CustomerAuthController extends Controller
 {
     // ── GET /login ────────────────────────────────────────────────────────────
     public function loginPage(Request $request)
     {
+        if (Auth::check()) {
+            $user = Auth::user();
+            $landingRoute = $user && $user->canAccessModule('dashboard')
+                ? 'dashboard'
+                : ($user?->preferredLandingRouteName() ?? 'dashboard');
+
+            return redirect()->to(route($landingRoute, [], false));
+        }
+
         if (session('storefront_customer_id')) {
             return redirect()->route('storefront.user');
         }
