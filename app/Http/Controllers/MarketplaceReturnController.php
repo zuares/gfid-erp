@@ -9,6 +9,9 @@ use App\Models\MarketplaceReturn;
 use App\Models\MarketplaceOrder;
 use App\Services\Marketplace\MarketplaceApiGateway;
 use App\Services\Channels\ChannelManager;
+use App\Jobs\SyncMarketplaceReturns;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class MarketplaceReturnController extends Controller
 {
@@ -42,6 +45,25 @@ class MarketplaceReturnController extends Controller
             ->get()
             ->filter(fn ($s) => ! blank($s->credential('access_token')))
             ->values();
+
+        // Keep the local return tables fresh without making the user click Sync.
+        // The TTL prevents repeated page visits from queuing duplicate jobs.
+        foreach ($stores as $store) {
+            $cacheKey = 'marketplace:returns:auto-sync:'.$store->id;
+            if (! Cache::add($cacheKey, now()->timestamp, now()->addMinutes(10))) {
+                continue;
+            }
+
+            try {
+                SyncMarketplaceReturns::dispatch($store);
+            } catch (\Throwable $e) {
+                Cache::forget($cacheKey);
+                Log::warning('Could not queue automatic marketplace return sync.', [
+                    'store_id' => $store->id,
+                    'message' => $e->getMessage(),
+                ]);
+            }
+        }
 
         return view('marketplace.returns', compact('stores'));
     }

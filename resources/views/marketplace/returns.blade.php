@@ -46,6 +46,27 @@
     body[data-theme="dark"] .sub{ color:#9ca3af; }
     
     .controls{ display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
+    .returns-controls{ display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; align-items:end; }
+    .return-filter-field{ min-width:0; }
+    .return-select-field .ds-select-control{ min-height:var(--gf-touch-target,44px); border-color:var(--gf-color-line,var(--shp-border)); background:var(--gf-color-surface,var(--card,#fff)); }
+    .return-select-field .ds-select-control select{ min-height:42px; color:var(--gf-color-content,var(--shp-accent-2)); font-size:.82rem; }
+    .return-select-field .ds-select-control:focus-within{ border-color:var(--gf-color-brand,#5b5ce2); box-shadow:0 0 0 .2rem color-mix(in srgb,var(--gf-color-brand,#5b5ce2) 20%,transparent); }
+    .return-type-group{ display:flex; width:max-content; min-height:var(--gf-touch-target,44px); }
+    .return-type-group .btn{ min-height:var(--gf-touch-target,44px); }
+    .return-actions{ display:flex; align-items:center; gap:.5rem; }
+    .return-actions .btn{ min-height:var(--gf-touch-target,44px); }
+    @media (min-width:768px){
+        .returns-controls{ grid-template-columns:minmax(140px,.75fr) minmax(180px,1fr) auto auto; }
+        .return-type-group{ grid-column:3; grid-row:1; }
+        .return-actions{ grid-column:4; grid-row:1; }
+    }
+    @media (max-width:575.98px){
+        .returns-heading-row{ flex-direction:column; gap:.75rem; }
+        .returns-date-field{ width:100%!important; }
+        .return-type-group{ grid-column:1/-1; }
+        .return-actions{ grid-column:1/-1; justify-content:space-between; }
+        #lastSyncTime{ margin:0!important; }
+    }
 
     .ret-table { width: 100%; border-collapse: separate; border-spacing: 0; }
     .ret-table thead th {
@@ -77,7 +98,7 @@
     
     <div class="ship-topbar flex-column align-items-stretch gap-3">
         <!-- Baris Pertama: Title & Date Picker -->
-        <div class="d-flex justify-content-between align-items-start w-100">
+        <div class="returns-heading-row d-flex justify-content-between align-items-start w-100">
             <div>
                 <div class="title">Retur Marketplace</div>
                 <a class="btn btn-outline-primary btn-sm mt-2" href="{{ route('marketplace.return-review') }}">Peninjauan HPP Retur</a>
@@ -85,46 +106,52 @@
             </div>
             
             <!-- Date Picker (Kanan Atas Sejajar dengan Title) -->
-            <div class="input-group input-group-sm border bg-light rounded overflow-hidden shadow-sm" style="width: 220px; flex-shrink: 0;">
+            <div class="returns-date-field input-group input-group-sm border bg-light rounded overflow-hidden shadow-sm" style="width: 220px; flex-shrink: 0;">
                 <span class="input-group-text bg-transparent border-0 text-muted ps-2 pe-1"><i class="bi bi-calendar3"></i></span>
                 <input type="text" id="dateRange" class="form-control border-0 bg-transparent shadow-none px-2 fw-medium" placeholder="Semua Waktu" readonly style="font-size: 0.85rem; cursor: pointer;">
             </div>
         </div>
 
         <!-- Baris Kedua: Controls (Filter & Action) -->
-        <div class="controls justify-content-end w-100 mt-1">
+        <div class="returns-controls w-100 mt-1">
+            <x-gf.select-field id="platformSelect" label="Platform" icon="bi-shop" wrapper-class="return-filter-field return-select-field">
+                    <option value="all">Semua platform</option>
+                    <option value="shopee">Shopee</option>
+                    <option value="tiktok">TikTok Shop</option>
+            </x-gf.select-field>
+
+            <x-gf.select-field id="storeSelect" label="Toko" icon="bi-shop-window" wrapper-class="return-filter-field return-select-field">
+                    <option value="all" data-all-stores="true">Semua toko</option>
+                    @foreach($stores as $store)
+                        @php
+                            $channelCode = strtolower((string) ($store->channel?->code ?? ''));
+                            $platformKey = in_array($channelCode, ['tiktok', 'tt', 'ttk', 'tkt'], true) ? 'tiktok' : 'shopee';
+                        @endphp
+                        <option value="{{ $store->id }}" data-platform="{{ $platformKey }}">{{ $store->name }}</option>
+                    @endforeach
+            </x-gf.select-field>
+
             <!-- Tab Toggle -->
-            <div class="btn-group bg-light rounded p-1 border shadow-sm" role="group">
-                <input type="radio" class="btn-check" name="returnType" id="typeReturn" value="return" checked onchange="currentPage=0; fetchReturns(true, false)">
+            <div class="return-type-group btn-group bg-light rounded p-1 border shadow-sm" role="group" aria-label="Jenis daftar retur">
+                <input type="radio" class="btn-check" name="returnType" id="typeReturn" value="return" checked onchange="currentPage=0; fetchReturns(true)">
                 <label class="btn btn-sm fw-semibold border-0 text-muted px-3 mb-0" for="typeReturn" style="border-radius:4px;">Retur</label>
 
-                <input type="radio" class="btn-check" name="returnType" id="typeRts" value="rts" onchange="currentPage=0; fetchReturns(true, false)">
+                <input type="radio" class="btn-check" name="returnType" id="typeRts" value="rts" onchange="currentPage=0; fetchReturns(true)">
                 <label class="btn btn-sm fw-semibold border-0 text-muted px-3 mb-0" for="typeRts" style="border-radius:4px;">RTS (Gagal)</label>
             </div>
 
-            <!-- Store Select -->
-            <select id="storeSelect" class="form-select form-select-sm border bg-light rounded fw-medium px-3 shadow-sm" style="width: 150px; outline:none; box-shadow:none;">
-                <option value="all">Semua Toko</option>
-                @foreach($stores as $store)
-                    <option value="{{ $store->id }}" data-channel="{{ strtoupper($store->channel?->code ?? '') }}">{{ $store->name }}</option>
-                @endforeach
-            </select>
-
             <!-- Refresh & Last Sync -->
-            <span id="lastSyncTime" class="d-none d-md-inline" style="font-size: 0.75rem; color: #6c757d; margin-right: 0.5rem; align-self: center; font-weight: 500;"></span>
-            <button class="btn btn-sm btn-dark rounded shadow-sm" id="btnRefresh" title="Muat ulang dari database (cepat)" disabled>
-                <i class="bi bi-arrow-clockwise"></i>
-            </button>
-
-            <button class="btn btn-sm btn-success fw-medium rounded px-3 shadow-sm" id="btnSyncReturns" title="Tarik retur dari kanal toko yang dipilih lalu simpan ke database">
-                <i class="bi bi-cloud-arrow-down me-1"></i> <span id="btnSyncReturnsLabel">Sinkron Semua Toko</span>
-            </button>
-
-            <button class="btn btn-sm btn-outline-primary fw-medium rounded px-3 shadow-sm" id="btnSyncHistorical" onclick="triggerHistoricalBackfill()" disabled>
-                <i class="bi bi-cloud-download me-1"></i> Tarik Histori
-            </button>
+            <div class="return-actions">
+                <span id="lastSyncTime" class="d-none d-md-inline" style="font-size: 0.75rem; color: var(--gf-color-muted,#6c757d); align-self: center; font-weight: 500;"></span>
+                <button class="btn btn-sm btn-dark rounded shadow-sm" id="btnRefresh" title="Muat ulang data dari database" aria-label="Muat ulang data dari database" disabled>
+                    <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+                </button>
+                <button class="btn btn-sm btn-outline-primary fw-medium rounded px-3 shadow-sm" id="btnSyncHistorical" onclick="triggerHistoricalBackfill()" disabled>
+                    <i class="bi bi-cloud-download me-1" aria-hidden="true"></i> Tarik Histori
+                </button>
+            </div>
         </div>
-        <small id="returnSyncStatus" class="text-muted d-block text-end mt-1" role="status" aria-live="polite"></small>
+        <small id="returnSyncStatus" class="text-muted d-block text-end mt-1" role="status" aria-live="polite">Sinkron otomatis aktif · data disimpan ke database</small>
     </div>
 
     <!-- KPI Section -->
@@ -290,12 +317,24 @@
     @endforeach
 
     const storeSelect = document.getElementById('storeSelect');
+    const platformSelect = document.getElementById('platformSelect');
     const btnRefresh = document.getElementById('btnRefresh');
     const tbody = document.getElementById('returnsBody');
     const dateRangeEl = document.getElementById('dateRange');
 
     // Set default store selection to 'all'
     storeSelect.value = 'all';
+    const allStoresOption = storeSelect.querySelector('[data-all-stores]');
+    const storeOptions = [...storeSelect.querySelectorAll('option[data-platform]')];
+
+    function updateStoreOptions() {
+        const platform = platformSelect.value;
+        const visibleStores = storeOptions.filter(option => platform === 'all' || option.dataset.platform === platform);
+        storeSelect.replaceChildren(allStoresOption.cloneNode(true), ...visibleStores.map(option => option.cloneNode(true)));
+        storeSelect.value = 'all';
+        selectedStoreId = 'all';
+        btnSyncHistorical.disabled = true;
+    }
 
     // Init Flatpickr untuk rentang 15 hari ke belakang (inklusif = -14 hari kalender)
     const today = new Date();
@@ -312,7 +351,7 @@
             onChange: function(selectedDates, dateStr, instance) {
                 if (selectedDates.length === 2) {
                     currentPage = 0;
-                    fetchReturns(true, false);
+                    fetchReturns(true);
                 }
             },
             onClose: function(selectedDates, dateStr, instance) {
@@ -322,40 +361,24 @@
     }
 
     const btnSyncHistorical = document.getElementById('btnSyncHistorical');
-    const btnSyncReturns = document.getElementById('btnSyncReturns');
-    const btnSyncReturnsLabel = document.getElementById('btnSyncReturnsLabel');
-    const returnSyncStatus = document.getElementById('returnSyncStatus');
 
-    const updateSyncButtonLabel = () => {
-        const selected = storeSelect.selectedOptions[0];
-        const channel = String(selected?.dataset.channel || '').toUpperCase();
-        const channelName = ['TIKTOK', 'TTK', 'TKT', 'TT'].includes(channel)
-            ? 'TikTok Shop'
-            : ['SHOPEE', 'SHP'].includes(channel) ? 'Shopee' : 'retur';
-        btnSyncReturnsLabel.textContent = selectedStoreId === 'all'
-            ? 'Sinkron Semua Toko'
-            : `Sinkron ${channelName}`;
-    };
-    updateSyncButtonLabel();
+    platformSelect.addEventListener('change', function() {
+        updateStoreOptions();
+        currentPage = 0;
+        fetchReturns(true);
+    });
 
     storeSelect.addEventListener('change', function() {
         selectedStoreId = this.value;
-        updateSyncButtonLabel();
         btnSyncHistorical.disabled = !selectedStoreId || selectedStoreId === 'all';
         currentPage = 0;
-        fetchReturns(true, false);
+        fetchReturns(true);
     });
 
     // Refresh hanya memuat ulang data lokal tanpa memanggil API kanal.
     btnRefresh.addEventListener('click', function() {
         currentPage = 0;
-        fetchReturns(true, false);
-    });
-
-    // Sinkron retur memakai adapter kanal dari toko terpilih.
-    btnSyncReturns.addEventListener('click', function() {
-        currentPage = 0;
-        fetchReturns(true, true);
+        fetchReturns(true);
     });
 
     let searchTimeout = null;
@@ -365,12 +388,12 @@
         // Jika menekan enter, langsung fetch tanpa delay
         if (e.key === 'Enter') {
             currentPage = 0;
-            fetchReturns(true, false);
+            fetchReturns(true);
         } else {
             // Debounce 500ms
             searchTimeout = setTimeout(() => {
                 currentPage = 0;
-                fetchReturns(true, false);
+                fetchReturns(true);
             }, 500);
         }
     });
@@ -393,12 +416,10 @@
         }
     }
 
-    async function fetchReturns(reset = false, forceSync = false) {
+    async function fetchReturns(reset = false) {
         if (isLoading) return;
         isLoading = true;
         btnRefresh.disabled = true;
-        const _btnSync = document.getElementById('btnSyncReturns');
-        if (_btnSync) _btnSync.disabled = true;
 
         if (reset) {
             tbody.innerHTML = `<tr><td colspan="9" class="text-center py-5"><div class="spinner-border text-primary" role="status"></div><div class="mt-2 text-muted">Memuat data...</div></td></tr>`;
@@ -421,39 +442,10 @@
             // Note: Tidak ada lagi error batasan 15 hari dari flatpickr 
             // Karena UI sekarang bebas menarik range manapun dari Database lokal!
             if (selectedStoreId === 'all') {
-                storesToFetch = @json($stores->pluck('id'));
-            } else {
-                storesToFetch = selectedStoreId ? [parseInt(selectedStoreId)] : @json($stores->pluck('id'));
-            }
-
-            // Update teks loading jika manual refresh
-            if (reset && forceSync) {
-                const selectedName = selectedStoreId === 'all' ? 'semua toko' : (STORE_NAMES[selectedStoreId] || 'toko terpilih');
-                tbody.innerHTML = `<tr><td colspan="9" class="text-center py-5"><div class="spinner-border text-primary" role="status"></div><div class="mt-2 text-muted">Menyinkronkan retur ${selectedName}...</div></td></tr>`;
-                returnSyncStatus.textContent = 'Menghubungi kanal marketplace…';
-                returnSyncStatus.classList.remove('text-danger', 'text-success');
-            }
-
-            // Sinkronisasi paksa jika tombol Refresh ditekan
-            if (forceSync) {
-                const syncResults = await Promise.all(storesToFetch.map(async sId => {
-                    try {
-                        const result = await api(`/api/marketplace/stores/${sId}/returns/sync?create_time_from=${tsFrom}&create_time_to=${tsTo}`, { method: 'POST' });
-                        if (result?.success === false) throw new Error(result.message || 'Sinkron gagal');
-                        return { store: STORE_NAMES[sId] || `Toko ${sId}`, result };
-                    } catch (error) {
-                        return { store: STORE_NAMES[sId] || `Toko ${sId}`, error: error.message };
-                    }
-                }));
-                const failed = syncResults.filter(result => result.error);
-                const found = syncResults.reduce((sum, result) => sum + (Number(result.result?.stored_returns) || 0), 0);
-                returnSyncStatus.textContent = failed.length
-                    ? `Sinkron gagal untuk ${failed.map(result => result.store).join(', ')}: ${failed.map(result => result.error).join(' · ')}`
-                    : `Sinkron selesai untuk ${syncResults.length} toko · ${found} retur tersimpan dalam rentang ini`;
-                returnSyncStatus.classList.toggle('text-danger', failed.length > 0);
-                returnSyncStatus.classList.toggle('text-success', failed.length === 0);
-                shouldSync = false; // Hindari sinkronisasi berulang yang tidak perlu
-            }
+                storesToFetch = [...storeSelect.options]
+                    .filter(option => option.value !== 'all')
+                    .map(option => Number(option.value));
+            } else storesToFetch = [Number(selectedStoreId)];
 
             let newReturns = [];
             let hasMore = false;
@@ -509,8 +501,6 @@
         } finally {
             isLoading = false;
             btnRefresh.disabled = false;
-            const _btnSyncDone = document.getElementById('btnSyncReturns');
-            if (_btnSyncDone) _btnSyncDone.disabled = false;
             updateLastSyncTime();
         }
     }
@@ -519,7 +509,7 @@
         const el = document.getElementById('lastSyncTime');
         if (el) {
             const now = new Date();
-            el.innerText = 'Terakhir diperbarui: ' + now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0') + ':' + now.getSeconds().toString().padStart(2, '0');
+            el.innerText = 'Data DB: ' + now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
         }
     }
 
@@ -659,6 +649,14 @@
     // Load default
     btnRefresh.disabled = false;
     fetchReturns(true);
+
+    // Scheduler and the page-open job write to the database in the background.
+    // Refresh this local view periodically so new rows appear without a manual sync.
+    window.setInterval(() => {
+        if (document.visibilityState === 'visible' && !isLoading && !document.querySelector('.modal.show')) {
+            fetchReturns(true);
+        }
+    }, 60000);
 
     let currentStoreId = '';
 
