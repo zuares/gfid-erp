@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Log;
 class TikTokShopChannel implements MarketplaceChannel
 {
     private const SEA_REGIONS = ['ID', 'SG', 'PH', 'VN', 'TH', 'MY'];
-    private const RETURN_REFUND_API_VERSION = '202602';
+    private const RETURN_REFUND_API_VERSION = '202610';
 
     // ─── Credential helpers ───────────────────────────────────────────────────
 
@@ -858,21 +858,25 @@ class TikTokShopChannel implements MarketplaceChannel
 
     /**
      * Ambil daftar retur dan refund dari TikTok Shop.
-     * Menggunakan endpoint resmi v202602 /return_refund/202602/returns/search
+     * Menggunakan endpoint resmi v202610 /return_refund/202610/returns/search
      * dan dinormalisasi agar kompatibel dengan modul retur & SyncMarketplaceReturns.
      */
     public function getReturnList(Store $store, int $pageNo = 0, int $pageSize = 40, ?int $createTimeFrom = null, ?int $createTimeTo = null, string $pageToken = ''): array
     {
-        $pageSize = max(1, min($pageSize, 100));
-        $body = [
-            'page_size' => $pageSize,
-        ];
-        $params = trim($pageToken) !== '' ? ['page_token' => trim($pageToken)] : [];
+        // API v202610 accepts page_size values from 10 through 50.
+        $pageSize = max(10, min($pageSize, 50));
+        // Pagination fields are query parameters in the v202610 contract.
+        $params = ['page_size' => $pageSize];
+        if (trim($pageToken) !== '') {
+            $params['page_token'] = trim($pageToken);
+        }
+        $body = [];
 
-        // Filter waktu jika disediakan (TikTok format: unix timestamp seconds)
+        // API v202610 names the bounded time filters create_time_ge/create_time_lt.
         if ($createTimeFrom !== null && $createTimeTo !== null) {
-            $body['create_time_from'] = $createTimeFrom;
-            $body['create_time_to'] = $createTimeTo;
+            $body['create_time_ge'] = $createTimeFrom;
+            // TikTok's upper bound is exclusive. Keep the app's inclusive window.
+            $body['create_time_lt'] = $createTimeTo + 1;
         }
 
         $result = $this->post($store, '/return_refund/'.self::RETURN_REFUND_API_VERSION.'/returns/search', $body, $params);
@@ -904,7 +908,9 @@ class TikTokShopChannel implements MarketplaceChannel
             ];
         }
 
-        $returnsData = data_get($result, 'data.returns', []);
+        // v202610 returns data.return_orders (the older `returns` alias is kept
+        // for compatibility with mocked/legacy responses).
+        $returnsData = data_get($result, 'data.return_orders', data_get($result, 'data.returns', []));
         if (! is_array($returnsData)) {
             $returnsData = [];
         }
@@ -914,9 +920,11 @@ class TikTokShopChannel implements MarketplaceChannel
             $isRefundOnly = $returnType === 'REFUND_ONLY'
                 || (str_contains($returnType, 'REFUND') && ! str_contains($returnType, 'RETURN'));
 
-            $rawItems = is_array($r['sku_list'] ?? null)
-                ? $r['sku_list']
-                : (is_array($r['items'] ?? null) ? $r['items'] : []);
+            $rawItems = is_array($r['return_line_items'] ?? null)
+                ? $r['return_line_items']
+                : (is_array($r['sku_list'] ?? null)
+                    ? $r['sku_list']
+                    : (is_array($r['items'] ?? null) ? $r['items'] : []));
 
             $items = array_map(function (array $it): array {
                 return [
@@ -924,10 +932,17 @@ class TikTokShopChannel implements MarketplaceChannel
                     'variation_sku' => $it['sku_id'] ?? null,
                     'item_name' => $it['product_name'] ?? null,
                     'variation_name' => $it['sku_name'] ?? null,
-                    'return_item_quantity' => (int) ($it['return_quantity'] ?? $it['quantity'] ?? 1),
-                    'images' => ! empty($it['sku_image']) ? [$it['sku_image']] : [],
+                    'return_item_quantity' => (int) ($it['return_quantity'] ?? $it['quantity'] ?? $it['returned_quantity'] ?? 1),
+                    'images' => ! empty($it['product_image']['url'])
+                        ? [$it['product_image']['url']]
+                        : (! empty($it['sku_image']) ? [$it['sku_image']] : []),
                 ];
             }, $rawItems);
+
+            $refundAmount = $r['refund_total'] ?? $r['refund_amount'] ?? 0;
+            if (is_array($refundAmount)) {
+                $refundAmount = $refundAmount['amount'] ?? $refundAmount['value'] ?? $refundAmount['currency_amount'] ?? 0;
+            }
 
             return [
                 'return_sn' => (string) ($r['return_id'] ?? $r['id'] ?? ''),
@@ -936,7 +951,7 @@ class TikTokShopChannel implements MarketplaceChannel
                 'reason' => $r['return_reason_text'] ?? $r['return_reason'] ?? $r['reason'] ?? null,
                 'reason_text_code' => $r['return_reason'] ?? null,
                 'return_solution' => $isRefundOnly ? 1 : 0,
-                'amount_before_discount' => (float) ($r['refund_total'] ?? $r['refund_amount'] ?? 0),
+                'amount_before_discount' => (float) $refundAmount,
                 'needs_logistics' => ! $isRefundOnly,
                 // TikTok memakai return_tracking_number untuk resi yang
                 // dikirim pembeli kembali ke seller. tracking_number tetap

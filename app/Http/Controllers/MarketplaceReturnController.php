@@ -160,9 +160,14 @@ class MarketplaceReturnController extends Controller
                     $seen = [];
                     foreach ($windows as [$wFrom, $wTo]) {
                         $pageNo = 0;
+                        $pageToken = '';
+                        $channelCode = strtolower(trim((string) ($store->channel?->code ?? '')));
+                        $isTikTok = in_array($channelCode, ['tiktok', 'ttk', 'tkt', 'tt'], true);
                         $guard  = 0;
                         do {
-                            $res = $driver->getReturnList($store, $pageNo, 50, $wFrom, $wTo);
+                            $res = $isTikTok
+                                ? $driver->getReturnList($store, 0, 50, $wFrom, $wTo, $pageToken)
+                                : $driver->getReturnList($store, $pageNo, 50, $wFrom, $wTo);
                             if (! empty($res['error'])) {
                                 $errors[] = "[{$store->name}] " . ($res['message'] ?? $res['error']);
                                 break;
@@ -229,7 +234,15 @@ class MarketplaceReturnController extends Controller
                             }
 
                             $more = ! empty($res['response']['more']);
-                            $pageNo++;
+                            if ($isTikTok) {
+                                $nextPageToken = trim((string) ($res['response']['next_cursor'] ?? ''));
+                                if ($nextPageToken === '' || $nextPageToken === $pageToken) {
+                                    $more = false;
+                                }
+                                $pageToken = $nextPageToken;
+                            } else {
+                                $pageNo++;
+                            }
                         } while ($more && ++$guard < 20);
                     }
                 }
