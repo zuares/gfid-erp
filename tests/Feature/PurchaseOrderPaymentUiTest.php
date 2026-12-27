@@ -319,10 +319,10 @@ class PurchaseOrderPaymentUiTest extends TestCase
         $this->actingAs($owner)
             ->get(route('purchasing.purchase_orders.show', $order))
             ->assertOk()
-            ->assertSee('Bayar Sekarang')
+            ->assertSee('Tambah DP')
             ->assertSee('DP sudah tercatat')
             ->assertSee('Rp 250.000')
-            ->assertSee('Dana Dibayar')
+            ->assertSee('Dana dibayar')
             ->assertSee('Rp 250.000')
             ->assertDontSee('title="Bayar DP"');
     }
@@ -429,8 +429,8 @@ class PurchaseOrderPaymentUiTest extends TestCase
             ->get(route('purchasing.purchase_orders.show', $order))
             ->assertOk()
             ->assertSee('MENUNGGU OFFSET DP')
-            ->assertSee('DP Belum Dipakai')
-            ->assertSee('Hutang AP Tersisa')
+            ->assertSee('DP belum dipakai')
+            ->assertSee('Sisa hutang')
             ->assertSee('Offset DP')
             ->assertDontSee('data-bs-target="#modalAddPayment"')
             ->assertDontSee('Bayar PO');
@@ -599,7 +599,7 @@ class PurchaseOrderPaymentUiTest extends TestCase
         $this->actingAs($owner)
             ->get(route('purchasing.purchase_orders.show', $order))
             ->assertOk()
-            ->assertSee('Bayar Sekarang', false);
+            ->assertSee('Tambah DP', false);
 
         $this->assertDatabaseHas('purchase_orders', [
             'id' => $order->id,

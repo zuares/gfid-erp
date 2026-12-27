@@ -4,219 +4,7 @@
 @section('title', 'PO ' . $order->code)
 
 @push('head')
-    <style>
-.po-wrap{max-width:var(--app-content-max-width, 1100px);margin-inline:auto;padding:.7rem .75rem 3rem}
-.po-topbar{position:sticky;top:0;z-index:250;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;width:100%;max-width:var(--app-content-max-width, 1100px);margin-inline:auto;padding:.55rem .75rem;background:var(--card,#fff);border-bottom:1px solid rgba(148,163,184,.18)}
-.po-code{font-weight:900;font-size:1.05rem;color:#111827;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.po-supplier{font-size:.8rem;color:#64748b;margin-left:.25rem}
-.po-spacer{flex:1}
-.po-document-date-row{display:flex;align-items:center;gap:.65rem;margin-bottom:.7rem;padding:.8rem 1rem;border:1px solid rgba(37,99,235,.2);border-left:4px solid #2563eb;border-radius:9px;background:linear-gradient(90deg,rgba(239,246,255,.92),rgba(255,255,255,.96));color:#64748b;font-size:.78rem;box-shadow:0 3px 12px rgba(37,99,235,.07)}
-.po-document-date-row i{display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:7px;background:#dbeafe;color:#2563eb;font-size:1rem}
-.po-document-date-row strong{color:#1e3a8a;font-size:1rem;font-weight:900;letter-spacing:-.01em}
-.po-document-date-label{font-size:.68rem;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#64748b}
-body[data-theme="dark"] .po-document-date-row{border-color:rgba(96,165,250,.35);background:linear-gradient(90deg,rgba(30,58,138,.24),rgba(15,23,42,.92));box-shadow:0 3px 12px rgba(2,6,23,.25)}
-body[data-theme="dark"] .po-document-date-row i{background:rgba(59,130,246,.2);color:#93c5fd}
-body[data-theme="dark"] .po-document-date-row strong{color:#bfdbfe}
-.po-btn,.po-pill{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;border-radius:7px;border:1px solid rgba(148,163,184,.3);background:transparent;color:#475569;text-decoration:none;font-size:.76rem;padding:.28rem .6rem;min-height:34px}
-.po-btn{font-weight:800; cursor:pointer;}
-.po-btn:hover{background:rgba(148,163,184,.09);color:#111827;text-decoration:none}
-.po-primary{background:#334155!important;border-color:#334155!important;color:#fff!important}
-.po-success{background:#15803d!important;border-color:#15803d!important;color:#fff!important}
-.po-success:hover{background:#166534!important;border-color:#166534!important}
-.po-info{background:#0ea5e9!important;border-color:#0ea5e9!important;color:#fff!important}
-.po-info:hover{background:#0284c7!important}
-.po-wa{background:#25d366!important;border-color:#25d366!important;color:#fff!important}
-.po-wa:hover{background:#16a34a!important;border-color:#16a34a!important;color:#fff!important}
-.po-wa-sent{background:#ecfdf5!important;border-color:#86efac!important;color:#15803d!important}
-.po-wa-sent:hover{background:#dcfce7!important;border-color:#4ade80!important;color:#166534!important}
-.po-status{font-weight:850;color:#334155;background:rgba(148,163,184,.08)}
-.po-status.approved{color:#166534;background:rgba(22,101,52,.08);border-color:rgba(22,101,52,.2)}
-.po-status.closed{color:#0f172a;background:rgba(15,23,42,.08);border-color:rgba(15,23,42,.2)}
-.po-status.cancelled{color:#991b1b;background:rgba(153,27,27,.08);border-color:rgba(153,27,27,.2)}
-.pay-badge{font-weight:850;color:#475569;background:rgba(148,163,184,.08)}
-.pay-badge.pay-paid{color:#166534;background:rgba(22,101,52,.08);border-color:rgba(22,101,52,.2)}
-.pay-badge.pay-partial{color:#a16207;background:rgba(234,179,8,.1);border-color:rgba(234,179,8,.25)}
-.pay-badge.pay-overpaid{color:#6d28d9;background:rgba(124,58,237,.1);border-color:rgba(124,58,237,.25)}
-.pay-badge.pay-unpaid{color:#64748b;background:rgba(148,163,184,.08)}
-.accounting-sync-group{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;margin-top:.3rem}
-.accounting-sync{display:inline-flex;align-items:center;gap:.22rem;border:1px solid;border-radius:999px;padding:.12rem .42rem;font-size:.62rem;font-weight:800;line-height:1.2;white-space:nowrap}
-.accounting-sync.is-posted{color:#15803d;background:rgba(22,163,74,.08);border-color:rgba(22,163,74,.24)}
-.accounting-sync.is-pending{color:#a16207;background:rgba(234,179,8,.1);border-color:rgba(234,179,8,.28)}
-.accounting-sync.is-neutral{color:#64748b;background:rgba(148,163,184,.08);border-color:rgba(148,163,184,.24)}
-.accounting-sync-link{color:#475569;font-size:.66rem;font-weight:750;text-decoration:none}
-.accounting-sync-link:hover{color:#334155;text-decoration:underline}
-body[data-theme="dark"] .accounting-sync.is-posted{color:#86efac;background:rgba(22,163,74,.16);border-color:rgba(74,222,128,.32)}
-body[data-theme="dark"] .accounting-sync.is-pending{color:#fcd34d;background:rgba(234,179,8,.16);border-color:rgba(250,204,21,.32)}
-body[data-theme="dark"] .accounting-sync.is-neutral{color:#cbd5e1;background:rgba(148,163,184,.12);border-color:rgba(148,163,184,.3)}
-body[data-theme="dark"] .accounting-sync-link{color:#cbd5e1}
-.po-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.55rem;margin-bottom:.65rem}
-.po-card{background:var(--card,#fff);border:1px solid rgba(148,163,184,.18);border-radius:8px;overflow:hidden;margin-bottom:.65rem}
-.po-kpi{padding:.65rem .75rem}
-.po-label{font-size:.72rem;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.02em}
-.po-value{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1.18rem;font-weight:900;color:#111827;margin-top:.12rem}
-.po-head{display:flex;align-items:center;gap:.55rem;justify-content:space-between;padding:.7rem .85rem;border-bottom:1px solid rgba(148,163,184,.12)}
-.po-title{font-weight:900;color:#334155}
-.po-muted{color:#64748b;font-size:.8rem}
-.po-body{padding:.75rem .85rem}
-.po-empty{padding:1.6rem 1rem;text-align:center;color:#64748b;font-size:.84rem}
-.po-table-wrap{overflow:auto;border:1px solid rgba(148,163,184,.16);border-radius:8px}
-.po-table{width:100%;border-collapse:collapse}
-.po-table th,.po-table td{padding:.55rem .65rem;border-bottom:1px solid rgba(148,163,184,.12);vertical-align:middle}
-.po-table th{text-align:left;font-size:.72rem;color:#64748b;font-weight:900;text-transform:uppercase;letter-spacing:.02em;background:rgba(148,163,184,.04)}
-.po-table td{font-size:.86rem;color:#334155}
-.po-code-cell{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:900;color:#111827}
-.po-name{color:#64748b;font-size:.8rem;margin-top:.08rem}
-.po-r{text-align:right}
-.po-total td{font-weight:900;color:#111827;background:rgba(148,163,184,.04)}
-.po-unit-value{font-weight:800;color:#334155;white-space:nowrap}
-.po-unit-conversion{color:#64748b;font-size:.74rem;line-height:1.35;white-space:nowrap}
-.po-unit-conversion strong{color:#475569;font-weight:800}
-body[data-theme="dark"] .po-unit-value{color:#e2e8f0}
-body[data-theme="dark"] .po-unit-conversion{color:#94a3b8}
-body[data-theme="dark"] .po-unit-conversion strong{color:#cbd5e1}
-.po-tabs{display:flex;gap:.25rem;margin-bottom:.65rem;border-bottom:1px solid rgba(148,163,184,.18);flex-wrap:wrap}
-.po-tab{appearance:none;display:inline-flex;align-items:center;gap:.4rem;border:none;background:transparent;color:#64748b;font-weight:800;font-size:.82rem;padding:.55rem .8rem;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
-.po-tab:hover{color:#334155}
-.po-tab.active{color:#111827;border-bottom-color:#334155}
-.po-tab-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.35rem;height:1.35rem;padding:0 .3rem;border-radius:999px;background:rgba(148,163,184,.16);color:#475569;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.7rem;font-weight:900}
-.po-tab.active .po-tab-count{background:#334155;color:#fff}
-.po-tabpane{display:none}
-.po-tabpane.active{display:block}
-.po-tabpane .po-card{margin-bottom:0}
-.po-workflow{margin:0 0 .8rem;padding:.85rem 1rem;background:var(--card,#fff);border:1px solid rgba(148,163,184,.18);border-radius:9px;overflow-x:auto}
-.po-workflow-list{display:flex;align-items:flex-start;min-width:650px;margin:0;padding:0;list-style:none}
-.po-workflow-step{position:relative;display:flex;flex:1;min-width:125px;flex-direction:column;align-items:center;gap:.35rem;color:#94a3b8;text-align:center;font-size:.7rem;font-weight:800}
-.po-workflow-step:not(:last-child)::after{content:'';position:absolute;top:11px;left:calc(50% + 12px);right:calc(-50% + 12px);height:2px;background:rgba(148,163,184,.24)}
-.po-workflow-dot{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:2px solid rgba(148,163,184,.35);border-radius:999px;background:var(--card,#fff);font-size:.68rem;line-height:1}
-.po-workflow-step.is-done{color:#15803d}
-.po-workflow-step.is-done .po-workflow-dot{border-color:#22c55e;background:#22c55e;color:#fff}
-.po-workflow-step.is-done:not(:last-child)::after{background:rgba(34,197,94,.55)}
-.po-workflow-step.is-current{color:#1d4ed8}
-.po-workflow-step.is-current .po-workflow-dot{border-color:#2563eb;background:#eff6ff;color:#1d4ed8;box-shadow:0 0 0 4px rgba(37,99,235,.1)}
-.po-workflow-step.is-cancelled{color:#b91c1c}
-.po-workflow-step.is-cancelled .po-workflow-dot{border-color:#ef4444;background:#fef2f2;color:#b91c1c}
-.po-workflow-label{white-space:nowrap}
-.po-workflow-help{margin-top:.15rem;color:#64748b;font-size:.72rem;font-weight:500;text-align:center}
-body[data-theme="dark"] .po-workflow-dot{background:var(--card,#0f172a)}
-body[data-theme="dark"] .po-workflow-step.is-current .po-workflow-dot{background:rgba(37,99,235,.18);color:#bfdbfe}
-body[data-theme="dark"] .po-workflow-help{color:#94a3b8}
-
-/* Payment modal contract: quiet hierarchy, shared GFID roles, and a compact form. */
-#modalAddPayment{
-  --payment-brand:var(--gf-color-brand,#5b5ce2);
-  --payment-brand-strong:var(--gf-color-brand-strong,#4142bb);
-  --payment-ink:var(--gf-color-content,#101828);
-  --payment-muted:var(--gf-color-muted,#667085);
-  --payment-line:var(--gf-color-line,#e4e7ec);
-  --payment-surface:var(--gf-color-surface,#fff);
-  --payment-soft:var(--gf-color-surface-muted,#f2f4f7);
-}
-#modalAddPayment .modal-dialog{max-width:660px;margin-block:.75rem}
-#modalAddPayment .payment-modal-content{overflow:hidden;border:1px solid var(--payment-line);border-radius:18px;background:var(--payment-surface);box-shadow:0 24px 60px rgba(48,49,125,.16)}
-#modalAddPayment .payment-modal-header{display:grid;grid-template-columns:38px minmax(0,1fr) 40px;align-items:start;gap:.7rem;padding:1rem 1.2rem;border-bottom:1px solid var(--payment-line);background:color-mix(in srgb,var(--payment-soft) 60%,var(--payment-surface))}
-#modalAddPayment .payment-modal-icon{display:grid;width:38px;height:38px;place-items:center;border-radius:12px;color:var(--payment-brand-strong);background:#eeefff;font-size:.9rem}
-#modalAddPayment .payment-modal-kicker{margin-top:.04rem;color:var(--payment-brand-strong);font-size:.6rem;font-weight:850;letter-spacing:.1em;text-transform:uppercase}
-#modalAddPayment .payment-modal-header .modal-title{margin:.16rem 0 0;color:var(--payment-ink);font-size:1.02rem;font-weight:850;letter-spacing:-.035em}
-#modalAddPayment .payment-modal-subtitle{max-width:520px;margin:.24rem 0 0;color:var(--payment-muted);font-size:.69rem;line-height:1.45}
-#modalAddPayment .payment-modal-header .btn-close{grid-column:3;width:40px;height:40px;margin-top:-.15rem;padding:.75rem;border-radius:9px}
-#modalAddPayment .payment-modal-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem;margin-top:.85rem;padding-top:.8rem;border-top:1px solid rgba(148,163,184,.18)}
-#modalAddPayment .payment-modal-stat{min-width:0;padding:.48rem .58rem;border:1px solid rgba(148,163,184,.18);border-radius:10px;background:rgba(255,255,255,.58)}
-#modalAddPayment .payment-modal-stat-label{display:block;overflow:hidden;color:var(--payment-muted);font-size:.58rem;font-weight:800;letter-spacing:.045em;text-overflow:ellipsis;text-transform:uppercase;white-space:nowrap}
-#modalAddPayment .payment-modal-stat-value{display:block;margin-top:.18rem;overflow:hidden;color:var(--payment-ink);font-size:.78rem;font-weight:850;text-overflow:ellipsis;white-space:nowrap}
-#modalAddPayment .payment-modal-body{padding:1rem 1.2rem 1.1rem;background:var(--payment-surface)}
-#modalAddPayment .payment-modal-note{display:flex;align-items:flex-start;gap:.55rem;margin-bottom:.9rem;padding:.65rem .72rem;border:1px solid #b2ddff;border-radius:10px;color:#175cd3;background:#eff8ff;font-size:.68rem;line-height:1.45}
-#modalAddPayment .payment-modal-note-icon{display:grid;flex:0 0 auto;width:25px;height:25px;place-items:center;border-radius:8px;background:#dbeafe;color:#1d4ed8}
-#modalAddPayment .payment-modal-note-label{display:block;margin-bottom:.08rem;font-size:.6rem;font-weight:850;letter-spacing:.06em;text-transform:uppercase}
-#modalAddPayment .payment-modal-note-copy{display:block}
-#modalAddPayment .payment-modal-form{display:grid;gap:.85rem}
-#modalAddPayment .payment-modal-field{min-width:0}
-#modalAddPayment .payment-modal .form-label,
-#modalAddPayment .form-label{display:block;margin-bottom:.3rem;color:var(--payment-ink);font-size:.65rem;font-weight:760}
-#modalAddPayment .form-control,#modalAddPayment .form-select{min-height:40px;border-color:#d0d5dd;border-radius:9px;color:var(--payment-ink);background:var(--payment-surface);font-size:.73rem;box-shadow:none}
-#modalAddPayment .form-control:focus,#modalAddPayment .form-select:focus{border-color:var(--payment-brand);box-shadow:0 0 0 3px rgba(91,92,226,.12)}
-#modalAddPayment .form-control:disabled,#modalAddPayment .form-select:disabled{color:var(--payment-muted);background:var(--payment-soft)}
-#modalAddPayment .form-text{margin-top:.25rem;color:var(--payment-muted);font-size:.61rem;line-height:1.4}
-#modalAddPayment .input-group-text{border-color:#d0d5dd;color:var(--payment-muted);background:var(--payment-soft);font-size:.72rem}
-#modalAddPayment #btnFillRemaining{min-width:84px;border-color:#d0d5dd;color:var(--payment-brand-strong);background:var(--payment-surface);font-size:.67rem;font-weight:750}
-#modalAddPayment #btnFillRemaining:hover,#modalAddPayment #btnFillRemaining:focus-visible{border-color:#b9baf4;color:var(--payment-brand-strong);background:#f8f8ff}
-#modalAddPayment .payment-modal-alert{margin:0 0 .75rem;padding:.58rem .7rem;border-radius:9px;font-size:.65rem;line-height:1.45}
-#modalAddPayment .payment-modal-alert-info{border:1px solid #b2ddff;color:#175cd3;background:#eff8ff}
-#modalAddPayment .payment-modal-alert-warning{border:1px solid #fedf89;color:#a15c07;background:#fffaeb}
-#modalAddPayment .payment-modal-error{font-size:.64rem!important}
-#modalAddPayment .payment-modal-footer{display:flex;align-items:center;justify-content:flex-end;gap:.55rem;padding:.78rem 1.2rem;border-top:1px solid var(--payment-line);background:rgba(252,252,253,.96);box-shadow:0 -8px 18px rgba(16,24,40,.04);backdrop-filter:blur(8px)}
-#modalAddPayment .payment-modal-footer .btn{min-height:40px;border-radius:10px;font-size:.7rem;font-weight:780}
-#modalAddPayment .payment-modal-footer .btn-outline-secondary{border-color:#d0d5dd;color:#475467;background:var(--payment-surface)}
-#modalAddPayment .payment-modal-footer .btn-outline-secondary:hover,#modalAddPayment .payment-modal-footer .btn-outline-secondary:focus-visible{border-color:#b9baf4;color:var(--payment-brand-strong);background:#f8f8ff}
-#modalAddPayment .payment-modal-footer .btn-primary{border-color:var(--payment-brand);background:var(--payment-brand);box-shadow:0 7px 14px rgba(91,92,226,.2)}
-#modalAddPayment .payment-modal-footer .btn-primary:hover,#modalAddPayment .payment-modal-footer .btn-primary:focus-visible{border-color:var(--payment-brand-strong);background:var(--payment-brand-strong);box-shadow:0 9px 18px rgba(65,66,187,.24)}
-#modalAddPayment .payment-modal-footer .btn:disabled{cursor:not-allowed;opacity:.55;box-shadow:none}
-body[data-theme="dark"] #modalAddPayment .payment-modal-content,
-body[data-theme="dark"] #modalAddPayment .payment-modal-body{border-color:#334155;background:#0f172a}
-body[data-theme="dark"] #modalAddPayment .payment-modal-header,
-body[data-theme="dark"] #modalAddPayment .payment-modal-footer{border-color:#334155;background:#111827}
-body[data-theme="dark"] #modalAddPayment .payment-modal-icon{color:#c4b5fd;background:rgba(91,92,226,.22)}
-body[data-theme="dark"] #modalAddPayment .payment-modal-stat{border-color:#334155;background:#111827}
-body[data-theme="dark"] #modalAddPayment .payment-modal-note{border-color:#1e40af;color:#bfdbfe;background:#172554}
-body[data-theme="dark"] #modalAddPayment .payment-modal-note-icon{color:#bfdbfe;background:#1e3a8a}
-body[data-theme="dark"] #modalAddPayment .form-control,
-body[data-theme="dark"] #modalAddPayment .form-select{border-color:#475569;color:#f8fafc;background:#0f172a}
-body[data-theme="dark"] #modalAddPayment .form-control::placeholder{color:#94a3b8}
-body[data-theme="dark"] #modalAddPayment .input-group-text{border-color:#475569;color:#cbd5e1;background:#1e293b}
-body[data-theme="dark"] #modalAddPayment #btnFillRemaining,
-body[data-theme="dark"] #modalAddPayment .payment-modal-footer .btn-outline-secondary{border-color:#475569;color:#c7d2fe;background:#0f172a}
-body[data-theme="dark"] #modalAddPayment .payment-modal-alert-info{border-color:#1e40af;color:#bfdbfe;background:#172554}
-body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-color:#92400e;color:#fcd34d;background:#451a03}
-@media(max-width:767px){
-  #modalAddPayment .modal-dialog{margin:.5rem}
-  #modalAddPayment .payment-modal-header{grid-template-columns:36px minmax(0,1fr) 40px;padding:.9rem}
-  #modalAddPayment .payment-modal-body{padding:.9rem}
-  #modalAddPayment .payment-modal-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #modalAddPayment .payment-modal-stat:last-child{grid-column:1 / -1}
-  #modalAddPayment .payment-modal-footer{align-items:stretch;flex-direction:column-reverse;padding:.75rem .9rem}
-  #modalAddPayment .payment-modal-footer .btn{width:100%;min-height:44px}
-}
-@media(prefers-reduced-motion:reduce){#modalAddPayment *{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
-
-@media(max-width:860px){
-  .po-wrap{padding:.5rem .5rem 3.5rem}
-  .po-topbar{padding:.5rem}
-  .po-code{flex:1;min-width:150px;font-size:1.02rem}
-  .po-supplier{display:none;}
-  .po-topbar .po-pill:not(.po-status),.po-hide-mobile{display:none}
-  .po-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
-  .po-kpi{padding:.58rem .62rem}
-  .po-value{font-size:1.08rem}
-  .po-head{padding:.65rem .7rem}
-  .po-body{padding:.65rem .7rem}
-  .po-table-wrap{border:none;border-radius:0;overflow:visible}
-  .po-table,.po-table tbody,.po-table tr,.po-table td{display:block;width:100%}
-  .po-table thead{display:none}
-  .po-table tr{border:1px solid rgba(148,163,184,.16);border-radius:8px;margin-bottom:.45rem;padding:.55rem .6rem;background:var(--card,#fff)}
-  .po-table td{border:0;padding:0}
-  .po-table td[data-label]{display:grid;grid-template-columns:7.2rem minmax(0,1fr);gap:.55rem;align-items:baseline;margin-top:.35rem}
-  .po-table td[data-label]::before{content:attr(data-label);color:#94a3b8;font-size:.64rem;font-weight:900;letter-spacing:.05em;text-transform:uppercase}
-  .po-table td[data-label] > *{min-width:0}
-  .po-table td.item-cell{display:block}
-  .po-table td.item-cell::before{display:none}
-  .po-table td.po-r{text-align:left;margin-top:.35rem}
-  .po-table td.progress-cell { margin-top: .5rem; padding-top: .5rem; border-top: 1px dashed rgba(148,163,184,.3); }
-  .po-total{display:none!important}
-  .po-workflow{overflow-x:visible;padding:.75rem .55rem}
-  .po-workflow-list{min-width:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.2rem}
-  .po-workflow-step{min-width:0;font-size:.62rem;line-height:1.2}
-  .po-workflow-step:not(:last-child)::after{top:10px;left:calc(50% + 10px);right:calc(-50% + 10px)}
-  .po-workflow-dot{width:22px;height:22px;font-size:.62rem}
-  .po-workflow-label{white-space:normal;overflow-wrap:anywhere}
-  .po-workflow-help{font-size:.68rem}
-}
-.mono {
-    font-variant-numeric: tabular-nums;
-    font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono";
-}
-/* Utility */
-.badge-posted { background:rgba(22,163,74,.12);color:#15803d;border-color:rgba(22,163,74,.6); border: 1px solid; border-radius: 999px; padding: 0.15rem 0.5rem; font-size: 0.72rem; }
-.badge-draft { background:rgba(148,163,184,.12);color:#64748b;border-color:rgba(148,163,184,.5); border: 1px solid; border-radius: 999px; padding: 0.15rem 0.5rem; font-size: 0.72rem; }
-</style>
+    <link rel="stylesheet" href="{{ asset('css/po-show.css') }}">
 @endpush
 
 @section('content')
@@ -360,6 +148,7 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
 
         // apply DP guard
         $canApplyDp = $canPay && $hasAp && $dpAvailable > 0 && $apOutstanding > 0;
+        $canReceiveAction = $user && ($user->isOwner() || $isAdmin) && $order->isReceivableForGrn() && $status !== 'cancelled' && ($canCreateGrn ?? true);
         $maxApplyDp = max(0, round(min($dpAvailable, $apOutstanding), 2));
 
         // Status UI harus menjawab pertanyaan akuntansi yang benar: apakah
@@ -440,8 +229,8 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
     @endphp
 
     
-<div class="po-topbar">
-    <a href="{{ route('purchasing.purchase_orders.index') }}" class="po-btn" title="Kembali"><i class="bi bi-arrow-left"></i> Kembali</a>
+<div class="po-page">
+<header class="po-topbar">
     
     @php
        $statusBadgeClass = match($status) {
@@ -458,61 +247,64 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
        };
     @endphp
     
-    <span class="po-code">{{ $order->code }}</span>
-    <span class="po-supplier d-none d-md-inline">{{ optional($order->supplier)->name ?? 'Purchase Order' }}</span>
-    <span class="po-pill po-status {{ $statusBadgeClass }}">{{ $statusLabel }}</span>
-    @if ($canSeeMoney)
-        <span class="po-pill {{ $payBadgeClass }}">{{ $payStatusLabel }}</span>
-    @endif
+    <div class="po-heading">
+        <h1>{{ $order->code }}</h1>
+        <div class="po-meta">
+            <span>{{ optional($order->supplier)->name ?? 'Purchase Order' }}</span>
+            <span aria-hidden="true">·</span>
+            <time datetime="{{ $order->date?->toDateString() }}">{{ id_day($order->date) }}</time>
+            <span class="po-pill po-status {{ $statusBadgeClass }}">{{ $statusLabel }}</span>
+            @if ($canSeeMoney)
+                <span class="po-pill {{ $payBadgeClass }}">{{ $payStatusLabel }}</span>
+            @endif
+        </div>
+    </div>
+    <a href="{{ route('purchasing.purchase_orders.index') }}" class="po-btn po-back" aria-label="Kembali ke daftar PO" title="Kembali ke daftar PO"><i class="bi bi-arrow-left" aria-hidden="true"></i><span>Kembali</span></a>
+    <div class="po-actions">
     @if ($canManagePayments && ($canApplySupplierLoan ?? false))
-        <button type="button" class="po-btn po-info" data-bs-toggle="modal" data-bs-target="#modalApplySupplierLoan" title="Alokasikan saldo pinjaman supplier ke PO">
-            <i class="bi bi-person-check d-inline-block d-md-none"></i>
-            <span class="d-none d-md-inline">Alokasi Pinjaman</span>
+        <button type="button" class="po-btn" data-bs-toggle="modal" data-bs-target="#modalApplySupplierLoan" title="Alokasikan saldo pinjaman supplier ke PO">
+            <i class="bi bi-person-check" aria-hidden="true"></i><span>Alokasi</span>
         </button>
     @endif
     
     @if ($order->isLocked())
-        <span class="po-pill po-status" style="background:rgba(245,158,11,.1);color:#92400e;border:1px solid rgba(245,158,11,.3);" title="{{ $order->lock_reason }} ({{ optional($order->locked_at)->format('d/m/Y H:i') }})"><i class="bi bi-lock-fill"></i> Locked</span>
+        <span class="po-pill" title="{{ $order->lock_reason }} ({{ optional($order->locked_at)->format('d/m/Y H:i') }})"><i class="bi bi-lock-fill" aria-hidden="true"></i> Terkunci</span>
     @endif
     
-    <span class="po-spacer"></span>
-
     {{-- PRIMARY ACTIONS --}}
     @if ($canManagePayments && $canOpenPayment)
         @if ($canApplyDp)
-            <button type="button" class="po-btn po-success" data-bs-toggle="modal" data-bs-target="#modalApplyDp" title="Offset DP ke Hutang AP">
-                <i class="bi bi-arrow-left-right d-inline-block d-md-none"></i>
-                <span class="d-none d-md-inline">Offset DP</span>
+            <button type="button" class="po-btn" data-bs-toggle="modal" data-bs-target="#modalApplyDp" title="Offset DP ke Hutang AP">
+                <i class="bi bi-arrow-left-right" aria-hidden="true"></i><span>Offset DP</span>
             </button>
         @endif
-        <button type="button" class="po-btn {{ $canApplyDp ? 'po-primary' : 'po-success' }}" data-payment-type="{{ $canPaySettlement ? 'payment' : 'dp' }}" data-bs-toggle="modal" data-bs-target="#modalAddPayment" title="{{ $canPaySettlement ? 'Bayar hutang supplier' : 'Tambah uang muka supplier' }}">
-            <i class="bi bi-cash-coin d-inline-block d-md-none"></i>
-            <span class="d-none d-md-inline">{{ $paymentButtonLabel }}</span>
+        <button type="button" class="po-btn {{ $canReceiveAction ? '' : 'po-primary po-action-primary' }}" data-payment-type="{{ $canPaySettlement ? 'payment' : 'dp' }}" data-bs-toggle="modal" data-bs-target="#modalAddPayment" title="{{ $canPaySettlement ? 'Bayar hutang supplier' : 'Tambah uang muka supplier' }}">
+            <i class="bi bi-cash-coin" aria-hidden="true"></i><span>{{ $canPaySettlement ? 'Bayar' : 'Tambah DP' }}</span>
         </button>
     @endif
     
     {{-- Terima (buat GRN) --}}
-    @if ($user && ($user->isOwner() || $isAdmin) && $order->isReceivableForGrn() && $status !== 'cancelled' && ($canCreateGrn ?? true))
-         <a href="{{ route('purchasing.purchase_receipts.create_from_order', $order->id) }}" class="po-btn po-info" title="Terima Barang"><i class="bi bi-box-seam d-inline-block d-md-none"></i> <span class="d-none d-md-inline">Terima</span></a>
+    @if ($canReceiveAction)
+         <a href="{{ route('purchasing.purchase_receipts.create_from_order', $order->id) }}" class="po-btn po-primary po-action-primary" title="Terima Barang"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Terima barang</span></a>
     @endif
 
     @if ($canSendWhatsapp && $supplierPhone !== '')
         <a href="{{ route('whatsapp.messages.compose.purchase_order', $order->id) }}"
-           class="po-btn {{ $lastWhatsappMessage ? 'po-wa-sent' : 'po-wa' }}"
+           class="po-btn"
            title="{{ $lastWhatsappMessage ? 'Sudah dikirim pada ' . optional($lastWhatsappMessage->sent_at)->format('d/m/Y H:i') . '. Klik untuk kirim ulang.' : 'Review dan kirim ke supplier via WhatsApp' }}">
             <i class="bi {{ $lastWhatsappMessage ? 'bi-check-circle-fill' : 'bi-whatsapp' }}"></i>
-            <span class="d-none d-md-inline">{{ $lastWhatsappMessage ? 'Sudah dikirim' : 'WA Supplier' }}</span>
+            <span>{{ $lastWhatsappMessage ? 'Terkirim' : 'WA Supplier' }}</span>
         </a>
     @elseif ($canSendWhatsapp)
         <button type="button" class="po-btn" disabled title="Nomor WhatsApp supplier belum diisi">
             <i class="bi bi-whatsapp"></i>
-            <span class="d-none d-md-inline">WA Supplier</span>
+            <span>WA Supplier</span>
         </button>
     @endif
 
     {{-- Opsi Lainnya --}}
     <div class="dropdown d-inline-block">
-        <button class="po-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Opsi Lainnya"><i class="bi bi-three-dots-vertical"></i></button>
+        <button class="po-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Opsi lainnya" title="Opsi lainnya"><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
         <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0" style="font-size: .85rem; border-radius: 12px; padding: .5rem 0;">
             @if ($canSeeMoney)
                 <li>
@@ -594,14 +386,9 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
         </ul>
     </div>
 </div>
+</header>
 
 <div class="po-wrap">
-    <div class="po-document-date-row" aria-label="Tanggal dokumen PO">
-        <i class="bi bi-calendar3" aria-hidden="true"></i>
-        <span class="po-document-date-label">Tanggal dokumen</span>
-        <strong>{{ id_day($order->date) }}</strong>
-    </div>
-
     <nav class="po-workflow" aria-label="Tahapan Purchase Order">
         <ol class="po-workflow-list">
             @foreach ($workflowSteps as $stepIndex => $step)
@@ -617,132 +404,74 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                 </li>
             @endforeach
         </ol>
-        <div class="po-workflow-help">
-            @if ($status === 'cancelled')
-                PO dibatalkan dan tidak dapat dilanjutkan ke penerimaan.
-            @elseif ($status === 'draft' && config('purchasing.po_approval_enabled', false))
-                PO masih Draft. Approve PO terlebih dahulu sebelum membuat GRN.
-            @elseif ($draftGrns->isNotEmpty())
-                GRN Draft belum mengubah stok atau jurnal. Post atau hapus draft setelah penerimaan diverifikasi.
-            @elseif (!$hasAp)
-                Hutang AP baru terbentuk setelah GRN diposting.
-            @elseif ($workflowCurrent === ($approvalEnabled ? 3 : 2) && $apUiStatus !== 'ap_paid')
-                Barang sudah diterima; lanjutkan pembayaran untuk menutup hutang.
-            @else
-                Ikuti tahapan dari kiri ke kanan sampai PO ditutup.
-            @endif
-        </div>
     </nav>
 
-    @if ($status === 'draft' && config('purchasing.po_approval_enabled', false))
-        <div class="alert alert-warning d-flex align-items-start gap-2 mb-3 mt-2 py-2 px-3" style="font-size:.84rem;">
-            <i class="bi bi-shield-exclamation mt-1" aria-hidden="true"></i>
-            <div>
-                <strong>PO belum aktif untuk penerimaan.</strong>
-                Dokumen ini masih Draft. Periksa supplier, item, qty, harga, dan total; setelah benar gunakan <b>Opsi Lainnya → Approve PO</b>.
-            </div>
-        </div>
-    @endif
-
-    @if ($staleDraftGrns->isNotEmpty())
-        <div class="alert alert-warning d-flex align-items-start gap-2 mb-3 mt-2 py-2 px-3" style="font-size:.84rem;">
-            <i class="bi bi-hourglass-split mt-1" aria-hidden="true"></i>
-            <div>
-                <strong>{{ $staleDraftGrns->count() }} Draft GRN belum selesai.</strong>
-                Draft lebih dari {{ $staleDraftDays }} hari belum mengubah stok/jurnal, tetapi sementara mengunci line PO. Buka detail GRN untuk post atau hapus draft.
-            </div>
-        </div>
-    @endif
-
-    @if ($canSeeMoney && $hasAp && $dpAvailable > 0.0001 && $apOutstanding > 0.0001)
-        <div class="alert alert-warning d-flex align-items-start gap-2 mb-3 mt-2 py-2 px-3" style="font-size:.84rem;">
-            <i class="bi bi-exclamation-triangle-fill mt-1" aria-hidden="true"></i>
-            <div>
-                <strong>DP belum mengurangi hutang.</strong>
-                Tersedia <span class="mono">{{ rupiah($dpAvailable) }}</span> untuk di-offset ke hutang AP
-                <span class="mono">{{ $formatPaymentMoney($apOutstanding) }}</span>.
-                Gunakan tombol <b>Offset DP</b>; aksi ini tidak mengeluarkan uang baru.
-            </div>
-        </div>
-    @endif
-
-    @if (($status === 'approved' || !$approvalEnabled) && ($order->received_status ?? 'not_received') === 'partial' && ($order->payment_status ?? 'unpaid') === 'paid')
-        <div class="alert alert-warning d-flex align-items-center mb-3 mt-2" style="font-size: .85rem;">
-            <i class="bi bi-info-circle-fill me-2 fs-5"></i>
-            <div>
-                <strong>Informasi Penerimaan Sebagian:</strong> Terdapat barang yang tidak lengkap/di-reject pada PO ini, namun tagihan untuk barang yang diterima sudah lunas. Jika tidak ada penerimaan lanjutan dari Supplier, Anda dapat menutup transaksi ini dengan memilih <b>Opsi Lainnya > Tutup Paksa PO</b>.
-            </div>
-        </div>
-    @endif
-    
-    <div class="po-grid mt-2">
-        <div class="po-card po-kpi">
-            <div class="po-label">Item Batch</div>
-            <div class="po-value">
-                {{ $order->lines->count() }} <span class="po-muted" style="font-size:.8rem;font-weight:500;">Tipe</span>
-                @if ($totalQty !== null)
-                    <span class="po-muted mx-1 fw-normal" style="opacity:.4;">•</span>
-                    {{ decimal_id($totalQty, 2) }} <span class="po-muted" style="font-size:.8rem;font-weight:500;">{{ $totalQtyUnit }}</span>
-                @elseif ($totalQtyUnit)
-                    <span class="po-muted mx-1 fw-normal" style="opacity:.4;">•</span>
-                    <span class="po-muted" style="font-size:.8rem;font-weight:500;">Satuan {{ $totalQtyUnit }}</span>
-                @endif
-            </div>
-        </div>
-        @if ($canSeeMoney)
-        <div class="po-card po-kpi">
-            <div class="po-label">Total PO</div>
-            <div class="po-value">{{ rupiah($poGrandTotal) }}</div>
-        </div>
-        <div class="po-card po-kpi">
-            <div class="po-label">Nilai Barang Diterima</div>
-            <div class="po-value">{{ rupiah($grnPostedTotal) }}</div>
-        </div>
-        <div class="po-card po-kpi">
-            <div class="po-label">Dana Dibayar</div>
-            <div class="po-value" style="color:#15803d;">{{ $formatPaymentMoney($paidAmount) }}</div>
-            <div class="po-muted" style="font-size:.7rem;">DP + pelunasan</div>
-        </div>
-        <div class="po-card po-kpi">
-            <div class="po-label">DP Belum Dipakai</div>
-            <div class="po-value" style="color:{{ $dpAvailable > 0.0001 ? '#b45309' : '#15803d' }};">{{ $formatPaymentMoney($dpAvailable) }}</div>
-            <div class="po-muted" style="font-size:.7rem;">belum mengurangi hutang</div>
-        </div>
-        <div class="po-card po-kpi">
-            <div class="po-label">Hutang AP Tersisa</div>
-            @if ($hasAp)
-                <div class="po-value" style="color:{{ $apOutstanding > 0.0001 ? '#b91c1c' : '#15803d' }};">{{ $formatPaymentMoney($payStatus === 'overpaid' ? $supplierReceivable : $apOutstanding) }}</div>
-                <div class="po-muted" style="font-size:.7rem;">GRN − payment − offset</div>
-            @else
-                <div class="po-value" style="color:#64748b;">—</div>
-                <div class="po-muted" style="font-size:.7rem;">Belum terbentuk · post GRN dulu</div>
-            @endif
-        </div>
-        @else
-        <div class="po-card po-kpi">
-            <div class="po-label">Status</div>
-            <div class="po-value" style="font-size:1rem">{{ $statusLabel }}</div>
-        </div>
+    @if (($status === 'draft' && $approvalEnabled) || $staleDraftGrns->isNotEmpty() || ($canSeeMoney && $hasAp && $dpAvailable > 0.0001 && $apOutstanding > 0.0001) || (($status === 'approved' || !$approvalEnabled) && ($order->received_status ?? 'not_received') === 'partial' && ($order->payment_status ?? 'unpaid') === 'paid'))
+    <div class="po-notices" aria-live="polite">
+        @if ($status === 'draft' && $approvalEnabled)
+            <div class="po-notice"><i class="bi bi-shield-exclamation" aria-hidden="true"></i><span>Periksa PO, lalu pilih <strong>Approve PO</strong> pada Opsi lainnya sebelum menerima barang.</span></div>
+        @endif
+        @if ($staleDraftGrns->isNotEmpty())
+            <div class="po-notice"><i class="bi bi-hourglass-split" aria-hidden="true"></i><span><strong>{{ $staleDraftGrns->count() }} draft GRN</strong> lebih dari {{ $staleDraftDays }} hari. Selesaikan dari tab Penerimaan.</span></div>
+        @endif
+        @if ($canSeeMoney && $hasAp && $dpAvailable > 0.0001 && $apOutstanding > 0.0001)
+            <div class="po-notice"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span>DP {{ rupiah($dpAvailable) }} belum mengurangi hutang. Gunakan <strong>Offset DP</strong>.</span></div>
+        @endif
+        @if (($status === 'approved' || !$approvalEnabled) && ($order->received_status ?? 'not_received') === 'partial' && ($order->payment_status ?? 'unpaid') === 'paid')
+            <div class="po-notice"><i class="bi bi-info-circle" aria-hidden="true"></i><span>Penerimaan masih sebagian dan tagihan sudah lunas. Jika tidak ada kiriman lanjutan, pilih <strong>Tutup Paksa PO</strong>.</span></div>
         @endif
     </div>
+    @endif
 
-    <div class="po-tabs" role="tablist">
-        <button type="button" class="po-tab active" data-tab="item">Rincian Barang <span class="po-tab-count">{{ $order->lines->count() }}</span></button>
+    <div class="po-grid" aria-label="Ringkasan PO">
+        <div class="po-card po-kpi">
+            <div class="po-label">Barang</div>
+            <div class="po-value">{{ $order->lines->count() }} item</div>
+            @if ($totalQty !== null)
+                <div class="po-muted">{{ decimal_id($totalQty, 2) }} {{ $totalQtyUnit }}</div>
+            @elseif ($totalQtyUnit)
+                <div class="po-muted">Satuan {{ $totalQtyUnit }}</div>
+            @endif
+        </div>
+        @if ($canSeeMoney)
+            <div class="po-card po-kpi"><div class="po-label">Total PO</div><div class="po-value">{{ rupiah($poGrandTotal) }}</div></div>
+            <div class="po-card po-kpi"><div class="po-label">Diterima</div><div class="po-value">{{ rupiah($grnPostedTotal) }}</div></div>
+            <div class="po-card po-kpi">
+                <div class="po-label">Sisa hutang</div>
+                <div class="po-value {{ $hasAp ? ($apOutstanding > 0.0001 ? 'po-value--danger' : 'po-value--success') : '' }}">{{ $hasAp ? $formatPaymentMoney($payStatus === 'overpaid' ? $supplierReceivable : $apOutstanding) : '—' }}</div>
+                @unless ($hasAp)<div class="po-muted">Setelah GRN diposting</div>@endunless
+            </div>
+        @else
+            <div class="po-card po-kpi"><div class="po-label">Status</div><div class="po-value">{{ $statusLabel }}</div></div>
+        @endif
+    </div>
+    @if ($canSeeMoney)
+        <details class="po-details">
+            <summary>Rincian pembayaran</summary>
+            <div class="po-details-grid">
+                <div><span class="po-label">Dana dibayar</span><strong>{{ $formatPaymentMoney($paidAmount) }}</strong></div>
+                <div><span class="po-label">DP belum dipakai</span><strong>{{ $formatPaymentMoney($dpAvailable) }}</strong></div>
+                <div><span class="po-label">Status bayar</span><strong>{{ $payStatusLabel }}</strong></div>
+            </div>
+        </details>
+    @endif
+
+    <div class="po-tabs" role="tablist" aria-label="Detail PO">
+        <button type="button" class="po-tab active" id="po-tab-button-item" role="tab" aria-controls="po-tab-item" aria-selected="true" tabindex="0" data-tab="item">Barang <span class="po-tab-count">{{ $order->lines->count() }}</span></button>
         @if ($user && ($user->isOwner() || $isAdmin))
-        <button type="button" class="po-tab" data-tab="grn">Penerimaan (GRN) <span class="po-tab-count">{{ $grnCount }}</span></button>
+        <button type="button" class="po-tab" id="po-tab-button-grn" role="tab" aria-controls="po-tab-grn" aria-selected="false" tabindex="-1" data-tab="grn">Penerimaan <span class="po-tab-count">{{ $grnCount }}</span></button>
         @endif
         @if ($canSeeMoney && $activePaymentRows->count() > 0)
-        <button type="button" class="po-tab" data-tab="payments">Riwayat Bayar <span class="po-tab-count">{{ $activePaymentRows->count() }}</span></button>
+        <button type="button" class="po-tab" id="po-tab-button-payments" role="tab" aria-controls="po-tab-payments" aria-selected="false" tabindex="-1" data-tab="payments">Pembayaran <span class="po-tab-count">{{ $activePaymentRows->count() }}</span></button>
         @endif
     </div>
 
     {{-- TAB ITEM BARANG --}}
-    <div class="po-tabpane active" id="po-tab-item" role="tabpanel">
+    <div class="po-tabpane active" id="po-tab-item" role="tabpanel" aria-labelledby="po-tab-button-item" tabindex="0">
         <div class="po-card">
             <div class="po-head">
                 <div>
                     <div class="po-title">Barang Dipesan</div>
-                    <div class="po-muted">Ringkasan barang yang dipesan pada dokumen PO ini.</div>
                 </div>
             </div>
             <div class="po-body">
@@ -787,7 +516,7 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                                             {{-- MOBILE EXTRA INFO --}}
                                             <div class="d-md-none mt-1">
                                                 @if($canSeeMoney)
-                                                    <div style="font-size:.8rem;color:#475569;">{{ angka($line->unit_price) }} / {{ $line->effectivePurchaseUnit() }} × {{ decimal_id($line->qty, 2) }} = <b>{{ angka($lineSubtotal) }}</b></div>
+                                                    <div class="po-mobile-line-total">Subtotal <strong>{{ rupiah($lineSubtotal) }}</strong></div>
                                                 @endif
                                             </div>
                                         </td>
@@ -887,12 +616,11 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
 
     {{-- TAB GRN --}}
     @if ($user && ($user->isOwner() || $isAdmin))
-    <div class="po-tabpane" id="po-tab-grn" role="tabpanel">
+    <div class="po-tabpane" id="po-tab-grn" role="tabpanel" aria-labelledby="po-tab-button-grn" tabindex="0" hidden>
         <div class="po-card">
             <div class="po-head">
                 <div>
                     <div class="po-title">Penerimaan Barang (GRN)</div>
-                    <div class="po-muted">Daftar surat jalan yang telah diterbitkan untuk PO ini.</div>
                 </div>
             </div>
             <div class="po-body">
@@ -922,7 +650,7 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                                         $wh = $grn->warehouse ?? null;
                                     @endphp
                                     <tr>
-                                        <td class="po-code-cell" style="font-weight:normal;color:#64748b;">{{ $grn->date ? id_date($grn->date) : '-' }}</td>
+                                        <td class="po-code-cell" data-label="Tanggal">{{ $grn->date ? id_date($grn->date) : '-' }}</td>
                                         <td>
                                             <a href="{{ route('purchasing.purchase_receipts.show', $grn->id) }}" class="po-code-cell text-decoration-none" style="color:#0284c7;">{{ $grn->code ?? $grn->id }}</a>
                                             <div class="d-md-none mt-1">
@@ -938,18 +666,18 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                                             @endif
                                         </td>
                                         @if ($canSeeMoney)
-                                        <td class="po-r" style="font-weight:700;">{{ isset($grn->grand_total) ? rupiah($grn->grand_total) : '—' }}</td>
+                                        <td class="po-r" data-label="Total" style="font-weight:700;">{{ isset($grn->grand_total) ? rupiah($grn->grand_total) : '—' }}</td>
                                         @endif
-                                        <td style="text-align:center;">
+                                        <td data-label="Status">
                                             <span class="{{ $badgeStatusClass }}">{{ $statusLabelGRN }}</span>
                                         </td>
                                         <td class="po-r">
                                             <div class="d-flex justify-content-end gap-1">
-                                                <a href="{{ route('purchasing.purchase_receipts.show', $grn->id) }}" class="po-btn" style="min-height:28px;padding:.1rem .5rem;">Detail</a>
+                                                <a href="{{ route('purchasing.purchase_receipts.show', $grn->id) }}" class="po-btn">Detail</a>
                                                 @if (!$isPosted)
                                                     <form action="{{ route('purchasing.purchase_receipts.post', $grn->id) }}" method="POST" onsubmit="return confirm('Post GRN ini? Setelah di-post, stok akan ter-update.');">
                                                         @csrf
-                                                        <button type="submit" class="po-btn po-success" style="min-height:28px;padding:.1rem .5rem;">Post</button>
+                                                        <button type="submit" class="po-btn po-primary">Post</button>
                                                     </form>
                                                 @endif
                                             </div>
@@ -967,12 +695,11 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
 
     {{-- TAB PEMBAYARAN --}}
     @if ($canSeeMoney && $activePaymentRows->count() > 0)
-    <div class="po-tabpane" id="po-tab-payments" role="tabpanel">
+    <div class="po-tabpane" id="po-tab-payments" role="tabpanel" aria-labelledby="po-tab-button-payments" tabindex="0" hidden>
         <div class="po-card">
             <div class="po-head">
                 <div>
                     <div class="po-title">Riwayat Pembayaran</div>
-                <div class="po-muted">Pembayaran, DP, dan pemindahan DP ke hutang AP.</div>
                 </div>
             </div>
             <div class="po-body">
@@ -1004,9 +731,9 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                                     $mirrorPosted = $mirror && $mirror->posted_at && ! $mirror->voided_at;
                                 @endphp
                                 <tr>
-                                    <td class="po-code-cell" style="font-weight:normal;color:#64748b;">{{ $p->date ? id_date($p->date) : '-' }}</td>
-                                    <td><span class="po-pill" style="font-size:.7rem;padding:0 .4rem;">{{ $typeLabel }}</span></td>
-                                    <td>
+                                    <td class="po-code-cell" data-label="Tanggal">{{ $p->date ? id_date($p->date) : '-' }}</td>
+                                    <td data-label="Tipe"><span class="po-pill">{{ $typeLabel }}</span></td>
+                                    <td data-label="Metode">
                                         <div style="font-weight:700;">{{ $p->paymentMethod?->code ?? '-' }}</div>
                                         <div class="po-muted" style="font-size:.7rem;">{{ $p->paymentMethod?->name ?? '-' }}</div>
                                         <div class="accounting-sync-group" aria-label="Status posting akuntansi">
@@ -1020,7 +747,7 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                                             @endif
                                         </div>
                                     </td>
-                                    <td class="po-r" style="font-weight:700;">
+                                    <td class="po-r" data-label="Nominal" style="font-weight:700;">
                                         @if(in_array($type, ['dp_apply','loan_apply','return_apply']))
                                             <span style="color:#d97706;">{{ rupiah($p->amount) }}</span>
                                         @else
@@ -1031,7 +758,7 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                                     <td class="po-r">
                                         <form action="{{ route('purchasing.purchase_orders.payments.void', [$order->id, $p->id]) }}" method="POST" onsubmit="return confirm('Hapus/Void pembayaran ini?');">
                                             @csrf
-                                            <button type="submit" class="po-btn" style="color:#b91c1c;min-height:28px;padding:.1rem .5rem;"><i class="bi bi-trash"></i> Void</button>
+                                            <button type="submit" class="po-btn po-danger"><i class="bi bi-trash" aria-hidden="true"></i> Void</button>
                                         </form>
                                     </td>
                                 </tr>
@@ -1045,21 +772,42 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
     @endif
     
 </div>
+</div>{{-- /po-page --}}
 
 <script>
 (function(){
-    var tabs = document.querySelectorAll('.po-tab');
-    var panes = document.querySelectorAll('.po-tabpane');
-    function activate(name){
-        tabs.forEach(function(t){ t.classList.toggle('active', t.dataset.tab === name); });
-        panes.forEach(function(p){ p.classList.toggle('active', p.id === 'po-tab-' + name); });
+    var tabs = Array.from(document.querySelectorAll('.po-tab'));
+    var panes = Array.from(document.querySelectorAll('.po-tabpane'));
+    function activate(name, focus){
+        if (!tabs.some(function(t){ return t.dataset.tab === name; })) return;
+        tabs.forEach(function(t){
+            var active = t.dataset.tab === name;
+            t.classList.toggle('active', active);
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+            t.tabIndex = active ? 0 : -1;
+            if (active && focus) t.focus();
+        });
+        panes.forEach(function(p){
+            var active = p.id === 'po-tab-' + name;
+            p.classList.toggle('active', active);
+            p.hidden = !active;
+        });
         try { history.replaceState(null, '', '#' + name); } catch(e){}
     }
     tabs.forEach(function(t){
-        t.addEventListener('click', function(){ activate(t.dataset.tab); });
+        t.addEventListener('click', function(){ activate(t.dataset.tab, false); });
+        t.addEventListener('keydown', function(event){
+            var index = tabs.indexOf(t);
+            var next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+                : event.key === 'ArrowLeft' ? (index - 1 + tabs.length) % tabs.length
+                : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+            if (next < 0) return;
+            event.preventDefault();
+            activate(tabs[next].dataset.tab, true);
+        });
     });
     var hash = (location.hash || '').replace('#','');
-    if (['item','grn','payments'].indexOf(hash) !== -1) activate(hash);
+    if (hash) activate(hash, false);
 })();
 </script>
 
@@ -1069,7 +817,7 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
     {{-- =========================================================
     MODAL: ADD PAYMENT / DP
 ========================================================= --}}
-    <div class="modal fade" id="modalAddPayment" tabindex="-1" aria-labelledby="paymentModalTitle" aria-describedby="paymentModalSubtitle paymentAccountingHintText" aria-hidden="true">
+    <div class="modal fade" id="modalAddPayment" tabindex="-1" aria-labelledby="paymentModalTitle" aria-describedby="paymentModalSubtitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content payment-modal-content">
                 <div class="modal-header payment-modal-header">
@@ -1079,8 +827,8 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                         <h2 class="modal-title" id="paymentModalTitle">{{ $paymentModalTitle }}</h2>
                         <p class="payment-modal-subtitle mb-0" id="paymentModalSubtitle">
                             {{ $canPaySettlement && $canPayDp
-                                ? 'Pilih pelunasan hutang atau catat uang muka baru.'
-                                : ($canPaySettlement ? 'Catat pembayaran untuk mengurangi hutang supplier.' : 'Catat uang muka sebelum barang diterima.') }}
+                                ? 'Pilih pelunasan atau DP.'
+                                : ($canPaySettlement ? 'Kurangi sisa hutang supplier.' : 'Uang muka sebelum penerimaan.') }}
                         </p>
                         <div class="payment-modal-summary" aria-label="Ringkasan saldo pembayaran">
                             @if ($hasAp)
@@ -1104,27 +852,20 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                     @csrf
 
                                 <div class="modal-body payment-modal-body">
-                                    <div class="payment-modal-note" id="paymentAccountingHint" role="status" aria-live="polite">
-                                        <span class="payment-modal-note-icon" aria-hidden="true"><i class="bi bi-journal-text"></i></span>
-                                        <div>
-                                            <span class="payment-modal-note-label">Posting akuntansi</span>
-                                            <span class="payment-modal-note-copy" id="paymentAccountingHintText">{{ $canPaySettlement
-                                            ? 'Akuntansi lama + baru: Dr Hutang Dagang / Cr Kas atau Bank. Nominal dibatasi oleh sisa hutang dari GRN POSTED.'
-                                            : 'Akuntansi lama + baru: Dr Uang Muka Pembelian / Cr Kas atau Bank. Setelah GRN POSTED, gunakan Offset DP untuk mengurangi hutang.' }}</span>
-                                        </div>
-                                    </div>
+                                    <details class="payment-modal-note" id="paymentAccountingHint">
+                                        <summary>Posting akuntansi</summary>
+                                        <span class="payment-modal-note-copy" id="paymentAccountingHintText" aria-live="polite">{{ $canPaySettlement
+                                            ? 'Dr Hutang Dagang / Cr Kas atau Bank.'
+                                            : 'Dr Uang Muka Pembelian / Cr Kas atau Bank. Offset setelah GRN diposting.' }}</span>
+                                    </details>
                                     <div class="payment-modal-form">
                             @if ($advanceTotal > 0.0001 && $dpRemaining <= \App\Models\PurchaseOrder::paymentRoundingTolerance())
                                 <div class="payment-modal-alert payment-modal-alert-warning">
                                         DP sudah menutup total PO. Tambahan nominal tetap boleh dicatat, tetapi selisihnya akan menjadi piutang supplier.
                                 </div>
-                            @elseif (!$hasAp)
+                            @elseif (!$hasAp && $advanceTotal > 0.0001)
                                 <div class="payment-modal-alert payment-modal-alert-info">
-                                        @if ($advanceTotal > 0.0001)
-                                            DP sudah tercatat {{ rupiah($advanceTotal) }} (termasuk alokasi pinjaman). Tambahan nominal akan menambah uang muka; pelunasan baru tersedia setelah GRN diposting.
-                                        @else
-                                            Belum ada GRN POSTED. Nominal ini akan dicatat sebagai DP; pelunasan baru tersedia setelah barang diterima dan GRN diposting.
-                                        @endif
+                                    DP sudah tercatat {{ rupiah($advanceTotal) }}. Tambahan nominal menambah uang muka.
                                 </div>
                             @endif
 
@@ -1152,7 +893,7 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                                     <option value="dp" @selected($defaultPaymentType === 'dp')>DP (Uang Muka)</option>
                                 </select>
                                 <div class="form-text small" id="paymentTypeHint">
-                                    DP dicatat sebagai uang muka dan bisa di-offset setelah GRN POSTED.
+                                    DP dapat di-offset setelah GRN diposting.
                                 </div>
                             </div>
 
@@ -1603,17 +1344,17 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                     }
                     if (paymentModalSubtitle) {
                         paymentModalSubtitle.textContent = isPayment
-                            ? 'Catat pembayaran untuk mengurangi hutang supplier.'
+                            ? 'Kurangi sisa hutang supplier.'
                             : (mode === 'credit'
-                                ? 'Catat uang muka supplier tanpa kas atau bank keluar.'
-                                : 'Catat uang muka sebelum barang diterima.');
+                                ? 'Uang muka tanpa kas atau bank keluar.'
+                                : 'Uang muka sebelum penerimaan.');
                     }
                     if (paymentAccountingHintText) {
                         paymentAccountingHintText.textContent = isPayment
-                            ? `Akuntansi lama + baru: Dr Hutang Dagang / Cr ${methodLabel}. Nominal dibatasi oleh sisa hutang dari GRN POSTED.`
+                            ? `Dr Hutang Dagang / Cr ${methodLabel}.`
                             : (mode === 'credit'
-                                ? 'DP tempo: dicatat sebagai uang muka supplier tanpa kas/bank keluar pada langkah ini.'
-                                : `Akuntansi lama + baru: Dr Uang Muka Pembelian / Cr ${methodLabel}. Setelah GRN POSTED, gunakan Offset DP untuk mengurangi hutang.`);
+                                ? 'DP tempo dicatat sebagai uang muka tanpa kas atau bank keluar.'
+                                : `Dr Uang Muka Pembelian / Cr ${methodLabel}. Offset setelah GRN diposting.`);
                     }
                 }
 
@@ -1654,8 +1395,8 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                     }
                     if (paymentTypeHint) {
                         paymentTypeHint.textContent = isPayment
-                            ? 'Pelunasan memakai hutang dari GRN POSTED dan tidak boleh melebihi sisa tagihan.'
-                            : 'DP dicatat sebagai uang muka dan bisa di-offset setelah GRN POSTED.';
+                            ? 'Maksimal sebesar sisa hutang.'
+                            : 'DP dapat di-offset setelah GRN diposting.';
                     }
                     if (paymentAmountHint) {
                         const maxAmount = isPayment ? remaining : dpRemaining;
@@ -1695,7 +1436,9 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                 cashSelectBank?.addEventListener('change', applyAllValidations);
                 cashSelectCash?.addEventListener('change', applyAllValidations);
 
+                let paymentModalTrigger = null;
                 paymentModal?.addEventListener('show.bs.modal', function(event) {
+                    paymentModalTrigger = event.relatedTarget || null;
                     const requestedType = event.relatedTarget?.dataset?.paymentType;
                     if (requestedType && typeSelect?.querySelector(`option[value="${requestedType}"]`)) {
                         typeSelect.value = requestedType;
@@ -1703,6 +1446,9 @@ body[data-theme="dark"] #modalAddPayment .payment-modal-alert-warning{border-col
                     if (paymentForm) delete paymentForm.dataset.confirmed;
                     syncTypeRules();
                     syncModeUI();
+                });
+                paymentModal?.addEventListener('hidden.bs.modal', function() {
+                    if (paymentModalTrigger?.isConnected) paymentModalTrigger.focus();
                 });
 
                 paymentForm?.addEventListener('submit', function(event) {
