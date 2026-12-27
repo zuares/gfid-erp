@@ -315,8 +315,11 @@
     const STORE_NAMES = {};
     const STORE_PLATFORMS = {};
     @foreach($stores as $s)
+    @php
+        $platformName = in_array(strtolower((string) ($s->channel?->code ?? '')), ['tiktok', 'tt', 'ttk', 'tkt'], true) ? 'TikTok Shop' : 'Shopee';
+    @endphp
     STORE_NAMES[{{ $s->id }}] = @json($s->name);
-    STORE_PLATFORMS[{{ $s->id }}] = @json(in_array(strtolower((string) ($s->channel?->code ?? '')), ['tiktok', 'tt', 'ttk', 'tkt'], true) ? 'TikTok Shop' : 'Shopee');
+    STORE_PLATFORMS[{{ $s->id }}] = @json($platformName);
     @endforeach
 
     const storeSelect = document.getElementById('storeSelect');

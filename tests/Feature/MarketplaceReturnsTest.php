@@ -62,6 +62,15 @@ class MarketplaceReturnsTest extends TestCase
         ]);
     }
 
+    public function test_returns_page_renders_tiktok_store_platform(): void
+    {
+        $html = view('marketplace.returns', [
+            'stores' => collect([$this->store->load('channel')]),
+        ])->render();
+
+        $this->assertStringContainsString('STORE_PLATFORMS['.$this->store->id.'] = "TikTok Shop";', $html);
+    }
+
     public function test_cancelled_tiktok_order_is_only_listed_in_cancelled_results(): void
     {
         $order = $this->createOrder('TTK-CANCELLED-001', 'CANCELLED', 'cancelled');
