@@ -957,27 +957,64 @@ class MarketplaceReturnController extends Controller
         try {
             $driver = $this->manager->driver($store);
             $channelCode = strtoupper((string) $store->channel?->code);
-            if (in_array($channelCode, ['TIKTOK', 'TTK', 'TKT'], true)
+            if (in_array($channelCode, ['TIKTOK', 'TT', 'TTK', 'TKT'], true)
                 && method_exists($driver, 'getReturnDetail')) {
-                $result = $driver->getReturnDetail($store, (string) $returnSn);
-                if (! empty($result['error'])) {
-                    return response()->json([
-                        'error' => $result['message'] ?? 'Status retur TikTok Shop belum tersedia.',
-                    ], 400);
+                $stored = MarketplaceReturn::where('store_id', $store->id)
+                    ->where('return_sn', (string) $returnSn)
+                    ->first();
+                if (! $stored) {
+                    return response()->json(['error' => 'Retur tidak ditemukan untuk toko ini.'], 404);
                 }
-                $detail = $result['response'] ?? [];
-                $status = strtoupper(trim((string) ($detail['status'] ?? data_get($detail, 'raw.return_status', ''))));
+                $result = $driver->getReturnDetail($store, (string) $returnSn);
+                $detail = empty($result['error']) ? ($result['response'] ?? []) : [];
+                $status = strtoupper(trim((string) ($detail['status'] ?? $stored->status ?? '')));
                 $raw = is_array($detail['raw'] ?? null) ? $detail['raw'] : [];
                 $trackingEvents = data_get($raw, 'return_tracking_info', data_get($raw, 'reverse_logistics_tracking_info', []));
+                $source = 'tracking';
+                if (is_array($trackingEvents)) {
+                    $trackingEvents = array_map(static function ($event): array {
+                        if (! is_array($event)) {
+                            return [];
+                        }
+                        if (! isset($event['update_time']) && is_numeric($event['update_time_millis'] ?? null)) {
+                            $event['update_time'] = intdiv((int) $event['update_time_millis'], 1000);
+                        }
+                        return $event;
+                    }, $trackingEvents);
+                }
+                if (! is_array($trackingEvents) || $trackingEvents === []) {
+                    $records = method_exists($driver, 'getReturnRecords')
+                        ? $driver->getReturnRecords($store, (string) $returnSn)
+                        : [];
+                    $trackingEvents = [];
+                    foreach ((array) data_get($records, 'data.records', []) as $record) {
+                        if (! is_array($record)) {
+                            continue;
+                        }
+                        $time = $record['create_time'] ?? $record['event_time'] ?? $record['record_time'] ?? $record['timestamp'] ?? null;
+                        if (! is_numeric($time)) {
+                            continue;
+                        }
+                        $trackingEvents[] = [
+                            'update_time' => (int) $time,
+                            'description' => $record['description'] ?? $record['event'] ?? 'Pembaruan retur TikTok Shop',
+                            'status' => $record['event'] ?? null,
+                        ];
+                    }
+                    $source = 'return_records';
+                }
 
                 return response()->json([
-                    'return_sn' => $detail['return_sn'] ?? (string) $returnSn,
-                    'order_sn' => $detail['order_sn'] ?? null,
+                    'return_sn' => $detail['return_sn'] ?? $stored->return_sn,
+                    'order_sn' => $detail['order_sn'] ?? $stored->order_sn,
                     'return_status' => $status !== '' ? $status : null,
                     'reverse_logistics_status' => $status !== '' ? $status : null,
-                    'tracking_number' => $detail['tracking_number'] ?? null,
-                    'tracking_info' => is_array($trackingEvents) ? $trackingEvents : [],
-                    'message' => $status === '' ? 'Status retur TikTok Shop belum tersedia.' : null,
+                    'tracking_number' => $detail['tracking_number'] ?? $stored->tracking_number,
+                    'tracking_info' => $trackingEvents,
+                    'tracking_source' => $source,
+                    'message' => $trackingEvents === []
+                        ? 'Belum ada riwayat pelacakan dari TikTok Shop. Status retur: '.($status ?: 'belum tersedia').'.'
+                        : null,
                 ]);
             }
             if (!method_exists($driver, 'getReverseTrackingInfo')) {

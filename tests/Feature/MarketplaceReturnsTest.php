@@ -12,6 +12,7 @@ use App\Jobs\SyncMarketplaceReturns;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Bus;
 use Tests\TestCase;
 
 class MarketplaceReturnsTest extends TestCase
@@ -112,6 +113,38 @@ class MarketplaceReturnsTest extends TestCase
             ->assertJsonPath('data.0.status', 'DISPUTE_REQUESTED');
     }
 
+    public function test_cancelled_tiktok_return_does_not_remain_in_review(): void
+    {
+        $order = $this->createOrder('TTK-CANCELLED-RETURN', 'TO_RETURN', 'returning');
+        $return = MarketplaceReturn::create([
+            'store_id' => $this->store->id, 'return_sn' => 'TTK-RETURN-CANCELLED',
+            'order_sn' => $order->channel_order_id, 'status' => 'RETURN_OR_REFUND_REQUEST_CANCEL',
+        ]);
+
+        $review = app(\App\Services\Marketplace\MarketplaceReturnReviewQuery::class);
+        $this->assertSame(0, $review->query()->whereKey($order->id)->count());
+
+        $order->update(['delivery_failed' => true]);
+        $this->assertSame(1, $review->query('failed')->whereKey($order->id)->count());
+        $order->update(['delivery_failed' => false]);
+
+        $return->update(['status' => 'BUYER_SHIPPED_ITEM']);
+        $this->assertSame(1, $review->query()->whereKey($order->id)->count());
+    }
+
+    public function test_cancelled_tiktok_return_number_does_not_resolve_as_warehouse_receipt(): void
+    {
+        $order = $this->createOrder('TTK-CANCELLED-LOOKUP', 'TO_RETURN', 'returning');
+        MarketplaceReturn::create([
+            'store_id' => $this->store->id, 'return_sn' => 'TTK-INACTIVE-RETURN',
+            'order_sn' => $order->channel_order_id, 'status' => 'RETURN_OR_REFUND_REQUEST_CANCEL',
+            'tracking_number' => 'JY-INACTIVE-RETURN',
+        ]);
+
+        $matches = \App\Services\Marketplace\MarketplaceReturnOrderLookup::uniqueOrdersForIdentifiers(['JY-INACTIVE-RETURN']);
+        $this->assertSame([], $matches);
+    }
+
     public function test_tiktok_return_detail_is_available_from_the_return_tab(): void
     {
         $this->store->update([
@@ -138,23 +171,23 @@ class MarketplaceReturnsTest extends TestCase
         ]);
 
         Http::fake([
-            'https://open-api.tiktokglobalshop.com/return_refund/202610/returns/TTK-RETURN-001*' => Http::response([
+            'https://open-api.tiktokglobalshop.com/return_refund/202610/returns/search*' => Http::response([
                 'code' => 0,
-                'data' => [
+                'data' => ['return_orders' => [[
                     'return_id' => 'TTK-RETURN-001',
                     'order_id' => 'TTK-ORDER-001',
                     'return_status' => 'RETURN_REQUEST_PENDING',
                     'return_reason_text' => 'Barang tidak sesuai',
-                    'refund_total' => '125000',
+                    'refund_amount' => ['currency' => 'IDR', 'refund_total' => '125000'],
                     'return_tracking_number' => 'JNE-RETURN-001',
-                    'sku_list' => [[
+                    'return_line_items' => [[
                         'seller_sku' => 'SKU-001',
                         'sku_id' => 'MODEL-001',
                         'product_name' => 'Produk TikTok',
                         'sku_name' => 'Merah',
                         'return_quantity' => 1,
                     ]],
-                ],
+                ]]],
             ]),
         ]);
 
@@ -164,8 +197,13 @@ class MarketplaceReturnsTest extends TestCase
             ->assertJsonPath('return_sn', 'TTK-RETURN-001')
             ->assertJsonPath('order_sn', 'TTK-ORDER-001')
             ->assertJsonPath('tracking_number', 'JNE-RETURN-001')
+            ->assertJsonPath('amount_before_discount', 125000)
             ->assertJsonPath('item.0.item_name', 'Produk TikTok')
             ->assertJsonPath('item.0.return_item_quantity', 1);
+
+        Http::assertSent(fn ($request) => $request->method() === 'POST'
+            && str_contains($request->url(), '/return_refund/202610/returns/search?')
+            && data_get(json_decode($request->body(), true), 'return_ids.0') === 'TTK-RETURN-001');
     }
 
     public function test_tiktok_tracking_events_have_seconds_for_shared_timeline(): void
@@ -190,6 +228,87 @@ class MarketplaceReturnsTest extends TestCase
 
         $this->assertSame(0, $result['code']);
         $this->assertSame(1798000000, data_get($result, 'response.tracking_info.0.update_time'));
+    }
+
+    public function test_tiktok_return_tracking_shows_return_records_instead_of_empty_modal(): void
+    {
+        $this->store->update(['credentials' => [
+            'app_key' => 'app-key-test', 'app_secret' => 'app-secret-test',
+            'access_token' => 'access-token-test', 'shop_cipher' => 'shop-cipher-test',
+        ]]);
+        MarketplaceReturn::create([
+            'store_id' => $this->store->id, 'return_sn' => 'TTK-TRACK-RETURN',
+            'order_sn' => 'TTK-ORDER-TRACK', 'status' => 'BUYER_SHIPPED_ITEM',
+            'tracking_number' => 'JY-RETURN-001',
+        ]);
+        Http::fake([
+            'https://open-api.tiktokglobalshop.com/return_refund/202610/returns/search*' => Http::response([
+                'code' => 0, 'data' => ['return_orders' => [[
+                    'return_id' => 'TTK-TRACK-RETURN', 'order_id' => 'TTK-ORDER-TRACK',
+                    'return_status' => 'BUYER_SHIPPED_ITEM',
+                    'return_tracking_number' => 'JY-RETURN-001',
+                ]]],
+            ]),
+            'https://open-api.tiktokglobalshop.com/return_refund/202610/returns/TTK-TRACK-RETURN/records*' => Http::response([
+                'code' => 0, 'data' => ['records' => [[
+                    'event' => 'ORDER_RETURN', 'description' => 'Buyer sent the return',
+                    'create_time' => 1798000000,
+                ]]],
+            ]),
+        ]);
+
+        $this->getJson('/api/marketplace/stores/'.$this->store->id.'/returns/TTK-TRACK-RETURN/tracking')
+            ->assertOk()
+            ->assertJsonPath('tracking_source', 'return_records')
+            ->assertJsonPath('tracking_info.0.description', 'Buyer sent the return')
+            ->assertJsonPath('tracking_info.0.update_time', 1798000000);
+    }
+
+    public function test_tiktok_tracking_keeps_stored_status_when_marketplace_is_unavailable(): void
+    {
+        $this->store->update(['credentials' => [
+            'app_key' => 'app-key-test', 'app_secret' => 'app-secret-test',
+            'access_token' => 'access-token-test', 'shop_cipher' => 'shop-cipher-test',
+        ]]);
+        MarketplaceReturn::create([
+            'store_id' => $this->store->id, 'return_sn' => 'TTK-STORED-RETURN',
+            'order_sn' => 'TTK-STORED-ORDER', 'status' => 'BUYER_SHIPPED_ITEM',
+            'tracking_number' => 'JY-STORED-RETURN',
+        ]);
+        Http::fake(['https://open-api.tiktokglobalshop.com/*' => Http::response([
+            'code' => 36009009, 'message' => 'Marketplace unavailable',
+        ])]);
+
+        $this->getJson('/api/marketplace/stores/'.$this->store->id.'/returns/TTK-STORED-RETURN/tracking')
+            ->assertOk()
+            ->assertJsonPath('return_status', 'BUYER_SHIPPED_ITEM')
+            ->assertJsonPath('tracking_number', 'JY-STORED-RETURN')
+            ->assertJsonCount(0, 'tracking_info');
+    }
+
+    public function test_tiktok_multi_parcel_tracking_events_are_normalized(): void
+    {
+        $this->store->update(['credentials' => [
+            'app_key' => 'app-key-test', 'app_secret' => 'app-secret-test',
+            'access_token' => 'access-token-test', 'shop_cipher' => 'shop-cipher-test',
+        ]]);
+        Http::fake(['https://open-api.tiktokglobalshop.com/fulfillment/202309/orders/TT-MULTI/tracking*' => Http::response([
+            'code' => 0, 'data' => ['logistics_details' => [
+                ['newest_tracking_no' => 'AWB-1', 'track_list' => [[
+                    'action_code' => 41901, 'update_time_millis' => 1798000000000,
+                ]]],
+                ['newest_tracking_no' => 'AWB-2', 'track_list' => [[
+                    'action_code' => 50101, 'update_time_millis' => 1798000001000,
+                ]]],
+            ]],
+        ])]);
+
+        $result = app(\App\Services\Channels\TikTokShop\TikTokShopChannel::class)
+            ->getTrackingInfo($this->store, 'TT-MULTI');
+
+        $this->assertSame('AWB-1', data_get($result, 'response.tracking_number'));
+        $this->assertSame('AWB-2', data_get($result, 'response.tracking_info.1.tracking_no'));
+        $this->assertSame(1798000001, data_get($result, 'response.tracking_info.1.update_time'));
     }
 
     public function test_shopee_return_detail_is_available_from_the_return_tab(): void
@@ -306,5 +425,74 @@ class MarketplaceReturnsTest extends TestCase
         $this->assertEquals(125000, $return->amount_before_discount);
         $this->assertSame(1793000000, $return->create_time);
         $this->assertSame(1793000100, $return->update_time);
+    }
+
+    public function test_tiktok_sync_finds_old_return_updated_recently(): void
+    {
+        $this->store->update(['credentials' => [
+            'app_key' => 'app-key-test', 'app_secret' => 'app-secret-test',
+            'access_token' => 'access-token-test', 'shop_cipher' => 'shop-cipher-test',
+        ]]);
+        Http::fake(function ($request) {
+            $updated = isset(json_decode($request->body(), true)['update_time_ge']);
+            return Http::response(['code' => 0, 'data' => [
+                'return_orders' => $updated ? [[
+                    'return_id' => 'TT-OLD-RETURN', 'order_id' => 'TT-OLD-ORDER',
+                    'return_status' => 'RETURN_OR_REFUND_REQUEST_COMPLETE',
+                    'return_type' => 'REFUND_ONLY',
+                    'create_time' => now()->subMonths(2)->timestamp,
+                    'update_time' => now()->timestamp,
+                    'refund_amount' => ['refund_total' => '72058'],
+                ]] : [],
+                'next_page_token' => '',
+            ]]);
+        });
+
+        (new SyncMarketplaceReturns($this->store))->handle(app(\App\Services\Channels\ChannelManager::class));
+
+        $return = MarketplaceReturn::where('return_sn', 'TT-OLD-RETURN')->firstOrFail();
+        $this->assertSame('RETURN_OR_REFUND_REQUEST_COMPLETE', $return->status);
+        $this->assertEquals(72058, $return->amount_before_discount);
+        Http::assertSent(fn ($request) => isset(json_decode($request->body(), true)['update_time_ge']));
+    }
+
+    public function test_full_return_backfill_can_be_queued_for_one_store(): void
+    {
+        Bus::fake();
+
+        $this->artisan('marketplace:sync-returns', [
+            '--store' => $this->store->id,
+            '--full' => true,
+        ])->assertExitCode(0);
+
+        Bus::assertDispatched(SyncMarketplaceReturns::class, fn ($job) =>
+            $job->store->id === $this->store->id && $job->fullSync === true
+        );
+    }
+
+    public function test_tiktok_old_active_return_is_refreshed_by_return_id(): void
+    {
+        $this->store->update(['credentials' => [
+            'app_key' => 'app-key-test', 'app_secret' => 'app-secret-test',
+            'access_token' => 'access-token-test', 'shop_cipher' => 'shop-cipher-test',
+        ]]);
+        MarketplaceReturn::create([
+            'store_id' => $this->store->id, 'return_sn' => 'TT-OLD-ACTIVE',
+            'order_sn' => 'TT-OLD-ORDER', 'status' => 'BUYER_SHIPPED_ITEM',
+            'create_time' => now()->subMonths(2)->timestamp,
+        ]);
+        Http::fake(function ($request) {
+            $ids = json_decode($request->body(), true)['return_ids'] ?? [];
+            return Http::response(['code' => 0, 'data' => ['return_orders' => $ids ? [[
+                'return_id' => 'TT-OLD-ACTIVE', 'order_id' => 'TT-OLD-ORDER',
+                'return_status' => 'RETURN_OR_REFUND_REQUEST_COMPLETE',
+                'refund_amount' => ['refund_total' => '48000'],
+            ]] : []]]);
+        });
+
+        (new SyncMarketplaceReturns($this->store))->handle(app(\App\Services\Channels\ChannelManager::class));
+
+        $this->assertSame('RETURN_OR_REFUND_REQUEST_COMPLETE', MarketplaceReturn::where('return_sn', 'TT-OLD-ACTIVE')->value('status'));
+        Http::assertSent(fn ($request) => data_get(json_decode($request->body(), true), 'return_ids.0') === 'TT-OLD-ACTIVE');
     }
 }

@@ -861,7 +861,7 @@ class TikTokShopChannel implements MarketplaceChannel
      * Menggunakan endpoint resmi v202610 /return_refund/202610/returns/search
      * dan dinormalisasi agar kompatibel dengan modul retur & SyncMarketplaceReturns.
      */
-    public function getReturnList(Store $store, int $pageNo = 0, int $pageSize = 40, ?int $createTimeFrom = null, ?int $createTimeTo = null, string $pageToken = ''): array
+    public function getReturnList(Store $store, int $pageNo = 0, int $pageSize = 40, ?int $createTimeFrom = null, ?int $createTimeTo = null, string $pageToken = '', string $timeRangeField = 'create_time', array $returnIds = []): array
     {
         // API v202610 accepts page_size values from 10 through 50.
         $pageSize = max(10, min($pageSize, 50));
@@ -872,11 +872,14 @@ class TikTokShopChannel implements MarketplaceChannel
         }
         $body = [];
 
-        // API v202610 names the bounded time filters create_time_ge/create_time_lt.
+        $timeRangeField = $timeRangeField === 'update_time' ? 'update_time' : 'create_time';
         if ($createTimeFrom !== null && $createTimeTo !== null) {
-            $body['create_time_ge'] = $createTimeFrom;
+            $body[$timeRangeField.'_ge'] = $createTimeFrom;
             // TikTok's upper bound is exclusive. Keep the app's inclusive window.
-            $body['create_time_lt'] = $createTimeTo + 1;
+            $body[$timeRangeField.'_lt'] = $createTimeTo + 1;
+        }
+        if ($returnIds !== []) {
+            $body['return_ids'] = array_values(array_map('strval', $returnIds));
         }
 
         $result = $this->post($store, '/return_refund/'.self::RETURN_REFUND_API_VERSION.'/returns/search', $body, $params);
@@ -915,52 +918,7 @@ class TikTokShopChannel implements MarketplaceChannel
             $returnsData = [];
         }
 
-        $normalizedReturns = array_map(function (array $r): array {
-            $returnType = strtoupper((string) ($r['return_type'] ?? ''));
-            $isRefundOnly = $returnType === 'REFUND_ONLY'
-                || (str_contains($returnType, 'REFUND') && ! str_contains($returnType, 'RETURN'));
-
-            $rawItems = is_array($r['return_line_items'] ?? null)
-                ? $r['return_line_items']
-                : (is_array($r['sku_list'] ?? null)
-                    ? $r['sku_list']
-                    : (is_array($r['items'] ?? null) ? $r['items'] : []));
-
-            $items = array_map(function (array $it): array {
-                return [
-                    'item_sku' => $it['seller_sku'] ?? $it['sku_id'] ?? null,
-                    'variation_sku' => $it['sku_id'] ?? null,
-                    'item_name' => $it['product_name'] ?? null,
-                    'variation_name' => $it['sku_name'] ?? null,
-                    'return_item_quantity' => (int) ($it['return_quantity'] ?? $it['quantity'] ?? $it['returned_quantity'] ?? 1),
-                    'images' => ! empty($it['product_image']['url'])
-                        ? [$it['product_image']['url']]
-                        : (! empty($it['sku_image']) ? [$it['sku_image']] : []),
-                ];
-            }, $rawItems);
-
-            return [
-                'return_sn' => (string) ($r['return_id'] ?? $r['id'] ?? ''),
-                'order_sn' => (string) ($r['order_id'] ?? ''),
-                'status' => (string) ($r['return_status'] ?? $r['status'] ?? ''),
-                'reason' => $r['return_reason_text'] ?? $r['return_reason'] ?? $r['reason'] ?? null,
-                'reason_text_code' => $r['return_reason'] ?? null,
-                'return_solution' => $isRefundOnly ? 1 : 0,
-                'amount_before_discount' => $this->returnRefundAmount($r),
-                'needs_logistics' => ! $isRefundOnly,
-                // TikTok memakai return_tracking_number untuk resi yang
-                // dikirim pembeli kembali ke seller. tracking_number tetap
-                // dipertahankan sebagai fallback kompatibilitas.
-                'tracking_number' => $r['return_tracking_number']
-                    ?? $r['tracking_number']
-                    ?? $r['return_shipping_tracking_number']
-                    ?? null,
-                'create_time' => $r['create_time'] ?? null,
-                'update_time' => $r['update_time'] ?? null,
-                'item' => $items,
-                'raw' => $r,
-            ];
-        }, $returnsData);
+        $normalizedReturns = array_map(fn (array $r): array => $this->normalizeReturn($r), $returnsData);
 
         return [
             'code' => 0,
@@ -970,6 +928,54 @@ class TikTokShopChannel implements MarketplaceChannel
                 'more' => (bool) data_get($result, 'data.next_page_token') || (bool) data_get($result, 'data.has_more'),
                 'next_cursor' => (string) data_get($result, 'data.next_page_token', ''),
             ],
+        ];
+    }
+
+    private function normalizeReturn(array $r): array
+    {
+        $returnType = strtoupper((string) ($r['return_type'] ?? ''));
+        $isRefundOnly = $returnType === 'REFUND_ONLY'
+            || (str_contains($returnType, 'REFUND') && ! str_contains($returnType, 'RETURN'));
+
+        $rawItems = is_array($r['return_line_items'] ?? null)
+            ? $r['return_line_items']
+            : (is_array($r['sku_list'] ?? null)
+                ? $r['sku_list']
+                : (is_array($r['items'] ?? null) ? $r['items'] : []));
+
+        $items = array_map(function (array $it): array {
+            return [
+                'item_sku' => $it['seller_sku'] ?? $it['sku_id'] ?? null,
+                'variation_sku' => $it['sku_id'] ?? null,
+                'item_name' => $it['product_name'] ?? null,
+                'variation_name' => $it['sku_name'] ?? null,
+                'return_item_quantity' => (int) ($it['return_quantity'] ?? $it['quantity'] ?? $it['returned_quantity'] ?? 1),
+                'images' => ! empty($it['product_image']['url'])
+                    ? [$it['product_image']['url']]
+                    : (! empty($it['sku_image']) ? [$it['sku_image']] : []),
+            ];
+        }, $rawItems);
+
+        return [
+            'return_sn' => (string) ($r['return_id'] ?? $r['id'] ?? ''),
+            'order_sn' => (string) ($r['order_id'] ?? ''),
+            'status' => (string) ($r['return_status'] ?? $r['status'] ?? ''),
+            'reason' => $r['return_reason_text'] ?? $r['return_reason'] ?? $r['reason'] ?? null,
+            'reason_text_code' => $r['return_reason'] ?? null,
+            'return_solution' => $isRefundOnly ? 1 : 0,
+            'amount_before_discount' => $this->returnRefundAmount($r),
+            'needs_logistics' => ! $isRefundOnly,
+            // TikTok memakai return_tracking_number untuk resi yang
+            // dikirim pembeli kembali ke seller. tracking_number tetap
+            // dipertahankan sebagai fallback kompatibilitas.
+            'tracking_number' => $r['return_tracking_number']
+                ?? $r['tracking_number']
+                ?? $r['return_shipping_tracking_number']
+                ?? null,
+            'create_time' => $r['create_time'] ?? null,
+            'update_time' => $r['update_time'] ?? null,
+            'item' => $items,
+            'raw' => $r,
         ];
     }
 
@@ -983,65 +989,30 @@ class TikTokShopChannel implements MarketplaceChannel
             return ['error' => 'return_sn_missing', 'message' => 'Return ID wajib diisi.'];
         }
 
-        $result = $this->get($store, '/return_refund/'.self::RETURN_REFUND_API_VERSION.'/returns/'.rawurlencode($returnSn));
-
-        if (! empty($result['error']) || ((int) ($result['code'] ?? 0) !== 0)) {
-            return [
-                'error' => true,
-                'code' => $result['code'] ?? -1,
-                'message' => $result['message'] ?? 'Gagal mengambil detail retur TikTok Shop.',
-            ];
+        $result = $this->getReturnList($store, 0, 10, null, null, '', 'create_time', [$returnSn]);
+        if (! empty($result['error'])) {
+            return $result;
         }
 
-        $r = data_get($result, 'data', []);
-        $returnType = strtoupper((string) ($r['return_type'] ?? ''));
-        $isRefundOnly = $returnType === 'REFUND_ONLY'
-            || (str_contains($returnType, 'REFUND') && ! str_contains($returnType, 'RETURN'));
+        foreach ($result['response']['return'] ?? [] as $return) {
+            if ((string) ($return['return_sn'] ?? '') === $returnSn) {
+                return ['code' => 0, 'message' => 'Success', 'response' => $return];
+            }
+        }
 
-        $rawItems = is_array($r['sku_list'] ?? null)
-            ? $r['sku_list']
-            : (is_array($r['items'] ?? null) ? $r['items'] : []);
+        return ['error' => true, 'code' => 404, 'message' => 'Retur TikTok Shop tidak ditemukan pada toko ini.'];
+    }
 
-        $items = array_map(function (array $it): array {
-            return [
-                'item_sku' => $it['seller_sku'] ?? $it['sku_id'] ?? null,
-                'variation_sku' => $it['sku_id'] ?? null,
-                'item_name' => $it['product_name'] ?? null,
-                'variation_name' => $it['sku_name'] ?? null,
-                'return_item_quantity' => (int) ($it['return_quantity'] ?? $it['quantity'] ?? 1),
-                'images' => ! empty($it['sku_image']) ? [$it['sku_image']] : [],
-            ];
-        }, $rawItems);
-
-        return [
-            'code' => 0,
-            'message' => 'Success',
-            'response' => [
-                'return_sn' => (string) ($r['return_id'] ?? $r['id'] ?? $returnSn),
-                'order_sn' => (string) ($r['order_id'] ?? ''),
-                'status' => (string) ($r['return_status'] ?? $r['status'] ?? ''),
-                'reason' => $r['return_reason_text'] ?? $r['return_reason'] ?? $r['reason'] ?? null,
-                'reason_text_code' => $r['return_reason'] ?? null,
-                'return_solution' => $isRefundOnly ? 1 : 0,
-                'amount_before_discount' => $this->returnRefundAmount($r),
-                'needs_logistics' => ! $isRefundOnly,
-                'tracking_number' => $r['return_tracking_number']
-                    ?? $r['tracking_number']
-                    ?? $r['return_shipping_tracking_number']
-                    ?? null,
-                'create_time' => $r['create_time'] ?? null,
-                'update_time' => $r['update_time'] ?? null,
-                'item' => $items,
-                'raw' => $r,
-            ],
-        ];
+    public function getReturnRecords(Store $store, string $returnSn): array
+    {
+        return $this->get($store, '/return_refund/'.self::RETURN_REFUND_API_VERSION.'/returns/'.rawurlencode($returnSn).'/records');
     }
 
     private function returnRefundAmount(array $return): ?float
     {
         $amount = $return['refund_total'] ?? $return['refund_amount'] ?? null;
         if (is_array($amount)) {
-            $amount = $amount['amount'] ?? $amount['value'] ?? $amount['currency_amount'] ?? null;
+            $amount = $amount['refund_total'] ?? $amount['amount'] ?? $amount['value'] ?? $amount['currency_amount'] ?? null;
         }
 
         return is_numeric($amount) ? (float) $amount : null;
@@ -1194,6 +1165,7 @@ class TikTokShopChannel implements MarketplaceChannel
 
         $data = is_array($result['data'] ?? null) ? $result['data'] : [];
         $tracking = $data['tracking_number']
+            ?? data_get($data, 'logistics_details.0.newest_tracking_no')
             ?? data_get($data, 'packages.0.tracking_number')
             ?? data_get($data, 'package_list.0.tracking_number')
             ?? data_get($data, 'tracking.0.tracking_number')
@@ -1208,7 +1180,24 @@ class TikTokShopChannel implements MarketplaceChannel
     public function getTrackingInfo(Store $store, string $orderSn): array
     {
         $result = $this->getTrackingNumber($store, $orderSn);
-        $tracking = data_get($result, 'response.raw.tracking', data_get($result, 'response.raw.tracking_info', []));
+        if (! empty($result['error']) || (int) ($result['code'] ?? 0) !== 0) {
+            return $result;
+        }
+
+        $data = (array) data_get($result, 'response.raw', []);
+        $tracking = $data['tracking'] ?? $data['tracking_info'] ?? [];
+        if ($tracking === [] && is_array($data['logistics_details'] ?? null)) {
+            $tracking = [];
+            foreach ($data['logistics_details'] as $parcel) {
+                foreach ((array) ($parcel['track_list'] ?? []) as $event) {
+                    if (is_array($event)) {
+                        $event['tracking_no'] = $event['tracking_no'] ?? ($parcel['newest_tracking_no'] ?? null);
+                        $tracking[] = $event;
+                    }
+                }
+            }
+            $result['response']['packages'] = $data['logistics_details'];
+        }
         $result['response']['tracking_info'] = is_array($tracking)
             ? array_map(static function ($event): array {
                 if (! is_array($event)) {

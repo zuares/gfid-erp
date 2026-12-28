@@ -9,11 +9,23 @@ use Illuminate\Support\Facades\Log;
 
 class SyncMarketplaceReturnsCommand extends Command
 {
-    protected $signature = 'marketplace:sync-returns';
+    protected $signature = 'marketplace:sync-returns
+        {--store= : Hanya toko tertentu (stores.id)}
+        {--full : Sinkron ulang histori 12 bulan untuk memperbaiki data tersimpan}';
     protected $description = 'Sinkronisasi retur dari semua toko marketplace aktif';
 
     public function handle()
     {
+        $storeId = $this->option('store');
+        if ($storeId !== null && (! ctype_digit((string) $storeId) || (int) $storeId < 1)) {
+            $this->error('--store harus berisi ID toko yang valid.');
+            return self::FAILURE;
+        }
+        if ($this->option('full') && $storeId === null) {
+            $this->error('--full memerlukan --store agar backfill hanya berjalan pada satu toko.');
+            return self::FAILURE;
+        }
+
         $this->info('Memulai sinkronisasi retur marketplace...');
 
         $stores = Store::with('channel')
@@ -22,6 +34,7 @@ class SyncMarketplaceReturnsCommand extends Command
                 'LOWER(code) IN (?, ?, ?, ?, ?, ?)',
                 ['shopee', 'shp', 'tiktok', 'tt', 'ttk', 'tkt']
             ))
+            ->when($storeId, fn ($query) => $query->whereKey((int) $storeId))
             ->get();
         $queued = 0;
         $skipped = 0;
@@ -33,7 +46,7 @@ class SyncMarketplaceReturnsCommand extends Command
                     continue;
                 }
 
-                SyncMarketplaceReturns::dispatch($store);
+                SyncMarketplaceReturns::dispatch($store, null, null, (bool) $this->option('full'));
                 $queued++;
             } catch (\Throwable $e) {
                 $skipped++;

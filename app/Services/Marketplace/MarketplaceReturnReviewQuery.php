@@ -3,6 +3,7 @@
 namespace App\Services\Marketplace;
 
 use App\Models\MarketplaceOrder;
+use App\Models\MarketplaceReturn;
 use Illuminate\Database\Eloquent\Builder;
 
 class MarketplaceReturnReviewQuery
@@ -28,14 +29,17 @@ class MarketplaceReturnReviewQuery
                         ->orWhere('tracking_status', 'LOGISTICS_DELIVERY_FAILED');
                 });
         };
-        $activeReturnRecord = function ($q): void {
+        $matchingReturnRecord = function ($q): void {
             $q->selectRaw('1')->from('marketplace_returns as active_return')
                 ->whereColumn('active_return.store_id', 'marketplace_orders.store_id')
                 ->where(function ($match): void {
                     $match->whereColumn('active_return.order_sn', 'marketplace_orders.channel_order_id')
                         ->orWhereColumn('active_return.order_sn', 'marketplace_orders.external_order_id');
-                })
-                ->whereRaw("UPPER(COALESCE(active_return.status, '')) NOT IN ('CANCELLED', 'CANCELED', 'RETURN_OR_REFUND_CANCEL', 'REQUEST_REJECTED', 'RECEIVE_REJECTED', 'REJECTED')");
+                });
+        };
+        $activeReturnRecord = function ($q) use ($matchingReturnRecord): void {
+            $matchingReturnRecord($q);
+            $q->whereNotIn(\Illuminate\Support\Facades\DB::raw("UPPER(COALESCE(active_return.status, ''))"), MarketplaceReturn::INACTIVE_STATUSES);
         };
         $hasActiveReturn = fn ($query) => $query->whereExists($activeReturnRecord);
         $itemColumns = 'id,marketplace_order_id,order_id,internal_item_id,item_id,qty,hpp_snapshot,hpp_total_snapshot,item_name,item_name_snapshot,model_sku,item_sku,external_sku,marketplace_sku,image_url';
@@ -54,6 +58,13 @@ class MarketplaceReturnReviewQuery
                     ->orWhere($hasActiveReturn)
                     ->orWhere($failedCancellation);
             })
+            // A stale TO_RETURN order must not keep a buyer-cancelled request in review.
+            ->where(function ($q) use ($matchingReturnRecord, $hasActiveReturn, $failedCancellation, $failedDelivery): void {
+                $q->whereNotExists($matchingReturnRecord)
+                    ->orWhere($hasActiveReturn)
+                    ->orWhere($failedCancellation)
+                    ->orWhereRaw($failedDelivery);
+            })
             ->where(function ($q) use ($orderStatus, $failedCancellation, $hasActiveReturn): void {
                 $q->whereIn(\Illuminate\Support\Facades\DB::raw($orderStatus), ['TO_RETURN', 'RETURNING', 'RETURNED', 'REFUND', 'REFUNDED',
                     'DELIVERY_FAILED', 'FAILED_DELIVERY', 'LOGISTICS_DELIVERY_FAILED', 'GAGAL_KIRIM', 'RETURN_TO_SELLER', 'RETURNED_TO_SELLER', 'UNDELIVERED'])
@@ -65,14 +76,7 @@ class MarketplaceReturnReviewQuery
                     ->orWhereHas('settlement', function ($q): void {
                         $q->whereIn('return_refund_status', ['return_requested', 'refunded', 'settlement_reversal']);
                     })
-                    ->orWhereExists(function ($q): void {
-                        $q->selectRaw('1')->from('marketplace_returns as mr')
-                            ->whereColumn('mr.store_id', 'marketplace_orders.store_id')
-                            ->where(function ($q): void {
-                                $q->whereColumn('mr.order_sn', 'marketplace_orders.channel_order_id')
-                                    ->orWhereColumn('mr.order_sn', 'marketplace_orders.external_order_id');
-                            })->whereRaw("UPPER(COALESCE(mr.status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')");
-                    });
+                    ->orWhere($hasActiveReturn);
             })
             ->when($type !== 'all', fn ($q) => $q->whereRaw($type === 'failed' ? $failedDelivery : "NOT {$failedDelivery}"));
     }

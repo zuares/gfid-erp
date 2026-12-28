@@ -727,11 +727,12 @@
     window.trackReturn = async function(returnSn, storeId) {
         const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('trackingModal'));
         const body = document.getElementById('trackingModalBody');
+        const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
         
         body.innerHTML = `
             <div class="text-center py-4">
                 <div class="spinner-border text-primary" role="status"></div>
-                <div class="mt-2 text-muted">Memuat data pelacakan resi untuk retur ${returnSn}...</div>
+                <div class="mt-2 text-muted">Memuat data pelacakan resi untuk retur ${escapeText(returnSn)}...</div>
             </div>
         `;
         modal.show();
@@ -740,22 +741,30 @@
             const data = await api(`/api/marketplace/stores/${storeId}/returns/${returnSn}/tracking`);
             
             if (!data || !data.tracking_info || data.tracking_info.length === 0) {
-                body.innerHTML = `<div class="alert alert-warning border-0 shadow-sm d-flex align-items-center mb-0"><i class="bi bi-info-circle fs-4 me-3"></i> ${data.message || 'Belum ada data pelacakan yang tersedia dari logistik Shopee.'}</div>`;
+                body.innerHTML = `<div class="alert alert-warning border-0 shadow-sm d-flex align-items-center mb-0"><i class="bi bi-info-circle fs-4 me-3"></i> ${escapeText(data?.message || 'Belum ada data pelacakan yang tersedia.')}</div>`;
                 return;
             }
 
-            let html = '<div class="timeline ps-3 border-start border-2 border-primary" style="margin-left: 10px;">';
+            let html = data.tracking_source === 'return_records'
+                ? '<div class="small text-muted mb-3">Riwayat proses retur TikTok Shop; bukan scan dari kurir.</div>'
+                : '';
+            html += '<div class="timeline ps-3 border-start border-2 border-primary" style="margin-left: 10px;">';
             data.tracking_info.forEach(t => {
-                const timeStr = new Date(t.update_time * 1000).toLocaleString('id-ID', {
+                const timeStr = Number(t.update_time) > 0 ? new Date(t.update_time * 1000).toLocaleString('id-ID', {
                     day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-                });
+                }) : 'Waktu belum tersedia';
                 
                 let imagesHtml = '';
                 const imgs = [...(t.epop_image_list || []), ...(t.epod_image_list || [])];
                 if (imgs.length > 0) {
                     imagesHtml = '<div class="mt-2 d-flex gap-2 flex-wrap">';
                     imgs.forEach(img => {
-                        imagesHtml += `<a href="${img}" target="_blank"><img src="${img}" class="rounded border shadow-sm" style="width: 60px; height: 60px; object-fit: cover;"></a>`;
+                        try {
+                            const imageUrl = new URL(img);
+                            if (!['http:', 'https:'].includes(imageUrl.protocol)) return;
+                            const safeUrl = escapeText(imageUrl.href);
+                            imagesHtml += `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer"><img src="${safeUrl}" class="rounded border shadow-sm" style="width: 60px; height: 60px; object-fit: cover;" alt="Bukti pelacakan"></a>`;
+                        } catch (_) { /* Abaikan alamat gambar yang tidak valid. */ }
                     });
                     imagesHtml += '</div>';
                 }
@@ -763,8 +772,8 @@
                 html += `
                     <div class="position-relative mb-4">
                         <div class="position-absolute bg-primary rounded-circle" style="width: 12px; height: 12px; left: -23px; top: 5px;"></div>
-                        <div class="fw-bold text-dark" style="font-size: 0.9rem;">${t.tracking_description || t.description || 'Status diperbarui'}</div>
-                        <div class="text-muted" style="font-size: 0.8rem;"><i class="bi bi-clock me-1"></i>${timeStr}</div>
+                        <div class="fw-bold text-dark" style="font-size: 0.9rem;">${escapeText(t.tracking_description || t.description || 'Status diperbarui')}</div>
+                        <div class="text-muted" style="font-size: 0.8rem;"><i class="bi bi-clock me-1"></i>${escapeText(timeStr)}</div>
                         ${imagesHtml}
                     </div>
                 `;
@@ -773,7 +782,7 @@
 
             body.innerHTML = html;
         } catch (e) {
-            body.innerHTML = `<div class="alert alert-danger border-0 shadow-sm d-flex align-items-center mb-0"><i class="bi bi-exclamation-triangle fs-4 me-3"></i> Gagal memuat data: ${e.message}</div>`;
+            body.innerHTML = `<div class="alert alert-danger border-0 shadow-sm d-flex align-items-center mb-0"><i class="bi bi-exclamation-triangle fs-4 me-3"></i> Gagal memuat data: ${escapeText(e.message)}</div>`;
         }
     };
 

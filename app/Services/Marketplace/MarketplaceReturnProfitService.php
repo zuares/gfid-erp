@@ -2,6 +2,7 @@
 
 namespace App\Services\Marketplace;
 
+use App\Models\MarketplaceReturn;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -107,7 +108,7 @@ class MarketplaceReturnProfitService
         }
         $requests = DB::table('marketplace_returns')->whereIn('store_id', $orders->pluck('store_id')->unique())
             ->whereIn('order_sn', $orders->flatMap(fn ($o) => [$o->channel_order_id, $o->external_order_id ?? null])->filter()->unique())
-            ->whereRaw("UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')")
+            ->whereNotIn(DB::raw("UPPER(COALESCE(status, ''))"), MarketplaceReturn::INACTIVE_STATUSES)
             ->get(['store_id', 'order_sn'])->mapWithKeys(fn ($r) => [$r->store_id.'|'.$r->order_sn => true]);
         $result = [];
         foreach ($orders as $order) {

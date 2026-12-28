@@ -705,6 +705,43 @@ class TikTokShopChannelTest extends TestCase
         $this->assertSame([], $res['response']['return']);
     }
 
+    public function test_return_search_supports_update_time_and_nested_refund_total(): void
+    {
+        $channel = Channel::firstOrCreate(['code' => 'tiktok'], ['name' => 'TikTok Shop']);
+        $store = Store::create([
+            'code' => 'TTK-RETURN-UPDATE', 'name' => 'TikTok Return Update',
+            'channel_id' => $channel->id, 'status' => 'active', 'is_active' => true,
+            'credentials' => [
+                'app_key' => 'app-key-test', 'app_secret' => 'app-secret-test',
+                'access_token' => 'access-token-test', 'shop_cipher' => 'shop-cipher-test',
+            ],
+        ]);
+        Http::fake(['https://open-api.tiktokglobalshop.com/return_refund/202610/returns/search*' => Http::response([
+            'code' => 0,
+            'data' => ['return_orders' => [[
+                'return_id' => 'RETURN-1', 'order_id' => 'ORDER-1',
+                'return_status' => 'RETURN_OR_REFUND_REQUEST_COMPLETE',
+                'refund_amount' => ['currency' => 'IDR', 'refund_total' => '72058'],
+                'return_line_items' => [[
+                    'seller_sku' => 'SKU-1', 'sku_id' => 'VARIANT-1',
+                    'product_name' => 'Item 1', 'return_quantity' => 2,
+                ]],
+            ]], 'next_page_token' => ''],
+        ])]);
+
+        $result = app(TikTokShopChannel::class)->getReturnList($store, 0, 40, 100, 200, '', 'update_time');
+
+        $this->assertSame(72058.0, data_get($result, 'response.return.0.amount_before_discount'));
+        $this->assertSame('SKU-1', data_get($result, 'response.return.0.item.0.item_sku'));
+        Http::assertSent(function ($request): bool {
+            $body = json_decode($request->body(), true);
+            return $request->method() === 'POST'
+                && ($body['update_time_ge'] ?? null) === 100
+                && ($body['update_time_lt'] ?? null) === 201
+                && ! isset($body['create_time_ge']);
+        });
+    }
+
     public function test_product_creation_endpoints_use_v202309_contracts(): void
     {
         config()->set('tiktok_shop.base_url', 'https://open-api.tiktokglobalshop.com');

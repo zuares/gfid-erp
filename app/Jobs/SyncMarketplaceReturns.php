@@ -16,6 +16,7 @@ use App\Models\Item;
 use App\Services\Channels\ChannelManager;
 use App\Services\Marketplace\MarketplaceReturnTrackingNumber;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
 class SyncMarketplaceReturns implements ShouldQueue, ShouldBeUnique
@@ -106,7 +107,23 @@ class SyncMarketplaceReturns implements ShouldQueue, ShouldBeUnique
 
             $syncFloor = $windows[0][0] ?? null; // batas bawah waktu yang sudah dicakup
 
-            foreach ($windows as [$tsFrom, $tsTo]) {
+            $channelCode = strtolower(trim((string) ($this->store->channel?->code ?? '')));
+            $isTikTok = in_array($channelCode, ['tiktok', 'ttk', 'tkt', 'tt'], true);
+            $syncWindows = array_map(fn (array $window): array => [$window[0], $window[1], 'create_time'], $windows);
+            $updateCheckpointKey = 'marketplace:returns:tiktok:update:'.$this->store->id;
+            $scheduledRecentSync = $this->createTimeFrom === null && $this->createTimeTo === null;
+            $updateUntil = null;
+            if ($isTikTok && ! $this->fullSync) {
+                $updateUntil = $scheduledRecentSync ? $end : null;
+                $updateFrom = $scheduledRecentSync
+                    ? min($end, max(0, (int) Cache::get($updateCheckpointKey, $end - (14 * 86400)) - 3600))
+                    : $start;
+                for ($s = $updateFrom; $s <= $end; $s += $span) {
+                    $syncWindows[] = [$s, min($s + $span - 1, $end), 'update_time'];
+                }
+            }
+
+            foreach ($syncWindows as [$tsFrom, $tsTo, $timeRangeField]) {
                 $pageNo   = 0;
                 $pageSize = 40;
                 $pageToken = '';
@@ -114,10 +131,8 @@ class SyncMarketplaceReturns implements ShouldQueue, ShouldBeUnique
                 $guard    = 0;
 
                 while ($hasMore) {
-                    $channelCode = strtolower(trim((string) ($this->store->channel?->code ?? '')));
-                    $isTikTok = in_array($channelCode, ['tiktok', 'ttk', 'tkt', 'tt'], true);
                     $result = $isTikTok
-                        ? $driver->getReturnList($this->store, 0, $pageSize, $tsFrom, $tsTo, $pageToken ?? '')
+                        ? $driver->getReturnList($this->store, 0, $pageSize, $tsFrom, $tsTo, $pageToken, $timeRangeField)
                         : $driver->getReturnList($this->store, $pageNo, $pageSize, $tsFrom, $tsTo);
 
                     if (isset($result['error']) && !empty($result['error'])) {
@@ -135,6 +150,7 @@ class SyncMarketplaceReturns implements ShouldQueue, ShouldBeUnique
                         // Lengkapi hanya retur fisik yang belum punya resi, agar
                         // tab Retur dapat menampilkan nomor resi pengembalian.
                         if ($return
+                            && ! $isTikTok
                             && ($return->needs_logistics || ($return->return_solution !== null && (int) $return->return_solution === 0))
                             && blank($return->tracking_number)
                             && method_exists($driver, 'getReturnDetail')) {
@@ -196,7 +212,20 @@ class SyncMarketplaceReturns implements ShouldQueue, ShouldBeUnique
             
             $activeOldReturns = $query->get();
 
-            if (method_exists($driver, 'getReturnDetail')) {
+            if ($isTikTok) {
+                foreach ($activeOldReturns->chunk(40) as $batch) {
+                    $result = $driver->getReturnList(
+                        $this->store, 0, 40, null, null, '', 'create_time',
+                        $batch->pluck('return_sn')->all()
+                    );
+                    if (! empty($result['error'])) {
+                        throw new RuntimeException((string) ($result['message'] ?? $result['error']));
+                    }
+                    foreach ($result['response']['return'] ?? [] as $detail) {
+                        $this->processReturn($detail, false);
+                    }
+                }
+            } elseif (method_exists($driver, 'getReturnDetail')) {
                 foreach ($activeOldReturns as $oldReturn) {
                     try {
                         $detailResult = $driver->getReturnDetail($this->store, $oldReturn->return_sn);
@@ -211,6 +240,10 @@ class SyncMarketplaceReturns implements ShouldQueue, ShouldBeUnique
                         Log::warning("Failed to fetch detail for old return {$oldReturn->return_sn}: " . $e->getMessage());
                     }
                 }
+            }
+
+            if ($updateUntil !== null) {
+                Cache::forever($updateCheckpointKey, $updateUntil);
             }
 
         } catch (\Throwable $e) {
@@ -311,7 +344,14 @@ class SyncMarketplaceReturns implements ShouldQueue, ShouldBeUnique
         }
 
         $returnStatus = strtoupper(trim((string) ($return->status ?? '')));
-        $next = in_array($returnStatus, ['COMPLETED', 'CLOSED', 'REFUND_PAID'], true)
+        if (in_array($returnStatus, [
+            'CANCELLED', 'CANCELED', 'RETURN_OR_REFUND_REQUEST_CANCEL',
+            'RETURN_OR_REFUND_REQUEST_REJECT', 'REFUND_OR_RETURN_REQUEST_REJECT',
+        ], true)) {
+            return;
+        }
+
+        $next = in_array($returnStatus, ['COMPLETED', 'CLOSED', 'REFUND_PAID', 'RETURN_OR_REFUND_REQUEST_COMPLETE'], true)
             ? ((int) $return->return_solution === 1 ? 'REFUNDED' : 'RETURNED')
             : 'TO_RETURN';
 

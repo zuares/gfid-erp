@@ -60,4 +60,46 @@ class MarketplaceSyncFailedDeliveryTrackingCommandTest extends TestCase
         $this->assertTrue($order->fresh()->delivery_failed);
         $this->assertSame('LOGISTICS_DELIVERY_FAILED', $order->fresh()->tracking_status);
     }
+
+    public function test_tiktok_cancelled_sweep_is_not_blocked_by_newer_shipped_orders(): void
+    {
+        $channel = Channel::create(['code' => 'tiktok', 'name' => 'TikTok Shop']);
+        $store = Store::create([
+            'channel_id' => $channel->id, 'code' => 'TT-SWEEP', 'name' => 'TikTok Sweep',
+            'is_active' => true, 'status' => 'active', 'credentials' => ['access_token' => 'test-token'],
+        ]);
+        $cancelled = MarketplaceOrder::create([
+            'store_id' => $store->id, 'channel_order_id' => 'TT-CANCELLED-OLD',
+            'external_order_id' => 'TT-CANCELLED-OLD', 'order_status' => 'CANCELLED',
+            'status' => 'cancelled', 'ordered_at' => now()->subDays(10),
+            'order_date' => now()->subDays(10), 'shipping_awb_no' => 'AWB-OLD',
+            'shipped_at' => now()->subDays(9),
+        ]);
+        for ($i = 0; $i < 31; $i++) {
+            MarketplaceOrder::create([
+                'store_id' => $store->id, 'channel_order_id' => 'TT-NEW-'.$i,
+                'external_order_id' => 'TT-NEW-'.$i, 'order_status' => 'SHIPPED',
+                'status' => 'shipped', 'ordered_at' => now()->subDay(),
+                'order_date' => now()->subDay(), 'shipped_at' => now()->subDay(),
+            ]);
+        }
+
+        $driver = Mockery::mock(TikTokShopChannel::class);
+        $driver->shouldReceive('getTrackingInfo')->once()->withArgs(
+            fn ($actualStore, $orderSn) => $actualStore->id === $store->id && $orderSn === 'TT-CANCELLED-OLD'
+        )
+            ->andReturn(['response' => ['tracking_info' => [[
+                'action_code' => 41901, 'update_time_millis' => now()->getTimestampMs(),
+            ]]]]);
+        $manager = Mockery::mock(ChannelManager::class);
+        $manager->shouldReceive('driver')->once()->andReturn($driver);
+        app()->instance(ChannelManager::class, $manager);
+
+        $this->artisan('marketplace:sync-failed-deliveries', [
+            '--store' => $store->id, '--limit' => 1,
+            '--tiktok-cancelled' => true, '--apply' => true,
+        ])->assertExitCode(0);
+
+        $this->assertTrue($cancelled->fresh()->delivery_failed);
+    }
 }

@@ -14,6 +14,7 @@ class SyncFailedDeliveryTrackingCommand extends Command
         {--store= : Hanya toko tertentu (stores.id)}
         {--order= : Hanya channel_order_id tertentu}
         {--limit=30 : Maksimum order yang dicek per eksekusi}
+        {--tiktok-cancelled : Khusus pesanan TikTok dibatalkan yang sudah memiliki resi}
         {--backfill : Periksa histori pengiriman/retur, diproses bertahap dengan checkpoint}
         {--from= : Tanggal awal backfill (YYYY-MM-DD)}
         {--to= : Tanggal akhir backfill (YYYY-MM-DD)}
@@ -27,8 +28,14 @@ class SyncFailedDeliveryTrackingCommand extends Command
         $apply = (bool) $this->option('apply');
         $orderSn = trim((string) $this->option('order'));
         $backfill = (bool) $this->option('backfill');
+        $tiktokCancelled = (bool) $this->option('tiktok-cancelled');
         $from = trim((string) $this->option('from'));
         $to = trim((string) $this->option('to'));
+
+        if ($backfill && $tiktokCancelled) {
+            $this->error('Gunakan --backfill atau --tiktok-cancelled secara terpisah.');
+            return self::FAILURE;
+        }
 
         if (($from !== '' && ! $this->isDate($from)) || ($to !== '' && ! $this->isDate($to)) || ($from !== '' && $to !== '' && $from > $to)) {
             $this->error('Rentang --from/--to harus memakai YYYY-MM-DD yang valid.');
@@ -38,9 +45,14 @@ class SyncFailedDeliveryTrackingCommand extends Command
         $checkpointKey = $this->checkpointKey((string) $this->option('store'), $from, $to);
         $afterId = $backfill && $orderSn === '' ? (int) Cache::get($checkpointKey, 0) : 0;
 
-        $query = MarketplaceOrder::query()
-            ->with('store.channel')
-            ->where(function ($status) use ($backfill) {
+        $query = MarketplaceOrder::query()->with('store.channel');
+        if ($tiktokCancelled) {
+            $query->whereHas('store.channel', fn ($channel) => $channel->whereIn('code', ['tiktok', 'tt', 'ttk', 'tkt']))
+                ->whereIn('order_status', ['CANCELLED', 'IN_CANCEL', 'CANCELLED_BEFORE_SHIPPING'])
+                ->whereNotNull('shipping_awb_no')->where('shipping_awb_no', '!=', '')
+                ->where('ordered_at', '>=', now()->subDays(30));
+        } else {
+            $query->where(function ($status) use ($backfill) {
                 $status->whereIn('order_status', $backfill
                     ? ['SHIPPED', 'TO_CONFIRM_RECEIVE', 'TO_RETURN', 'RETURNING', 'RETURNED', 'CANCELLED']
                     : ['SHIPPED', 'TO_CONFIRM_RECEIVE'])
@@ -57,10 +69,13 @@ class SyncFailedDeliveryTrackingCommand extends Command
                             });
                     });
             });
+        }
 
         if ($backfill) {
             $query->where('id', '>', $afterId)->orderBy('id');
             $this->applyDateRange($query, $from, $to);
+        } elseif ($tiktokCancelled) {
+            $query->orderBy('tracking_checked_at')->orderBy('id');
         } else {
             $query->orderByDesc('shipped_at')->orderByDesc('id');
         }
@@ -68,9 +83,10 @@ class SyncFailedDeliveryTrackingCommand extends Command
         if ($orderSn !== '') {
             $query->where('channel_order_id', $orderSn);
         } elseif (! $backfill) {
-            $query->where(function ($q) {
+            $staleMinutes = $tiktokCancelled ? 480 : 30;
+            $query->where(function ($q) use ($staleMinutes) {
                 $q->whereNull('tracking_checked_at')
-                    ->orWhere('tracking_checked_at', '<=', now()->subMinutes(30));
+                    ->orWhere('tracking_checked_at', '<=', now()->subMinutes($staleMinutes));
             });
         }
 

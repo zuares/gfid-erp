@@ -26,7 +26,7 @@ class MarketplaceReturnOrderLookup
         }
         $returns = MarketplaceReturn::query()->whereIn('store_id', $orders->pluck('store_id')->unique())
             ->whereIn(DB::raw('UPPER(TRIM(order_sn))'), $numbers)
-            ->whereRaw("UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')")
+            ->whereNotIn(DB::raw("UPPER(COALESCE(status, ''))"), MarketplaceReturn::INACTIVE_STATUSES)
             ->get(['store_id', 'order_sn', 'return_sn', 'tracking_number']);
         $byOrder = $returns->groupBy(fn ($return) => $return->store_id.'|'.self::normalize($return->order_sn));
         $candidates = [];
@@ -73,7 +73,7 @@ class MarketplaceReturnOrderLookup
         $candidates = [];
         foreach ($numbers->chunk(300) as $chunk) {
             $returns = MarketplaceReturn::query()
-                ->whereRaw("UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')")
+                ->whereNotIn(DB::raw("UPPER(COALESCE(status, ''))"), MarketplaceReturn::INACTIVE_STATUSES)
                 ->where(function ($query) use ($chunk) {
                     $query->whereIn(DB::raw('UPPER(TRIM(return_sn))'), $chunk)
                         ->orWhereIn(DB::raw('UPPER(TRIM(tracking_number))'), $chunk);
@@ -140,7 +140,7 @@ class MarketplaceReturnOrderLookup
 
         $returns = MarketplaceReturn::query()
             ->when($storeId, fn ($query) => $query->where('store_id', $storeId))
-            ->whereRaw("UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')")
+            ->whereNotIn(DB::raw("UPPER(COALESCE(status, ''))"), MarketplaceReturn::INACTIVE_STATUSES)
             ->where(function ($query) use ($numbers) {
                 $query->whereIn(DB::raw('UPPER(TRIM(return_sn))'), $numbers)
                     ->orWhereIn(DB::raw('UPPER(TRIM(tracking_number))'), $numbers);
@@ -200,7 +200,7 @@ class MarketplaceReturnOrderLookup
         return MarketplaceReturn::query()
             ->where('store_id', $order->store_id)
             ->whereIn(DB::raw('UPPER(TRIM(order_sn))'), $orderNumbers)
-            ->whereRaw("UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')")
+            ->whereNotIn(DB::raw("UPPER(COALESCE(status, ''))"), MarketplaceReturn::INACTIVE_STATUSES)
             ->get(['return_sn', 'tracking_number'])
             ->flatMap(fn ($return) => [$return->return_sn, $return->tracking_number])
             ->merge([$order->shipping_awb_no])

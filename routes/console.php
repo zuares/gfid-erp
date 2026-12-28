@@ -109,6 +109,11 @@ Schedule::command('marketplace:sync-failed-deliveries --apply --limit=30')
     ->name('sync-failed-deliveries')
     ->withoutOverlapping(30);
 
+Schedule::command('marketplace:sync-failed-deliveries --tiktok-cancelled --apply --limit=30')
+    ->cron('16,46 * * * *')
+    ->name('sync-tiktok-cancelled-tracking')
+    ->withoutOverlapping(30);
+
 // Repair data lokal yang rusak tanpa memajukan status order berdasarkan
 // fulfillment lokal saja. Pemindahan status ditangani verifier API di atas.
 Schedule::command('marketplace:repair-stuck-orders --apply --limit=500 --only-missing-fulfillment')
