@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Daftar Purchase Order')
+@section('title', 'Daftar PO')
 
 @php
     $user = auth()->user();
@@ -407,7 +407,7 @@
 @endpush
 
 @section('content')
-<x-index-layout title="Purchase Orders" subtitle="Daftar pemesanan barang.">
+<x-index-layout title="Daftar PO" subtitle="Pemesanan barang.">
     @if (isset($summary))
         <x-slot name="kpis">
             <span class="kpi"><span class="lbl">Total PO</span><span class="val mono">{{ $summary->total_orders ?? 0 }}</span></span>
@@ -421,7 +421,7 @@
     @if ($user && in_array($user->role, ['owner', 'admin']))
         <x-slot name="actions">
             <a href="{{ route('purchasing.purchase_orders.create') }}" class="btn btn-sm btn-ship-primary btn-pill">
-                <i class="bi bi-plus-lg me-1"></i> PO Baru
+                <i class="bi bi-plus-lg me-1"></i> Buat PO
             </a>
         </x-slot>
     @endif
@@ -484,7 +484,7 @@
 
     @if ($orders->count() === 0)
         <x-slot name="emptyState">
-            <div class="empty">Belum ada Purchase Order.</div>
+            <div class="empty">Belum ada PO.</div>
         </x-slot>
     @endif
 

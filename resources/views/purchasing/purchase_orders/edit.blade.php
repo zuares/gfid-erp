@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Edit Purchase Order ' . $order->code)
+@section('title', 'Edit PO')
 
 @push('head')
 <style>

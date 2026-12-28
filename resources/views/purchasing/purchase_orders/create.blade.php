@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Purchase Order Baru')
+@section('title', 'Buat PO')
 
 @section('content')
 <form id="po-create-form" action="{{ route('purchasing.purchase_orders.store') }}" method="POST">
@@ -10,7 +10,7 @@
         <input type="hidden" name="auto_bom_shortage" value="1">
     @endif
 
-    <x-gf.page class="po-create-page" eyebrow="Pengadaan / Purchase Order" title="Buat PO Baru"
+    <x-gf.page class="po-create-page" eyebrow="Pengadaan" title="Buat PO"
         description="Pilih supplier, lalu isi barang yang akan dibeli.">
         <div class="po-create-content">
             @if(session('duplicate_warning'))
