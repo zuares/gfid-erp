@@ -10,6 +10,8 @@
   <meta name="csrf-token" content="{{ csrf_token() }}">
 
   <title>@yield('title', config('app.name', 'GFID'))</title>
+  <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="{{ asset('favicon.svg') }}">
 
   {{-- Bootstrap 5 --}}
   <link rel="stylesheet"
