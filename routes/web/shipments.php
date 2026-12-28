@@ -3,6 +3,7 @@
 use App\Http\Controllers\Sales\ShipmentController;
 use App\Http\Controllers\Sales\ShipmentDeletionApprovalController;
 use App\Http\Controllers\Sales\ShipmentReturnController;
+use App\Http\Controllers\Sales\OrderPickupController;
 use App\Models\Shipment;
 use Illuminate\Support\Facades\Route;
 
@@ -10,6 +11,21 @@ Route::middleware(['web', 'auth', 'access:sales'])
     ->prefix('sales')
     ->as('sales.')
     ->group(function () {
+
+        Route::prefix('order-pickups')->as('order_pickups.')
+            ->controller(OrderPickupController::class)->group(function () {
+                Route::get('/', 'index')->name('index');
+                Route::get('/create', 'create')->name('create');
+                Route::post('/', 'store')->name('store');
+                Route::get('/{pickup}', 'show')->name('show');
+                Route::get('/{pickup}/proof', 'proof')->name('proof');
+                Route::post('/{pickup}/scans', 'scan')->name('scans.store');
+                Route::delete('/{pickup}/scans/{package}', 'destroyPackage')->name('scans.destroy');
+                Route::post('/{pickup}/dispatch', 'dispatch')->name('dispatch');
+                Route::post('/{pickup}/scans/{package}/exception', 'markException')->name('scans.exception');
+                Route::post('/{pickup}/scans/{package}/restore', 'restorePackage')->name('scans.restore');
+                Route::post('/{pickup}/handover', 'handover')->name('handover');
+            });
 
         /**
          * =========================

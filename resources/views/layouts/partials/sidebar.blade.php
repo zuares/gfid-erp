@@ -430,6 +430,7 @@
     $openSales =
         $open('sales.invoices.*') ||
         $open('sales.shipments.*') ||
+        $open('sales.order_pickups.*') ||
         $open('sales.shipment_returns.*') ||
         $open('sales.settings.*') ||
         $open('sales.reports.*') ||
@@ -1714,6 +1715,13 @@
                         </x-sidebar.sub-link>
                     @endif
 
+                    @if ($router->has('sales.order_pickups.index'))
+                        <x-sidebar.sub-link href="{{ route('sales.order_pickups.index') }}" icon="bi bi-box-arrow-up-right"
+                            :active="request()->routeIs('sales.order_pickups.*')">
+                            Pickup Order
+                        </x-sidebar.sub-link>
+                    @endif
+
                     @if ($hasSalesShipmentReturnsIndex)
                         <x-sidebar.sub-link href="{{ route('sales.shipment_returns.index') }}" icon="bi bi-arrow-repeat"
                             :active="request()->routeIs('sales.shipment_returns.*')">
@@ -2549,6 +2557,12 @@
                             <x-sidebar.sub-link href="{{ route('sales.shipments.create') }}" icon="bi bi-plus-circle"
                                 :active="request()->routeIs('sales.shipments.create')">
                                 Kirim Baru
+                            </x-sidebar.sub-link>
+                        @endif
+                        @if ($router->has('sales.order_pickups.index'))
+                            <x-sidebar.sub-link href="{{ route('sales.order_pickups.index') }}" icon="bi bi-box-arrow-up-right"
+                                :active="request()->routeIs('sales.order_pickups.*')">
+                                Pickup Order
                             </x-sidebar.sub-link>
                         @endif
                         @if ($router->has('sales.shipments.manual'))

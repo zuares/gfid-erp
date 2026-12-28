@@ -573,6 +573,9 @@ body[data-theme="dark"] .sd-grid .sd-kpi { background: #1e293b; border-color: rg
     <span class="sd-spacer"></span>
     <span class="sd-pill"><i class="bi bi-box-seam" aria-hidden="true"></i> Qty <b>{{ number_format($totalQty,0,',','.') }}</b></span>
     <span class="sd-pill"><i class="bi bi-receipt" aria-hidden="true"></i> Pesanan <b>{{ number_format($orderScans->count(),0,',','.') }}</b></span>
+    @if($shipment->status === 'posted' || $shipment->waves->contains('status', 'posted'))
+        <a href="{{ route('sales.order_pickups.index', ['q' => $shipment->code]) }}" class="sd-btn"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Pickup Order</a>
+    @endif
     @if($shipment->lines->isNotEmpty())
         <a href="{{ route('sales.shipments.export_lines', $shipment) }}" class="sd-btn sd-hide-mobile"><i class="bi bi-download" aria-hidden="true"></i> Export CSV</a>
     @endif

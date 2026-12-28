@@ -740,7 +740,7 @@
     $whatsappOpen = request()->routeIs('whatsapp.*') || request()->routeIs('settings.whatsapp.*');
 
     $salesInvoiceOpen = request()->routeIs('sales.invoices.*');
-    $salesShipmentOpen = request()->routeIs('sales.shipments.*');
+    $salesShipmentOpen = request()->routeIs('sales.shipments.*') || request()->routeIs('sales.order_pickups.*');
     $salesShipmentReturnOpen = request()->routeIs('sales.shipment_returns.*');
     $salesOperationalSettingsOpen = request()->routeIs('sales.settings.*');
     $salesReportOpen = request()->routeIs('sales.reports.*') || request()->routeIs('sales.reports.shipment');
@@ -1308,6 +1308,13 @@
                                         <a href="{{ route('sales.shipments.index') }}"
                                            class="mobile-sidebar-link mobile-sidebar-link-sub {{ request()->routeIs('sales.shipments.*') ? 'active' : '' }}">
                                             <span class="icon">🚚</span><span>Pengiriman</span>
+                                        </a>
+                                    @endif
+
+                                    @if ($router->has('sales.order_pickups.index'))
+                                        <a href="{{ route('sales.order_pickups.index') }}"
+                                           class="mobile-sidebar-link mobile-sidebar-link-sub {{ request()->routeIs('sales.order_pickups.*') ? 'active' : '' }}">
+                                            <span class="icon">📦</span><span>Pickup Order</span>
                                         </a>
                                     @endif
 
@@ -2360,6 +2367,12 @@
                                 <a href="{{ route('sales.shipments.index') }}"
                                    class="mobile-sidebar-link mobile-sidebar-link-sub {{ request()->routeIs('sales.shipments.index') ? 'active' : '' }}">
                                     <span class="icon">🚚</span><span>Daftar Pengiriman</span>
+                                </a>
+                            @endif
+                            @if ($router->has('sales.order_pickups.index'))
+                                <a href="{{ route('sales.order_pickups.index') }}"
+                                   class="mobile-sidebar-link mobile-sidebar-link-sub {{ request()->routeIs('sales.order_pickups.*') ? 'active' : '' }}">
+                                    <span class="icon">📦</span><span>Pickup Order</span>
                                 </a>
                             @endif
                             @if ($hasSalesShipmentsCreate)
