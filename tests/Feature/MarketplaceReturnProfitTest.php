@@ -300,7 +300,7 @@ class MarketplaceReturnProfitTest extends TestCase
 
         // Existing refund and warehouse records must not admit completed or cancelled orders.
         foreach (['COMPLETED', 'cancelled', 'CANCELLED_AFTER_SHIPPING', 'BATAL', 'READY_TO_SHIP'] as $status) {
-            $f['order']->update(['order_status' => $status, 'delivery_failed' => true, 'shipped_at' => now()]);
+            $f['order']->update(['order_status' => $status, 'delivery_failed' => false, 'shipped_at' => now()]);
             foreach (['pending', 'reviewed', 'all'] as $tab) {
                 $this->get(route('marketplace.return-review', ['status' => $tab, 'store_id' => $f['store']->id]))
                     ->assertOk()->assertDontSee('RET-1')
@@ -342,7 +342,11 @@ class MarketplaceReturnProfitTest extends TestCase
 
         $f['store']->update(['channel_id' => Channel::where('code', 'tiktok')->firstOrFail()->id]);
         $f['order']->update(['raw_json' => ['logistics_status' => 'LOGISTICS_DELIVERY_FAILED']]);
+        $this->get($url)->assertOk()->assertSee('RET-1');
+        $f['order']->update(['raw_json' => [], 'delivery_failed' => false]);
         $this->get($url)->assertOk()->assertDontSee('RET-1');
+        $f['order']->update(['delivery_failed' => true]);
+        $this->get($url)->assertOk()->assertSee('RET-1');
     }
 
     public function test_review_separates_failed_deliveries_from_returns(): void

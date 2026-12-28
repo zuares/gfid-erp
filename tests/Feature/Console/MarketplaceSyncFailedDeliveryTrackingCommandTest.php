@@ -2,7 +2,13 @@
 
 namespace Tests\Feature\Console;
 
+use App\Models\Channel;
+use App\Models\MarketplaceOrder;
+use App\Models\Store;
+use App\Services\Channels\ChannelManager;
+use App\Services\Channels\TikTokShop\TikTokShopChannel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Mockery;
 use Tests\TestCase;
 
 class MarketplaceSyncFailedDeliveryTrackingCommandTest extends TestCase
@@ -19,5 +25,39 @@ class MarketplaceSyncFailedDeliveryTrackingCommandTest extends TestCase
         ])
             ->expectsOutput('Backfill selesai; tidak ada batch berikutnya.')
             ->assertExitCode(0);
+    }
+
+    public function test_cancelled_tiktok_order_with_awb_is_checked_for_failed_delivery(): void
+    {
+        $channel = Channel::create(['code' => 'tiktok', 'name' => 'TikTok Shop']);
+        $store = Store::create([
+            'channel_id' => $channel->id, 'code' => 'TT-FAILED', 'name' => 'TikTok Failed',
+            'is_active' => true, 'status' => 'active', 'credentials' => ['access_token' => 'test-token'],
+        ]);
+        $order = MarketplaceOrder::create([
+            'store_id' => $store->id, 'channel_order_id' => 'TT-ORDER-FAILED',
+            'external_order_id' => 'TT-ORDER-FAILED', 'order_status' => 'CANCELLED',
+            'status' => 'cancelled', 'ordered_at' => now(), 'order_date' => now(),
+            'shipping_awb_no' => 'JY-FAILED-001',
+        ]);
+
+        $driver = Mockery::mock(TikTokShopChannel::class);
+        $driver->shouldReceive('getTrackingInfo')->once()->andReturn([
+            'response' => ['tracking_info' => [[
+                'action_code' => 41901,
+                'description' => 'This package can no longer be delivered and will be returned to the seller.',
+                'update_time_millis' => now()->getTimestampMs(),
+            ]]],
+        ]);
+        $manager = Mockery::mock(ChannelManager::class);
+        $manager->shouldReceive('driver')->once()->andReturn($driver);
+        app()->instance(ChannelManager::class, $manager);
+
+        $this->artisan('marketplace:sync-failed-deliveries', [
+            '--store' => $store->id, '--order' => $order->channel_order_id, '--apply' => true,
+        ])->assertExitCode(0);
+
+        $this->assertTrue($order->fresh()->delivery_failed);
+        $this->assertSame('LOGISTICS_DELIVERY_FAILED', $order->fresh()->tracking_status);
     }
 }

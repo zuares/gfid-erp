@@ -1209,7 +1209,18 @@ class TikTokShopChannel implements MarketplaceChannel
     {
         $result = $this->getTrackingNumber($store, $orderSn);
         $tracking = data_get($result, 'response.raw.tracking', data_get($result, 'response.raw.tracking_info', []));
-        $result['response']['tracking_info'] = is_array($tracking) ? $tracking : [];
+        $result['response']['tracking_info'] = is_array($tracking)
+            ? array_map(static function ($event): array {
+                if (! is_array($event)) {
+                    return [];
+                }
+                if (! isset($event['update_time']) && is_numeric($event['update_time_millis'] ?? null)) {
+                    $event['update_time'] = intdiv((int) $event['update_time_millis'], 1000);
+                }
+
+                return $event;
+            }, $tracking)
+            : [];
 
         return $result;
     }

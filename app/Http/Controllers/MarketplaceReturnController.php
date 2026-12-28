@@ -538,7 +538,13 @@ class MarketplaceReturnController extends Controller
                 $query = \App\Models\MarketplaceOrder::with(['items'])
                     ->where('store_id', $store->id)
                     ->where('status', 'cancelled')
-                    ->whereNotNull('shipping_awb_no');
+                    ->whereNotNull('shipping_awb_no')
+                    ->where(function ($failed) {
+                        $failed->where('delivery_failed', true)
+                            ->orWhere('tracking_status', 'LOGISTICS_DELIVERY_FAILED')
+                            ->orWhere('raw_json->logistics_status', 'LOGISTICS_DELIVERY_FAILED')
+                            ->orWhere('raw_json->package_list[0]->logistics_status', 'LOGISTICS_DELIVERY_FAILED');
+                    });
 
                 if (!empty($search)) {
                     $query->where(function($q) use ($search) {

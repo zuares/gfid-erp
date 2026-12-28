@@ -1340,6 +1340,9 @@ class MarketplaceLogisticsController extends Controller
             }
 
             $response = $result['response'] ?? $result;
+            if (blank($response['tracking_number'] ?? null) && $localOrder && filled($localOrder->shipping_awb_no)) {
+                $response['tracking_number'] = $localOrder->shipping_awb_no;
+            }
             if (isset($trackingState)) {
                 $response['failed_delivery'] = $trackingState['failed'];
             }

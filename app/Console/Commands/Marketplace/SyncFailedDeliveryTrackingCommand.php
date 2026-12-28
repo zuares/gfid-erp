@@ -19,7 +19,7 @@ class SyncFailedDeliveryTrackingCommand extends Command
         {--to= : Tanggal akhir backfill (YYYY-MM-DD)}
         {--apply : Simpan hasil tracking ke database (default hanya preview)}';
 
-    protected $description = 'Sinkron status gagal kirim dari tracking Shopee untuk order yang sedang dikirim.';
+    protected $description = 'Sinkron status gagal kirim dari tracking Shopee dan TikTok Shop.';
 
     public function handle(ChannelManager $manager, MarketplaceTrackingStatusService $trackingStatus): int
     {
@@ -46,7 +46,15 @@ class SyncFailedDeliveryTrackingCommand extends Command
                     : ['SHIPPED', 'TO_CONFIRM_RECEIVE'])
                     ->orWhere(function ($failedCancellation) {
                         $failedCancellation->whereIn('order_status', ['CANCELLED', 'IN_CANCEL', 'CANCELLED_BEFORE_SHIPPING'])
-                            ->where('raw_json', 'like', '%LOGISTICS_DELIVERY_FAILED%');
+                            ->where(function ($evidence) {
+                                $evidence->where('raw_json', 'like', '%LOGISTICS_DELIVERY_FAILED%')
+                                    ->orWhere(function ($tiktok) {
+                                        $tiktok->whereHas('store.channel', fn ($channel) => $channel->whereIn('code', ['tiktok', 'tt', 'ttk', 'tkt']))
+                                            ->whereNotNull('shipping_awb_no')
+                                            ->where('shipping_awb_no', '!=', '')
+                                            ->where('ordered_at', '>=', now()->subDays(30));
+                                    });
+                            });
                     });
             });
 
@@ -80,7 +88,7 @@ class SyncFailedDeliveryTrackingCommand extends Command
                         'delivery_failed' => true,
                         'delivery_failed_at' => $order->delivery_failed_at ?: now(),
                         'tracking_status' => 'LOGISTICS_DELIVERY_FAILED',
-                        'tracking_description' => $order->tracking_description ?: 'Status paket Shopee: pengiriman gagal.',
+                        'tracking_description' => $order->tracking_description ?: 'Status paket marketplace: pengiriman gagal.',
                         'tracking_checked_at' => now(),
                     ]);
                 }

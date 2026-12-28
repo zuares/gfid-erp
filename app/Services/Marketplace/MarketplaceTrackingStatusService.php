@@ -22,7 +22,7 @@ class MarketplaceTrackingStatusService
 
     /**
      * Simpan ringkasan tracking terakhir dan tandai kegagalan pengiriman
-     * hanya bila Shopee mengirim status/teks gagal yang eksplisit.
+     * hanya bila kanal mengirim status/teks gagal yang eksplisit.
      *
      * @param array<int,array<string,mixed>> $trackingInfo
      * @return array{failed:bool,status:?string,description:?string}
@@ -54,7 +54,7 @@ class MarketplaceTrackingStatusService
         $latest = $this->latestEvent($trackingInfo);
         $failure = $this->latestFailedEvent($trackingInfo);
         $display = $failure ?: $latest;
-        $status = strtoupper(trim((string) ($display['logistics_status'] ?? $display['status'] ?? '')));
+        $status = $this->eventStatus($display);
         $description = trim((string) ($display['description'] ?? $display['status_description'] ?? ''));
 
         return [
@@ -67,7 +67,7 @@ class MarketplaceTrackingStatusService
     /** @param array<int,array<string,mixed>> $trackingInfo */
     private function latestEvent(array $trackingInfo): array
     {
-        foreach (array_reverse($trackingInfo) as $event) {
+        foreach (array_reverse($this->chronologicalEvents($trackingInfo)) as $event) {
             if (is_array($event)) {
                 return $event;
             }
@@ -79,12 +79,12 @@ class MarketplaceTrackingStatusService
     /** @param array<int,array<string,mixed>> $trackingInfo */
     private function latestFailedEvent(array $trackingInfo): ?array
     {
-        foreach (array_reverse($trackingInfo) as $event) {
+        foreach (array_reverse($this->chronologicalEvents($trackingInfo)) as $event) {
             if (! is_array($event)) {
                 continue;
             }
 
-            $status = strtoupper(trim((string) ($event['logistics_status'] ?? $event['status'] ?? '')));
+            $status = $this->eventStatus($event);
             $description = trim((string) ($event['description'] ?? $event['status_description'] ?? ''));
             if ($this->isFailedDelivery($status, $description)) {
                 return $event;
@@ -92,6 +92,30 @@ class MarketplaceTrackingStatusService
         }
 
         return null;
+    }
+
+    private function eventStatus(array $event): string
+    {
+        $status = strtoupper(trim((string) ($event['logistics_status'] ?? $event['status'] ?? '')));
+        if ($status !== '') {
+            return $status;
+        }
+
+        // TikTok tracking events expose action_code instead of logistics_status.
+        return (string) ($event['action_code'] ?? '') === '41901' ? 'LOGISTICS_DELIVERY_FAILED' : '';
+    }
+
+    private function chronologicalEvents(array $trackingInfo): array
+    {
+        $events = array_values(array_filter($trackingInfo, 'is_array'));
+        usort($events, static function (array $a, array $b): int {
+            $time = static fn (array $event): int => (int) ($event['update_time_millis']
+                ?? ((int) ($event['update_time'] ?? 0) * 1000));
+
+            return $time($a) <=> $time($b);
+        });
+
+        return $events;
     }
 
     private function isFailedDelivery(string $status, string $description): bool
@@ -106,6 +130,7 @@ class MarketplaceTrackingStatusService
             || str_contains($description, 'gagal pengiriman')
             || str_contains($description, 'gagal antar')
             || str_contains($description, 'delivery failed')
-            || str_contains($description, 'undelivered');
+            || str_contains($description, 'undelivered')
+            || str_contains($description, 'can no longer be delivered');
     }
 }

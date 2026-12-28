@@ -86,6 +86,21 @@ class MarketplaceReturnsTest extends TestCase
             ->assertJsonPath('data.0.status', 'CANCELLED');
     }
 
+    public function test_rts_list_requires_failed_delivery_evidence_for_cancelled_order(): void
+    {
+        $order = $this->createOrder('TTK-RTS-001', 'CANCELLED', 'cancelled');
+        $order->update(['shipping_awb_no' => 'JY-RTS-001']);
+        $url = '/api/marketplace/stores/'.$this->store->id.'/returns/list?type=rts';
+
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'return');
+
+        $order->update(['delivery_failed' => true]);
+        $this->getJson($url)->assertOk()->assertJsonCount(1, 'return')
+            ->assertJsonPath('return.0.order_sn', 'TTK-RTS-001')
+            ->assertJsonPath('return.0.original_tracking_number', 'JY-RTS-001')
+            ->assertJsonPath('return.0.tracking_number', null);
+    }
+
     public function test_non_cancelled_tiktok_dispute_can_still_appear_as_return(): void
     {
         $order = $this->createOrder('TTK-DISPUTE-001', 'TO_CONFIRM_RECEIVE', 'shipped');
@@ -151,6 +166,30 @@ class MarketplaceReturnsTest extends TestCase
             ->assertJsonPath('tracking_number', 'JNE-RETURN-001')
             ->assertJsonPath('item.0.item_name', 'Produk TikTok')
             ->assertJsonPath('item.0.return_item_quantity', 1);
+    }
+
+    public function test_tiktok_tracking_events_have_seconds_for_shared_timeline(): void
+    {
+        $this->store->update(['credentials' => [
+            'app_key' => 'app-key-test', 'app_secret' => 'app-secret-test',
+            'access_token' => 'access-token-test', 'shop_cipher' => 'shop-cipher-test',
+        ]]);
+        Http::fake([
+            'https://open-api.tiktokglobalshop.com/fulfillment/202309/orders/TT-ORDER-TRACK/tracking*' => Http::response([
+                'code' => 0,
+                'data' => ['tracking' => [[
+                    'action_code' => 41901,
+                    'description' => 'Package can no longer be delivered.',
+                    'update_time_millis' => 1798000000000,
+                ]]],
+            ]),
+        ]);
+
+        $result = app(\App\Services\Channels\TikTokShop\TikTokShopChannel::class)
+            ->getTrackingInfo($this->store, 'TT-ORDER-TRACK');
+
+        $this->assertSame(0, $result['code']);
+        $this->assertSame(1798000000, data_get($result, 'response.tracking_info.0.update_time'));
     }
 
     public function test_shopee_return_detail_is_available_from_the_return_tab(): void
