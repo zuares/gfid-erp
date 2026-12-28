@@ -83,6 +83,14 @@ class MarketplaceOrderItem extends Model
         return $this->belongsTo(Item::class, 'internal_item_id');
     }
 
+    /** The legacy item_id is also a foreign key to the internal items table. */
+    public function getInternalMasterItemIdAttribute(): ?int
+    {
+        $id = $this->internal_item_id ?: $this->item_id;
+
+        return $id ? (int) $id : null;
+    }
+
     // ── Scopes ────────────────────────────────────────────────────────────────
 
     /**

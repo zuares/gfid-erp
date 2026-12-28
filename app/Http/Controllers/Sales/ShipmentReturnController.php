@@ -12,6 +12,7 @@ use App\Models\ShipmentReturnOrderScanItem;
 use App\Models\Warehouse;
 use App\Services\Inventory\InventoryService;
 use App\Services\Marketplace\ShipmentReturnReviewComparison;
+use App\Services\Marketplace\MarketplaceReturnOrderLookup;
 use App\Services\Marketplace\ShipmentReturnStoreResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -21,7 +22,8 @@ class ShipmentReturnController extends Controller
 {
     public function __construct(
         protected InventoryService $inventory,
-        protected ShipmentReturnStoreResolver $storeResolver
+        protected ShipmentReturnStoreResolver $storeResolver,
+        protected MarketplaceReturnOrderLookup $returnOrderLookup
     ) {}
 
     protected function devOrderCommandAllowed(): bool
@@ -175,19 +177,38 @@ class ShipmentReturnController extends Controller
         });
 
         $store = $this->storeResolver->detect($shipmentReturn);
+        $matchedOrders = $this->returnOrderLookup->find([$orderNumber], null, false)[$orderNumber] ?? [];
+        $matchedOrder = count($matchedOrders) === 1 ? reset($matchedOrders) : null;
+        $returnNumbers = $matchedOrder ? $this->returnOrderLookup->returnIdentifiersForOrder($matchedOrder) : [];
+        $message = $scan->wasRecentlyCreated
+            ? "Order {$orderNumber} dicatat."
+            : "Order {$orderNumber} sudah tercatat.";
+        if ($matchedOrder) {
+            $pesanan = $matchedOrder->channel_order_id ?: $matchedOrder->external_order_id;
+            if ($pesanan && mb_strtoupper(trim((string) $pesanan)) !== $orderNumber) {
+                $message .= " Pesanan: {$pesanan}.";
+            }
+            $otherReturnNumbers = array_values(array_filter(
+                $returnNumbers,
+                fn ($number) => mb_strtoupper(trim((string) $number)) !== $orderNumber
+            ));
+            if ($otherReturnNumbers) {
+                $message .= ' Resi terkait: ' . implode(', ', $otherReturnNumbers) . '.';
+            }
+        }
 
         return response()->json([
             'status' => 'ok',
             'created' => $scan->wasRecentlyCreated,
             'store' => $store ? ['id' => $store->id, 'code' => $store->code, 'name' => $store->name] : null,
-            'message' => $scan->wasRecentlyCreated
-                ? "Order {$orderNumber} dicatat."
-                : "Order {$orderNumber} sudah tercatat.",
+            'message' => $message,
             'order' => [
                 'code' => $orderNumber,
                 'label' => 'Pencatatan order',
                 'scan_id' => $scan->id,
                 'scanned_at' => optional($scan->scanned_at)->toISOString(),
+                'matched_order_number' => $matchedOrder?->channel_order_id ?: $matchedOrder?->external_order_id,
+                'return_numbers' => $returnNumbers,
             ],
         ]);
     }

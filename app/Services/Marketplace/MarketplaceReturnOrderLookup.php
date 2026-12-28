@@ -3,6 +3,7 @@
 namespace App\Services\Marketplace;
 
 use App\Models\MarketplaceReturn;
+use App\Models\MarketplaceOrder;
 use Illuminate\Support\Facades\DB;
 
 class MarketplaceReturnOrderLookup
@@ -185,5 +186,24 @@ class MarketplaceReturnOrderLookup
         }
 
         return $matches;
+    }
+
+    /** Return identifiers associated with one matched marketplace order. */
+    public function returnIdentifiersForOrder(MarketplaceOrder $order): array
+    {
+        $orderNumbers = collect([$order->channel_order_id, $order->external_order_id])
+            ->map([self::class, 'normalize'])->filter()->unique()->values();
+        if ($orderNumbers->isEmpty()) {
+            return [];
+        }
+
+        return MarketplaceReturn::query()
+            ->where('store_id', $order->store_id)
+            ->whereIn(DB::raw('UPPER(TRIM(order_sn))'), $orderNumbers)
+            ->whereRaw("UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED')")
+            ->get(['return_sn', 'tracking_number'])
+            ->flatMap(fn ($return) => [$return->return_sn, $return->tracking_number])
+            ->merge([$order->shipping_awb_no])
+            ->map([self::class, 'normalize'])->filter()->unique()->values()->all();
     }
 }

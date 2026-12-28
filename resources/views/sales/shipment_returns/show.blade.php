@@ -659,6 +659,14 @@
                                 @if ($comparison['order_number'] && strtoupper(trim($comparison['order_number'])) !== (string) $comparison['number'])
                                     <div class="sr-order-info">Order {{ $comparison['order_number'] }}</div>
                                 @endif
+                                @php
+                                    $relatedReturnNumbers = collect($comparison['return_numbers'] ?? [])
+                                        ->filter(fn ($number) => strtoupper(trim((string) $number)) !== strtoupper(trim((string) $comparison['number'])))
+                                        ->values();
+                                @endphp
+                                @if ($relatedReturnNumbers->isNotEmpty())
+                                    <div class="sr-order-info">Resi terkait {{ $relatedReturnNumbers->implode(', ') }}</div>
+                                @endif
                             </div>
                             <span class="sr-status {{ $comparison['status'] === 'Sesuai' ? 'sr-status-posted' : 'sr-status-submitted' }}">{{ $comparison['status'] }}</span>
                         </div>

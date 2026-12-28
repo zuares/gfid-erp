@@ -1432,7 +1432,11 @@
         const review = reviews[normalize(code)];
         if (!review) return '<span>Menunggu pemeriksaan toko dan item</span>';
         const store = review.store ? [review.store.name, review.store.code].filter(Boolean).join(' · ') : 'Toko belum ditemukan';
-        return `<span>Toko: ${esc(store)}</span> · <span>${esc(review.status)}</span>`;
+        const orderNumber = review.order_number && normalize(review.order_number) !== normalize(code)
+            ? `<span>Pesanan: ${esc(review.order_number)}</span>` : '';
+        const returnNumbers = (review.return_numbers || []).filter(number => normalize(number) !== normalize(code));
+        const returnLabel = returnNumbers.length ? `<span>Resi terkait: ${esc(returnNumbers.join(', '))}</span>` : '';
+        return [`<span>Toko: ${esc(store)}</span>`, `<span>${esc(review.status)}</span>`, orderNumber, returnLabel].filter(Boolean).join(' · ');
     }
     function reviewItemHtml(code, itemId) {
         const item = reviews[normalize(code)]?.items.find(row => String(row.item_id) === String(itemId));

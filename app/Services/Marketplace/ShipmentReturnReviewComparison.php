@@ -48,7 +48,7 @@ class ShipmentReturnReviewComparison
             $matches = $this->lookup->find($numbers, null, true);
             $orders = collect($matches)->flatMap(fn ($matches) => array_values($matches))->unique('id');
             $catalog = Item::query()->whereIn('id', $orders->flatMap(fn ($order) => $order->allItems())
-                ->map(fn ($item) => $item->internal_item_id ?: $item->item_id)->filter()->unique())
+                ->map(fn ($item) => $item->internal_master_item_id)->filter()->unique())
                 ->get(['id', 'code', 'name'])->keyBy('id');
         }
 
@@ -66,11 +66,11 @@ class ShipmentReturnReviewComparison
             $unmapped = [];
             if ($order) {
                 foreach ($order->allItems() as $item) {
-                    $id = (int) ($item->internal_item_id ?: $item->item_id);
+                    $id = (int) ($item->internal_master_item_id ?? 0);
                     $qty = max(0, (int) $item->qty);
                     if (! $id) {
                         $unmapped[] = [
-                            'code' => $item->marketplace_sku ?: ($item->model_sku ?: ($item->item_sku ?: ($item->external_sku ?: '-'))),
+                            'code' => 'Belum dipetakan',
                             'name' => $item->item_name ?: ($item->item_name_snapshot ?: ''),
                             'expected' => $qty, 'scanned' => 0, 'status' => 'SKU belum dipetakan',
                         ];
@@ -111,6 +111,7 @@ class ShipmentReturnReviewComparison
             $results[] = [
                 'number' => $number,
                 'order_number' => $order?->channel_order_id ?: $order?->external_order_id,
+                'return_numbers' => $order ? $this->lookup->returnIdentifiersForOrder($order) : [],
                 'store' => $order?->store ? [
                     'id' => $order->store->id,
                     'code' => $order->store->code,
