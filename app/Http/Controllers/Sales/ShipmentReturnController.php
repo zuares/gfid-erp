@@ -572,17 +572,35 @@ class ShipmentReturnController extends Controller
             $qty = 1;
         }
 
-        $item = Item::query()
-            ->where('type', 'finished_good')
-            ->where(function ($q) use ($scanCode) {
-                $q->where('barcode', $scanCode)
-                    ->orWhere('code', $scanCode)
-                    ->orWhereHas('barcodes', function ($barcodeQuery) use ($scanCode) {
-                        $barcodeQuery->where('barcode', $scanCode)
-                            ->where('is_active', true);
-                    });
-            })
-            ->first();
+        $findInternalItem = function (string $code): ?Item {
+            return Item::query()
+                ->where('type', 'finished_good')
+                ->where(function ($q) use ($code) {
+                    $q->where('barcode', $code)
+                        ->orWhere('code', $code)
+                        ->orWhereHas('barcodes', function ($barcodeQuery) use ($code) {
+                            $barcodeQuery->where('barcode', $code)
+                                ->where('is_active', true);
+                        });
+                })
+                ->first();
+        };
+
+        // A real internal SKU/barcode always wins. If it does not exist, accept
+        // the scanner shorthand SKU-QTY (for example S3RDM-3) and resolve only
+        // the SKU portion against the internal item master.
+        $item = $findInternalItem($scanCode);
+        if (!$item && preg_match('/^(.+)-([1-9][0-9]*)$/', $scanCode, $matches) === 1) {
+            $parsedQty = filter_var($matches[2], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $baseCode = trim($matches[1]);
+            if ($parsedQty !== false && $baseCode !== '') {
+                $item = $findInternalItem($baseCode);
+                if ($item) {
+                    $qty = $parsedQty;
+                    $scanCode = $baseCode;
+                }
+            }
+        }
 
         if (!$item) {
             $message = "Item dengan kode/barcode {$scanCode} tidak ditemukan atau bukan finished_good.";
@@ -709,7 +727,7 @@ class ShipmentReturnController extends Controller
             return response()->json([
                 'status' => 'ok',
                 'store' => $store ? ['id' => $store->id, 'code' => $store->code, 'name' => $store->name] : null,
-                'message' => 'Berhasil scan retur ' . $item->code . ' (+' . $qty . ')',
+                'message' => 'Berhasil scan retur ' . $item->code . '-' . $qty,
                 'last_scanned_line_id' => $line->id,
                 'line' => [
                     'id' => $line->id,
@@ -719,6 +737,7 @@ class ShipmentReturnController extends Controller
                     'order_number' => $line->remarks ?? null,
                     'remarks' => $line->remarks ?? null,
                     'qty' => (int) $line->qty,
+                    'scanned_qty' => $qty,
                     'scanned_at' => optional($line->scanned_at)->toISOString(),
                     'update_qty_url' => route('sales.shipment_returns.update_line_qty', $line),
                 ],

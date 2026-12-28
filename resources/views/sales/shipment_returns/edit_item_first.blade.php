@@ -129,7 +129,7 @@
                 <h2 class="srif-scan-title" id="scanTitle">Scan semua item retur</h2>
                 <p class="srif-help" id="scanHelp">Scan barcode atau kode item satu per satu. Item belum ditautkan ke order.</p>
                 <div class="srif-input-row">
-                    <input type="text" id="scanInput" class="form-control srif-input" placeholder="Scan barcode / kode item" inputmode="text" autocomplete="off" autofocus>
+                    <input type="text" id="scanInput" class="form-control srif-input" placeholder="Scan barcode / SKU-qty, contoh S3RDM-3" inputmode="text" autocomplete="off" autofocus>
                     <button type="button" id="srifCameraBtn" class="srif-camera-btn" aria-label="Buka kamera untuk scan barcode" title="Scan dengan kamera">
                         <i class="bi bi-camera-video" aria-hidden="true"></i>
                     </button>

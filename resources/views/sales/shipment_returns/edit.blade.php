@@ -2067,7 +2067,7 @@
                         ${isDraft && order.code !== 'MANUAL' ? `
                             <form class="sr-entry-form sr-item-entry" data-add-item="${esc(order.code)}">
                                 <label class="sr-entry-field">Kode / barcode item
-                                    <input class="form-control" name="scan_code" placeholder="Kode item" maxlength="255" autocomplete="off" required>
+                                    <input class="form-control" name="scan_code" placeholder="Kode item atau SKU-qty (contoh: S3RDM-3)" maxlength="255" autocomplete="off" required>
                                 </label>
                                 <label>Qty
                                     <input class="form-control sr-entry-qty" name="qty" type="number" min="1" step="1" value="1" required>
@@ -2391,7 +2391,7 @@
                     update_url: payload.line.update_qty_url,
                 });
                 playTone('item');
-                toast('ok', `+1 ${payload.line.item_code}`);
+                toast('ok', payload.message || `+1 ${payload.line.item_code}`);
                 render();
                 refreshReview();
             })
@@ -2612,7 +2612,7 @@
                     scrollTarget = null;
                 }
                 render();
-                toast('ok', `+${qty} ${payload.line.item_code}`);
+                toast('ok', payload.message || `+${qty} ${payload.line.item_code}`);
                 refreshReview();
                 if (current === orderCode) {
                     setTimeout(() => ordersWrap.querySelector('.sr-order-active [data-add-item] input[name="scan_code"]')?.focus({ preventScroll: true }), 80);
