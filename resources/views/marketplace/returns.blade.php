@@ -151,7 +151,14 @@
                 </button>
             </div>
         </div>
-        <small id="returnSyncStatus" class="text-muted d-block text-end mt-1" role="status" aria-live="polite">Sinkron otomatis aktif · data disimpan ke database</small>
+        <div id="returnSyncStatus" class="alert alert-info d-flex align-items-start gap-2 py-2 px-3 mb-0" role="status" aria-live="polite">
+            <i class="bi bi-arrow-repeat mt-1" aria-hidden="true"></i>
+            <span id="returnSyncStatusText">Memeriksa status sinkronisasi retur...</span>
+        </div>
+    </div>
+
+    <div class="small text-muted mb-3" role="note">
+        Status refund mengikuti marketplace. Retur barang yang sudah diterima tetap perlu diperiksa dan diproses gudang di ERP.
     </div>
 
     <!-- KPI Section -->
@@ -310,6 +317,12 @@
     let isLoading = false;
     let requestSequence = 0;
     let allReturnsData = [];
+
+    function escapeReturnHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, character => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[character]);
+    }
 
     // Peta id → nama toko, untuk kolom "Toko" di tabel.
     const STORE_NAMES = {};
@@ -503,15 +516,16 @@
             allReturnsData.sort((a, b) => b.create_time - a.create_time);
 
             renderTable(hasMore);
-            document.getElementById('returnSyncStatus').textContent = failedStores.length
-                ? `${failedStores.length} toko gagal dimuat. Coba muat ulang.`
-                : 'Sinkron otomatis aktif · data disimpan ke database';
+            const localDataWarning = failedStores.length
+                ? `${failedStores.length} toko gagal dimuat dari database lokal. Tekan Muat Ulang untuk mencoba lagi.`
+                : '';
+            await updateReturnSyncStatus(localDataWarning);
 
         } catch (e) {
             if (requestId !== requestSequence) return;
-            document.getElementById('returnSyncStatus').textContent = e.message;
+            setSyncNotice('danger', `Gagal memuat daftar retur: ${e.message}`);
             if (reset) {
-                tbody.innerHTML = `<tr><td colspan="9" class="text-center py-5 text-danger"><i class="bi bi-exclamation-triangle fs-3 d-block mb-2"></i>Gagal mengambil data retur: ${e.message}</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="9" class="text-center py-5 text-danger"><i class="bi bi-exclamation-triangle fs-3 d-block mb-2"></i>Gagal mengambil data retur: ${escapeReturnHtml(e.message)}</td></tr>`;
             } else {
                 alert('Gagal mengambil data lebih lanjut: ' + e.message);
             }
@@ -519,16 +533,76 @@
             if (requestId === requestSequence) {
                 isLoading = false;
                 btnRefresh.disabled = false;
-                updateLastSyncTime();
             }
         }
     }
 
-    function updateLastSyncTime() {
-        const el = document.getElementById('lastSyncTime');
-        if (el) {
-            const now = new Date();
-            el.innerText = 'Data DB: ' + now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+    function setSyncNotice(tone, message) {
+        const notice = document.getElementById('returnSyncStatus');
+        const text = document.getElementById('returnSyncStatusText');
+        const icon = notice.querySelector('i');
+        notice.className = `alert alert-${tone} d-flex align-items-start gap-2 py-2 px-3 mb-0`;
+        icon.className = tone === 'danger'
+            ? 'bi bi-exclamation-triangle-fill mt-1'
+            : tone === 'warning'
+                ? 'bi bi-exclamation-circle-fill mt-1'
+                : tone === 'success'
+                    ? 'bi bi-check-circle-fill mt-1'
+                    : 'bi bi-arrow-repeat mt-1';
+        text.textContent = message;
+    }
+
+    function formatSyncTime(value) {
+        if (!value) return '';
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('id-ID', {
+            day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+        });
+    }
+
+    async function updateReturnSyncStatus(localDataWarning = '') {
+        try {
+            const response = await api('/api/marketplace/returns/sync-status');
+            const stores = response.stores || [];
+            const relevantStores = selectedStoreId === 'all'
+                ? stores
+                : stores.filter(store => String(store.store_id) === String(selectedStoreId));
+
+            const latestSuccess = relevantStores
+                .filter(store => store.last_success_at)
+                .map(store => store.last_success_at)
+                .sort((a, b) => new Date(b) - new Date(a))[0];
+            const lastSyncEl = document.getElementById('lastSyncTime');
+            if (lastSyncEl) {
+                lastSyncEl.textContent = latestSuccess ? `Sync API: ${formatSyncTime(latestSuccess)}` : 'Sync API: belum berhasil';
+            }
+            const withDataWarning = message => localDataWarning ? `${message} ${localDataWarning}` : message;
+
+            if (!relevantStores.length) {
+                setSyncNotice('warning', withDataWarning('Belum ada toko marketplace aktif yang terhubung untuk sinkronisasi retur.'));
+                return;
+            }
+
+            const failed = relevantStores.filter(store => store.state === 'failed');
+            if (failed.length) {
+                const details = failed.map(store => `${store.store_name}: ${store.error || 'penyebab tidak tersedia'}`).join(' · ');
+                setSyncNotice('danger', withDataWarning(`Sync retur gagal untuk ${failed.length} toko. ${details}`));
+                return;
+            }
+
+            const pending = relevantStores.filter(store => ['queued', 'running'].includes(store.state));
+            const successful = relevantStores.filter(store => store.state === 'succeeded' && store.last_success_at);
+            const lastSyncLabel = latestSuccess ? ` Sync berhasil terakhir: ${formatSyncTime(latestSuccess)}.` : '';
+
+            if (pending.length) {
+                setSyncNotice('warning', withDataWarning(`Sync retur sedang ${pending.some(store => store.state === 'running') ? 'berjalan' : 'menunggu antrean'} untuk ${pending.length} toko.${lastSyncLabel}`));
+            } else if (successful.length) {
+                setSyncNotice(localDataWarning ? 'warning' : 'success', withDataWarning(`Status sinkronisasi retur normal untuk ${successful.length} toko.${lastSyncLabel}`));
+            } else {
+                setSyncNotice(localDataWarning ? 'warning' : 'info', withDataWarning('Sinkron otomatis aktif. Belum ada hasil sync yang tercatat; cek lagi setelah antrean berjalan.'));
+            }
+        } catch (error) {
+            setSyncNotice('danger', `${localDataWarning ? `${localDataWarning} ` : ''}Status sync retur tidak dapat diperiksa: ${error.message}`);
         }
     }
 
@@ -595,7 +669,9 @@
             const status = String(r.status || '').toUpperCase();
             if (completedStatuses.includes(status)) {
                 const recvDate = r.update_time ? new Date(r.update_time * 1000).toLocaleString('id-ID', {day:'numeric', month:'short', year:'numeric'}) : '';
-                cleanStatus = `<div class="badge bg-success-subtle text-success border border-success-subtle mb-1 d-block"><i class="bi bi-check-circle me-1"></i>Selesai / Diterima</div><div class="small text-muted text-center">${recvDate}</div>`;
+                const doneLabel = Number(r.return_solution) === 1 ? 'Refund selesai di marketplace' : 'Retur selesai di marketplace';
+                const followUp = Number(r.return_solution) === 1 ? 'Tanpa penerimaan barang di gudang' : 'Penerimaan gudang ERP tetap perlu dicek';
+                cleanStatus = `<div class="badge bg-success-subtle text-success border border-success-subtle mb-1 d-block text-wrap"><i class="bi bi-check-circle me-1"></i>${doneLabel}</div><div class="small text-muted text-center">${followUp}${recvDate ? ` · ${recvDate}` : ''}</div>`;
             } else if (status === 'WAITING_SELLER_RECEIVE' || status === 'SELLER_DISPUTE') {
                 cleanStatus = `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle"><i class="bi bi-truck me-1"></i>Masih Di Jalan</span>`;
             } else if (cancelledStatuses.includes(status)) {
@@ -674,6 +750,7 @@
     // Load default
     btnRefresh.disabled = false;
     fetchReturns(true);
+    updateReturnSyncStatus();
 
     // Scheduler and the page-open job write to the database in the background.
     // Refresh this local view periodically so new rows appear without a manual sync.

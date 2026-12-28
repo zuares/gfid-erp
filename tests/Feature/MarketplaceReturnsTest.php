@@ -13,6 +13,8 @@ use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
+use Mockery;
 use Tests\TestCase;
 
 class MarketplaceReturnsTest extends TestCase
@@ -70,6 +72,58 @@ class MarketplaceReturnsTest extends TestCase
         ])->render();
 
         $this->assertStringContainsString('STORE_PLATFORMS['.$this->store->id.'] = "TikTok Shop";', $html);
+    }
+
+    public function test_return_sync_status_endpoint_reports_last_success_and_failure(): void
+    {
+        $lastSuccessAt = now()->subHour()->toISOString();
+        Cache::put('marketplace:returns:auto-sync:'.$this->store->id, [
+            'state' => 'failed',
+            'queued_at' => null,
+            'started_at' => now()->subMinutes(2)->toISOString(),
+            'finished_at' => now()->subMinute()->toISOString(),
+            'last_success_at' => $lastSuccessAt,
+            'error' => 'API marketplace timeout',
+        ], now()->addDay());
+
+        $this->getJson('/api/marketplace/returns/sync-status')
+            ->assertOk()
+            ->assertJsonPath('stores.0.store_id', $this->store->id)
+            ->assertJsonPath('stores.0.state', 'failed')
+            ->assertJsonPath('stores.0.error', 'API marketplace timeout')
+            ->assertJsonPath('stores.0.last_success_at', $lastSuccessAt);
+    }
+
+    public function test_return_sync_job_records_success_and_failure_status(): void
+    {
+        $statusKey = 'marketplace:returns:auto-sync:'.$this->store->id;
+        Cache::forget($statusKey);
+
+        $driver = Mockery::mock(\App\Services\Channels\TikTokShop\TikTokShopChannel::class);
+        $driver->shouldReceive('getReturnList')->twice()->andReturn([
+            'response' => ['return' => [], 'more' => false, 'next_cursor' => ''],
+        ]);
+        $manager = Mockery::mock(\App\Services\Channels\ChannelManager::class);
+        $manager->shouldReceive('driver')->once()->andReturn($driver);
+        (new SyncMarketplaceReturns($this->store))->handle($manager);
+
+        $this->assertSame('succeeded', Cache::get($statusKey)['state']);
+        $this->assertNotNull(Cache::get($statusKey)['last_success_at']);
+
+        $driver = Mockery::mock(\App\Services\Channels\TikTokShop\TikTokShopChannel::class);
+        $driver->shouldReceive('getReturnList')->once()->andReturn(['error' => 'timeout', 'message' => 'API marketplace timeout']);
+        $manager = Mockery::mock(\App\Services\Channels\ChannelManager::class);
+        $manager->shouldReceive('driver')->once()->andReturn($driver);
+        try {
+            (new SyncMarketplaceReturns($this->store))->handle($manager);
+            $this->fail('Expected return sync to throw after an API error.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('API marketplace timeout', $exception->getMessage());
+        }
+
+        $this->assertSame('failed', Cache::get($statusKey)['state']);
+        $this->assertSame('API marketplace timeout', Cache::get($statusKey)['error']);
+        $this->assertNotNull(Cache::get($statusKey)['last_success_at']);
     }
 
     public function test_cancelled_tiktok_order_is_only_listed_in_cancelled_results(): void

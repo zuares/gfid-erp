@@ -50,14 +50,33 @@ class MarketplaceReturnController extends Controller
         // The TTL prevents repeated page visits from queuing duplicate jobs.
         foreach ($stores as $store) {
             $cacheKey = 'marketplace:returns:auto-sync:'.$store->id;
-            if (! Cache::add($cacheKey, now()->timestamp, now()->addMinutes(10))) {
+            $dispatchLockKey = $cacheKey.':dispatch-lock';
+            if (! Cache::add($dispatchLockKey, now()->timestamp, now()->addMinutes(10))) {
                 continue;
             }
 
+            $previousStatus = Cache::get($cacheKey, []);
+            $previousSuccessAt = is_array($previousStatus) ? ($previousStatus['last_success_at'] ?? null) : null;
             try {
+                Cache::put($cacheKey, [
+                    'state' => 'queued',
+                    'queued_at' => now()->toISOString(),
+                    'started_at' => null,
+                    'finished_at' => null,
+                    'last_success_at' => $previousSuccessAt,
+                    'error' => null,
+                ], now()->addDays(7));
                 SyncMarketplaceReturns::dispatch($store);
             } catch (\Throwable $e) {
-                Cache::forget($cacheKey);
+                Cache::forget($dispatchLockKey);
+                Cache::put($cacheKey, [
+                    'state' => 'failed',
+                    'queued_at' => null,
+                    'started_at' => null,
+                    'finished_at' => now()->toISOString(),
+                    'last_success_at' => $previousSuccessAt,
+                    'error' => $e->getMessage(),
+                ], now()->addDays(7));
                 Log::warning('Could not queue automatic marketplace return sync.', [
                     'store_id' => $store->id,
                     'message' => $e->getMessage(),
@@ -66,6 +85,37 @@ class MarketplaceReturnController extends Controller
         }
 
         return view('marketplace.returns', compact('stores'));
+    }
+
+    public function syncStatus()
+    {
+        $stores = Store::with('channel')
+            ->where('is_active', true)
+            ->whereHas('channel', fn ($query) => $query->whereRaw(
+                'LOWER(code) IN (?, ?, ?, ?, ?, ?)',
+                ['shopee', 'shp', 'tiktok', 'tt', 'ttk', 'tkt']
+            ))
+            ->get()
+            ->filter(fn ($store) => $this->hasReadableAccessToken($store))
+            ->values();
+
+        return response()->json([
+            'stores' => $stores->map(function (Store $store) {
+                $status = Cache::get('marketplace:returns:auto-sync:'.$store->id, []);
+                $status = is_array($status) ? $status : [];
+
+                return [
+                    'store_id' => $store->id,
+                    'store_name' => $store->name,
+                    'state' => $status['state'] ?? 'unknown',
+                    'queued_at' => $status['queued_at'] ?? null,
+                    'started_at' => $status['started_at'] ?? null,
+                    'finished_at' => $status['finished_at'] ?? null,
+                    'last_success_at' => $status['last_success_at'] ?? null,
+                    'error' => $status['error'] ?? null,
+                ];
+            })->values(),
+        ]);
     }
 
     /**

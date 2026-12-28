@@ -73,10 +73,31 @@ class SyncMarketplaceReturns implements ShouldQueue, ShouldBeUnique
 
     public function handle(ChannelManager $manager): void
     {
+        $statusKey = 'marketplace:returns:auto-sync:'.$this->store->id;
+        $previousStatus = Cache::get($statusKey, []);
+        $previousStatus = is_array($previousStatus) ? $previousStatus : [];
+        $startedAt = now()->toISOString();
+        Cache::put($statusKey, [
+            'state' => 'running',
+            'queued_at' => $previousStatus['queued_at'] ?? null,
+            'started_at' => $startedAt,
+            'finished_at' => null,
+            'last_success_at' => $previousStatus['last_success_at'] ?? null,
+            'error' => null,
+        ], now()->addDays(7));
+
         try {
             $this->store->loadMissing('channel');
             $driver = $manager->driver($this->store);
             if (!method_exists($driver, 'getReturnList')) {
+                Cache::put($statusKey, [
+                    'state' => 'succeeded',
+                    'queued_at' => $previousStatus['queued_at'] ?? null,
+                    'started_at' => $startedAt,
+                    'finished_at' => now()->toISOString(),
+                    'last_success_at' => now()->toISOString(),
+                    'error' => null,
+                ], now()->addDays(7));
                 return;
             }
 
@@ -246,7 +267,25 @@ class SyncMarketplaceReturns implements ShouldQueue, ShouldBeUnique
                 Cache::forever($updateCheckpointKey, $updateUntil);
             }
 
+            $finishedAt = now()->toISOString();
+            Cache::put($statusKey, [
+                'state' => 'succeeded',
+                'queued_at' => $previousStatus['queued_at'] ?? null,
+                'started_at' => $startedAt,
+                'finished_at' => $finishedAt,
+                'last_success_at' => $finishedAt,
+                'error' => null,
+            ], now()->addDays(7));
+
         } catch (\Throwable $e) {
+            Cache::put($statusKey, [
+                'state' => 'failed',
+                'queued_at' => $previousStatus['queued_at'] ?? null,
+                'started_at' => $startedAt,
+                'finished_at' => now()->toISOString(),
+                'last_success_at' => $previousStatus['last_success_at'] ?? null,
+                'error' => mb_substr($e->getMessage(), 0, 500),
+            ], now()->addDays(7));
             Log::error("Exception in SyncMarketplaceReturns for Store {$this->store->id}: " . $e->getMessage());
             throw $e;
         }

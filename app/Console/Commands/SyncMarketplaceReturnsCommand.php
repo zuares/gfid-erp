@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use App\Models\Store;
 use App\Jobs\SyncMarketplaceReturns;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class SyncMarketplaceReturnsCommand extends Command
@@ -46,10 +47,30 @@ class SyncMarketplaceReturnsCommand extends Command
                     continue;
                 }
 
+                $statusKey = 'marketplace:returns:auto-sync:'.$store->id;
+                $previousStatus = Cache::get($statusKey, []);
+                Cache::put($statusKey, [
+                    'state' => 'queued',
+                    'queued_at' => now()->toISOString(),
+                    'started_at' => null,
+                    'finished_at' => null,
+                    'last_success_at' => is_array($previousStatus) ? ($previousStatus['last_success_at'] ?? null) : null,
+                    'error' => null,
+                ], now()->addDays(7));
                 SyncMarketplaceReturns::dispatch($store, null, null, (bool) $this->option('full'));
                 $queued++;
             } catch (\Throwable $e) {
                 $skipped++;
+                $statusKey = 'marketplace:returns:auto-sync:'.$store->id;
+                $previousStatus = Cache::get($statusKey, []);
+                Cache::put($statusKey, [
+                    'state' => 'failed',
+                    'queued_at' => null,
+                    'started_at' => null,
+                    'finished_at' => now()->toISOString(),
+                    'last_success_at' => is_array($previousStatus) ? ($previousStatus['last_success_at'] ?? null) : null,
+                    'error' => mb_substr($e->getMessage(), 0, 500),
+                ], now()->addDays(7));
                 Log::warning('Could not queue scheduled marketplace return sync.', [
                     'store_id' => $store->id,
                     'message' => $e->getMessage(),
