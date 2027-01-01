@@ -83,6 +83,11 @@ return Application::configure(basePath: dirname(__DIR__))
             ->when(fn () => ! empty(config('tiktok_business.connections')))
             ->withoutOverlapping();
 
+        $schedule->command('marketplace:sync-tiktok-gmv-max --days=45')
+            ->dailyAt('02:30')
+            ->when(fn () => ! empty(config('tiktok_business.connections')))
+            ->withoutOverlapping();
+
         // ── Shopee Ads: sinkronisasi otomatis ───────────────────────────
         
         // 1. Sinkronisasi data terbaru setiap jam (hari ini & kemarin)

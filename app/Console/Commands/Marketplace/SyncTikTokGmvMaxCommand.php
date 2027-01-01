@@ -15,7 +15,8 @@ class SyncTikTokGmvMaxCommand extends Command
     protected $signature = 'marketplace:sync-tiktok-gmv-max
         {--store= : ID toko lokal}
         {--from= : Tanggal mulai YYYY-MM-DD}
-        {--to= : Tanggal akhir YYYY-MM-DD}';
+        {--to= : Tanggal akhir YYYY-MM-DD}
+        {--days=8 : Jumlah hari terakhir jika --from tidak diisi}';
 
     protected $description = 'Sinkronkan biaya GMV Max dari TikTok Business API';
 
@@ -24,18 +25,26 @@ class SyncTikTokGmvMaxCommand extends Command
         $connections = config('tiktok_business.connections', []);
         if ($connections === []) {
             $this->error('Koneksi TikTok Business belum dikonfigurasi.');
+
             return self::FAILURE;
         }
-        $from = $this->option('from') ?: now()->subDays(7)->toDateString();
+        $days = filter_var($this->option('days'), FILTER_VALIDATE_INT);
+        if (! $days || $days < 1 || $days > 366) {
+            $this->error('Jumlah hari harus antara 1 dan 366.');
+
+            return self::FAILURE;
+        }
+        $from = $this->option('from') ?: now()->subDays($days - 1)->toDateString();
         $to = $this->option('to') ?: now()->toDateString();
         try {
             $start = CarbonImmutable::createFromFormat('!Y-m-d', $from);
             $end = CarbonImmutable::createFromFormat('!Y-m-d', $to);
             if (! $start || ! $end || $start->toDateString() !== $from || $end->toDateString() !== $to || $start->gt($end)) {
-                throw new \InvalidArgumentException();
+                throw new \InvalidArgumentException;
             }
         } catch (Throwable) {
             $this->error('Rentang tanggal tidak valid.');
+
             return self::FAILURE;
         }
         $failed = false;
@@ -67,6 +76,7 @@ class SyncTikTokGmvMaxCommand extends Command
         }
         if ($this->option('store') && ! isset($connections[$this->option('store')])) {
             $this->error('Toko belum dikonfigurasi untuk TikTok Business.');
+
             return self::FAILURE;
         }
 

@@ -48,7 +48,7 @@ class AdsSyncHealthCommand extends Command
         foreach ($stores as $store) {
             $sourceList = match (strtolower(trim((string) $store->channel?->code))) {
                 'shopee', 'shp' => [MarketplaceAdsSyncHealthService::SHOPEE_DAILY, MarketplaceAdsSyncHealthService::SHOPEE_GMS, MarketplaceAdsSyncHealthService::SHOPEE_WALLET],
-                'tiktok', 'ttk', 'tkt', 'tt' => [MarketplaceAdsSyncHealthService::TIKTOK_FINANCE],
+                'tiktok', 'ttk', 'tkt', 'tt' => [MarketplaceAdsSyncHealthService::TIKTOK_FINANCE, MarketplaceAdsSyncHealthService::TIKTOK_GMV_MAX],
                 default => [],
             };
 
@@ -96,6 +96,12 @@ class AdsSyncHealthCommand extends Command
                         ShopeeAdsSyncJob::dispatch($store, Carbon::parse($windowFrom), Carbon::parse($windowTo), false, true, true);
                     } elseif ($source === MarketplaceAdsSyncHealthService::SHOPEE_GMS) {
                         ShopeeAdsSyncJob::dispatch($store, Carbon::parse($windowFrom), Carbon::parse($windowTo), false, true, false, true);
+                    } elseif ($source === MarketplaceAdsSyncHealthService::TIKTOK_GMV_MAX) {
+                        if (Artisan::call('marketplace:sync-tiktok-gmv-max', [
+                            '--store' => (string) $store->id, '--from' => $windowFrom, '--to' => $windowTo,
+                        ]) !== self::SUCCESS) {
+                            throw new \RuntimeException('Sinkronisasi GMV Max gagal.');
+                        }
                     } else {
                         $command = $source === MarketplaceAdsSyncHealthService::SHOPEE_WALLET
                             ? 'marketplace:sync-shopee-wallet-transactions'

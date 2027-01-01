@@ -3512,10 +3512,10 @@ class MarketplaceAnalyticsSummaryService
                     : ($campaignSpend > 0 ? 'campaign_daily_fallback'
                         : ($importedSpend > 0 ? 'imported_spend' : 'platform_transaction_fallback'));
             } else {
-                $spend = $platformMutationIsPrimary && $platformSpend > 0
-                    ? $platformSpend
-                    : ($apiSpend > 0
-                        ? $apiSpend
+                $spend = $api !== null
+                    ? $apiSpend
+                    : ($platformMutationIsPrimary && $platformSpend > 0
+                        ? $platformSpend
                         : ($importedSpend > 0
                             ? $importedSpend
                             // settlement.ad_cost already includes the TikTok ad tax;
@@ -3526,7 +3526,9 @@ class MarketplaceAnalyticsSummaryService
             }
 
             if (! $isShopeeStore) {
-                if ($platformMutationIsPrimary && $platformSpend > 0) {
+                if ($api !== null) {
+                    $source = 'tiktok_gmv_max_daily';
+                } elseif ($platformMutationIsPrimary && $platformSpend > 0) {
                     $source = 'platform_transaction_fallback';
                 } elseif ($apiSpend <= 0 && $importedSpend <= 0 && $settlementSpend > 0) {
                     $source = 'settlement_fallback';

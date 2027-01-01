@@ -39,7 +39,7 @@ class MarketplaceAdsDataQualityService
         foreach ($stores as $id => $channel) {
             $needed[$id] = match (strtolower(trim((string) $channel))) {
                 'shopee', 'shp' => [MarketplaceAdsSyncHealthService::SHOPEE_DAILY, MarketplaceAdsSyncHealthService::SHOPEE_GMS, MarketplaceAdsSyncHealthService::SHOPEE_WALLET],
-                'tiktok', 'ttk', 'tkt', 'tt' => [MarketplaceAdsSyncHealthService::TIKTOK_FINANCE],
+                'tiktok', 'ttk', 'tkt', 'tt' => [MarketplaceAdsSyncHealthService::TIKTOK_GMV_MAX],
                 default => [],
             };
         }
@@ -54,7 +54,7 @@ class MarketplaceAdsDataQualityService
                     MarketplaceAdsSyncHealthService::SHOPEE_DAILY,
                     MarketplaceAdsSyncHealthService::SHOPEE_GMS,
                     MarketplaceAdsSyncHealthService::SHOPEE_WALLET,
-                    MarketplaceAdsSyncHealthService::TIKTOK_FINANCE,
+                    MarketplaceAdsSyncHealthService::TIKTOK_GMV_MAX,
                 ])
                 ->groupBy('store_id', 'source', 'date_from', 'date_to')
                 ->selectRaw('MAX(id) AS id');
@@ -121,20 +121,20 @@ class MarketplaceAdsDataQualityService
         $daily = $coverage[MarketplaceAdsSyncHealthService::SHOPEE_DAILY][$date] ?? 'missing';
         $gms = $coverage[MarketplaceAdsSyncHealthService::SHOPEE_GMS][$date] ?? 'missing';
         $wallet = $coverage[MarketplaceAdsSyncHealthService::SHOPEE_WALLET][$date] ?? 'missing';
-        $finance = $coverage[MarketplaceAdsSyncHealthService::TIKTOK_FINANCE][$date] ?? 'missing';
+        $gmvMax = $coverage[MarketplaceAdsSyncHealthService::TIKTOK_GMV_MAX][$date] ?? 'missing';
         $todayOrFuture = $date >= now()->toDateString();
 
         if ($fact !== null) {
             if (($fact['is_estimate'] ?? false) || $todayOrFuture) {
                 return 'estimated';
             }
-            $healthy = in_array($channel, ['shopee', 'shp'], true) ? $daily === 'healthy' && $gms === 'healthy' : $finance === 'healthy';
+            $healthy = in_array($channel, ['shopee', 'shp'], true) ? $daily === 'healthy' && $gms === 'healthy' : $gmvMax === 'healthy';
 
             return $healthy && ($fact['source'] ?? '') !== 'settlement_fallback' ? 'available' : 'estimated';
         }
         $checked = match ($channel) {
             'shopee', 'shp' => $daily === 'healthy' && $gms === 'healthy' && $wallet === 'healthy',
-            'tiktok', 'ttk', 'tkt', 'tt' => $finance === 'healthy',
+            'tiktok', 'ttk', 'tkt', 'tt' => $gmvMax === 'healthy',
             default => false,
         };
         if (! $checked) {

@@ -636,6 +636,32 @@ class MarketplaceAnalyticsSummaryTest extends TestCase
         }
     }
 
+    public function test_verified_tiktok_daily_zero_overrides_older_wallet_fallback(): void
+    {
+        $channel = Channel::create(['code' => 'tiktok', 'name' => 'TikTok']);
+        $store = Store::create(['channel_id' => $channel->id, 'code' => 'TT-ZERO', 'name' => 'Ads', 'status' => 'active', 'is_active' => true]);
+        $order = $this->order($store, 'COMPLETED', 100000);
+        $order->update(['ordered_at' => '2026-09-17 10:00:00', 'order_date' => '2026-09-17']);
+        MarketplaceTikTokFinancialTransaction::create([
+            'store_id' => $store->id, 'external_transaction_id' => 'TT-OLD-AD',
+            'source' => 'statement_transactions', 'transaction_type' => 'GMV_PAYMENT_FOR_TIKTOK_ADS',
+            'amount' => 111000, 'currency' => 'IDR', 'money_flow' => 'MONEY_OUT',
+            'transaction_created_at' => '2026-09-17 12:00:00',
+        ]);
+        DB::table('marketplace_ads_dailies')->insert([
+            'store_id' => $store->id, 'date' => '2026-09-17', 'spend' => 0,
+            'raw_json' => json_encode(['source' => 'tiktok_business_gmv_max']),
+        ]);
+        $health = app(\App\Services\Marketplace\Ads\MarketplaceAdsSyncHealthService::class);
+        $health->track($store->id, $health::TIKTOK_GMV_MAX, '2026-09-17', '2026-09-17', fn () => []);
+
+        $day = collect(app(MarketplaceAnalyticsSummaryService::class)->summary([
+            'store_id' => $store->id, 'date_from' => '2026-09-17', 'date_to' => '2026-09-17',
+        ])['daily'])->firstWhere('date', '2026-09-17');
+        $this->assertEquals(0, $day['ad_cost']);
+        $this->assertSame('zero', $day['ads_data_quality']['status']);
+    }
+
     public function test_imported_shopee_ads_fill_missing_daily_spend_and_missing_days_are_flagged(): void
     {
         $channel = Channel::create(['code' => 'shopee', 'name' => 'Shopee']);

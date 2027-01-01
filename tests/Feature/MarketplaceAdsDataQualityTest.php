@@ -83,13 +83,27 @@ class MarketplaceAdsDataQualityTest extends TestCase
         $this->travelTo(Carbon::parse('2026-12-24 12:00:00'));
         $store = $this->store('tiktok');
         $health = app(MarketplaceAdsSyncHealthService::class);
-        $health->track($store->id, $health::TIKTOK_FINANCE, '2026-12-22', '2026-12-22', fn () => []);
+        $health->track($store->id, $health::TIKTOK_GMV_MAX, '2026-12-22', '2026-12-22', fn () => []);
         try {
-            $health->track($store->id, $health::TIKTOK_FINANCE, '2026-12-22', '2026-12-22', fn () => throw new \RuntimeException());
+            $health->track($store->id, $health::TIKTOK_GMV_MAX, '2026-12-22', '2026-12-22', fn () => throw new \RuntimeException);
         } catch (\RuntimeException) {
         }
         $result = app(MarketplaceAdsDataQualityService::class)->evaluate($this->filters([$store->id], '2026-12-22', '2026-12-22'), []);
         $this->assertSame('unavailable', $result['total']['status']);
+    }
+
+    public function test_tiktok_finance_sync_alone_cannot_verify_zero_ad_spend(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-24 12:00:00'));
+        $store = $this->store('tiktok');
+        $health = app(MarketplaceAdsSyncHealthService::class);
+        $health->track($store->id, $health::TIKTOK_FINANCE, '2026-12-22', '2026-12-22', fn () => []);
+
+        $quality = app(MarketplaceAdsDataQualityService::class)->evaluate(
+            $this->filters([$store->id], '2026-12-22', '2026-12-22'), []
+        );
+        $this->assertSame('unavailable', $quality['days']['2026-12-22']['status']);
+        $this->assertSame(1, $quality['total']['missing']);
     }
 
     public function test_long_ranges_are_explicitly_incomplete_when_assessment_is_capped(): void
@@ -97,7 +111,7 @@ class MarketplaceAdsDataQualityTest extends TestCase
         $this->travelTo(Carbon::parse('2026-12-24 12:00:00'));
         $store = $this->store('tiktok');
         $health = app(MarketplaceAdsSyncHealthService::class);
-        $health->track($store->id, $health::TIKTOK_FINANCE, '2025-01-01', '2026-12-23', fn () => []);
+        $health->track($store->id, $health::TIKTOK_GMV_MAX, '2025-01-01', '2026-12-23', fn () => []);
         $result = app(MarketplaceAdsDataQualityService::class)->evaluate($this->filters([$store->id], '2025-01-01', '2026-12-23'), []);
         $this->assertTrue($result['total']['truncated']);
         $this->assertSame('partial', $result['total']['status']);
@@ -119,7 +133,7 @@ class MarketplaceAdsDataQualityTest extends TestCase
             ]);
         }
         $health = app(MarketplaceAdsSyncHealthService::class);
-        $health->track($store->id, $health::TIKTOK_FINANCE, '2026-12-22', '2026-12-22', fn () => []);
+        $health->track($store->id, $health::TIKTOK_GMV_MAX, '2026-12-22', '2026-12-22', fn () => []);
         $filters = $this->filters([$store->id], '2026-12-22', '2026-12-23') + ['store_id' => $store->id];
         $service = app(MarketplaceAnalyticsSummaryService::class);
         $summary = $service->summary($filters);

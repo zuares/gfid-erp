@@ -185,7 +185,7 @@ class MarketplaceAdsSyncHealthTest extends TestCase
     {
         $store = $this->store('shopee');
         $api = \Mockery::mock(ShopeeAdsApiService::class);
-        $api->shouldReceive('getAdsShopDailyPerformance')->twice()->andReturnUsing(function ($store, $from, $to) {
+        $api->shouldReceive('getAdsShopDailyPerformance')->once()->andReturnUsing(function ($store, $from, $to) {
             $rows = [];
             for ($day = Carbon::parse($from); $day->lte(Carbon::parse($to)); $day->addDay()) {
                 $rows[] = ['date' => $day->format('d-m-Y'), 'expense' => 100];
@@ -193,6 +193,9 @@ class MarketplaceAdsSyncHealthTest extends TestCase
 
             return ['response' => $rows];
         });
+        $api->shouldReceive('getAdsShopHourlyPerformance')->once()->andReturn([
+            'response' => [['date' => '01-10-2026', 'hour' => 0, 'expense' => 100]],
+        ]);
         $run = MarketplaceAdsSyncRun::create(['store_id' => $store->id, 'sync_type' => 'test']);
         $result = (new ShopeeAdsSyncService($api))->syncShopDailyPerformance($store, '2026-09-01', '2026-10-01', $run);
         $this->assertFalse($result['partial']);

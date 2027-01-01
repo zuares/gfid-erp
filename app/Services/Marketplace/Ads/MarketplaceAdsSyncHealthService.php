@@ -13,6 +13,7 @@ class MarketplaceAdsSyncHealthService
     public const SHOPEE_GMS = 'shopee_gms_daily';
     public const SHOPEE_WALLET = 'shopee_wallet';
     public const TIKTOK_FINANCE = 'tiktok_finance';
+    public const TIKTOK_GMV_MAX = 'tiktok_gmv_max';
     public const TODAY_STALE_MINUTES = 120;
     public const RETRY_COOLDOWN_MINUTES = 60;
     public const RUN_STALE_MINUTES = 90;

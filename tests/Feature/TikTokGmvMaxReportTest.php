@@ -7,6 +7,7 @@ use App\Models\MarketplaceAdsDaily;
 use App\Models\MarketplaceOrder;
 use App\Models\MarketplaceOrderSettlement;
 use App\Models\Store;
+use App\Services\Marketplace\Ads\MarketplaceAdsSyncHealthService;
 use App\Services\Marketplace\Ads\TikTokGmvMaxReportService;
 use App\Services\Marketplace\MarketplaceIncomeAdSpendService;
 use Carbon\CarbonImmutable;
@@ -23,6 +24,7 @@ class TikTokGmvMaxReportTest extends TestCase
     private function store(): Store
     {
         $channel = Channel::firstOrCreate(['code' => 'tiktok'], ['name' => 'TikTok']);
+
         return Store::create(['channel_id' => $channel->id, 'code' => 'TT-ADS', 'name' => 'TikTok', 'is_active' => true, 'status' => 'active']);
     }
 
@@ -49,10 +51,30 @@ class TikTokGmvMaxReportTest extends TestCase
         $this->assertSame(1, $service->sync($store, $this->connection(), $date, $date));
         $this->assertDatabaseCount('marketplace_ads_dailies', 1);
         $this->assertEquals(10000, MarketplaceAdsDaily::firstOrFail()->spend);
+        $health = app(MarketplaceAdsSyncHealthService::class);
+        $this->assertSame('healthy', $health->coverage($store->id, $health::TIKTOK_GMV_MAX,
+            '2026-11-10', '2026-11-10')['2026-11-10']['state']);
         Http::assertSent(fn ($r) => str_contains($r->url(), '/open_api/v2.0/gmv_max/report/get/')
             && $r->hasHeader('Access-Token', 'test-token')
             && json_decode($r['store_ids'], true) === ['456']
             && $r['report_type'] === 'OVERVIEW');
+    }
+
+    public function test_complete_empty_report_replaces_stale_spend_with_verified_zero(): void
+    {
+        $store = $this->store();
+        MarketplaceAdsDaily::create(['store_id' => $store->id, 'date' => '2026-11-10', 'spend' => 5000,
+            'raw_json' => ['source' => 'tiktok_business_gmv_max']]);
+        Http::fake(['business-api.tiktok.com/*' => Http::response([
+            'code' => 0, 'data' => ['list' => [], 'page_info' => ['total_page' => 1]],
+        ])]);
+
+        $day = CarbonImmutable::parse('2026-11-10');
+        $this->assertSame(1, app(TikTokGmvMaxReportService::class)->sync($store, $this->connection(), $day, $day));
+        $this->assertEquals(0, MarketplaceAdsDaily::firstOrFail()->spend);
+        $health = app(MarketplaceAdsSyncHealthService::class);
+        $this->assertSame('healthy', $health->coverage($store->id, $health::TIKTOK_GMV_MAX,
+            '2026-11-10', '2026-11-10')['2026-11-10']['state']);
     }
 
     public function test_non_idr_report_does_not_overwrite_data(): void
